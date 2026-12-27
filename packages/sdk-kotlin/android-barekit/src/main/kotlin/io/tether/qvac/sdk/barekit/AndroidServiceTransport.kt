@@ -9,6 +9,8 @@ import android.os.IBinder
 import io.tether.qvac.sdk.QvacTransport
 import io.tether.qvac.sdk.QvacRuntimeProfile
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.trySendBlocking
@@ -38,7 +40,7 @@ class QvacWorkerRemoteException(
  * duplex byte chunks are owned by the service process, so native addon memory
  * never enters the application process.
  */
-class AndroidServiceTransport private constructor(
+class AndroidServiceTransport internal constructor(
     private val context: Context,
     private val service: IQvacWorkerService,
     private val connection: ServiceConnection,
@@ -54,17 +56,26 @@ class AndroidServiceTransport private constructor(
     @Volatile
     private var deathCause: Throwable? = null
 
+    private val lostSignal = CompletableDeferred<Unit>()
+
+    // Completes when the worker process dies, so the client ends its sessions as crashed.
+    override val lost: Deferred<Unit> get() = lostSignal
+
     private val deathRecipient = IBinder.DeathRecipient {
         val error = QvacWorkerRemoteException(WORKER_STOPPED_MESSAGE)
         deathCause = error
         val pending = liveRequests.toList()
         liveRequests.clear()
         pending.forEach { runCatching { it(error) } }
+        lostSignal.complete(Unit)
     }
 
     init {
         runCatching { service.asBinder().linkToDeath(deathRecipient, 0) }
-            .onFailure { deathCause = QvacWorkerRemoteException(WORKER_STOPPED_MESSAGE) }
+            .onFailure {
+                deathCause = QvacWorkerRemoteException(WORKER_STOPPED_MESSAGE)
+                lostSignal.complete(Unit)
+            }
     }
 
     override suspend fun call(payload: JsonObject): JsonObject {
@@ -165,6 +176,7 @@ class AndroidServiceTransport private constructor(
             runCatching { service.asBinder().unlinkToDeath(deathRecipient, 0) }
             runCatching { service.close() }
             runCatching { context.unbindService(connection) }
+            lostSignal.complete(Unit)
         }
     }
 

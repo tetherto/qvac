@@ -154,21 +154,19 @@ test('send rejects an invalid load config value at the validation guard', async 
   }
 })
 
-test('loadModel renames a legacy config key before validating it', async function (t) {
+test('loadModel refuses a config key outside the schema', async function (t) {
   clearPlugins()
   registerPlugin(makeFakePlugin(ModelType.llamacppCompletion))
   try {
     await loadModel({
       modelType: ModelType.llamacppCompletion,
       modelSrc: 'model.gguf',
-      modelConfig: { ctx_size: 'large' }
+      modelConfig: { ctx_size: 4096 }
     } as unknown as Parameters<typeof loadModel>[0])
-    t.fail('expected loadModel to reject a non-numeric context size')
+    t.fail('expected loadModel to reject an unknown config key')
   } catch (error) {
     t.ok(error instanceof RequestValidationFailedError)
-    const message = (error as Error).message
-    t.ok(message.includes('ctxSize'), 'the value is validated under its camelCase name')
-    t.absent(message.includes('ctx_size'), 'the legacy name is not refused as unknown')
+    t.ok((error as Error).message.includes('ctx_size'), 'the message names the key')
   } finally {
     await close()
     clearPlugins()

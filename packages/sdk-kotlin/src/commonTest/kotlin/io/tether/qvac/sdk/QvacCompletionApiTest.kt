@@ -443,6 +443,41 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun reasoningEffortUsesContractValues() = runTest {
+        val transport = ApiTransport(
+            stream = flowOf(
+                completionFrame(
+                    done = true,
+                    event("contentDelta", 0) { put("text", "ok") },
+                    event("completionDone", 1) { put("stopReason", "eos") },
+                ),
+            ),
+        )
+        val client = QvacClient(transport)
+        try {
+            client.completion.run(
+                modelId = "model",
+                history = listOf(QvacMessage.user("hi")),
+                options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "xhigh")),
+            ).final.await()
+            assertEquals(
+                "xhigh",
+                transport.lastPayload?.get("generationParams")?.jsonObject?.get("reasoningEffort")?.jsonPrimitive?.content,
+            )
+
+            assertFailsWith<IllegalArgumentException> {
+                client.completion.run(
+                    modelId = "model",
+                    history = listOf(QvacMessage.user("hi")),
+                    options = QvacCompletionOptions(generation = QvacGenerationOptions(reasoningEffort = "extreme")),
+                )
+            }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun orchestrationExecutesCallbackAndReturnsLastTurn() = runTest {
         var callbackReply = ""
         val transport = ApiTransport(
@@ -547,6 +582,36 @@ class QvacCompletionApiTest {
         )
         assertEquals("call_1", history[2]["toolCallId"]?.jsonPrimitive?.content)
         assertEquals("weather", history[2]["toolName"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun assistantReasoningReachesTheWire() = runTest {
+        val history = sentPayload(
+            listOf(
+                QvacMessage.user("capital of France?"),
+                QvacMessage.assistant("Paris.", reasoning = "France, capital."),
+                QvacMessage.assistant("Berlin."),
+            ),
+        )["history"]!!.jsonArray.map { it.jsonObject }
+
+        assertEquals("France, capital.", history[1]["reasoning"]?.jsonPrimitive?.content)
+        assertFalse("reasoning" in history[2])
+        assertFailsWith<IllegalArgumentException> { QvacMessage("user", "hi", reasoning = "r") }
+    }
+
+    @Test
+    fun reasoningIsReadFromRawText() {
+        assertEquals("plan", "<think>\nplan\n</think>\n\nParis.".extractAssistantReasoning())
+        assertEquals("a\n\nb", "<think>a</think>\n<THINK> b </THINK>y".extractAssistantReasoning())
+        assertEquals("a", "<think>a</think>Wrap it in <think>b</think>.".extractAssistantReasoning())
+        assertEquals("cut off", "<think>cut off".extractAssistantReasoning())
+        assertEquals("a", "<think>a</think><think>open".extractAssistantReasoning(closedOnly = true))
+        assertEquals("", "Paris.".extractAssistantReasoning())
+        assertEquals(
+            "Recall.",
+            ("<|message_model|><|content_thinking|>Recall.<|end_message|>" +
+                "<|message_model|><|content_text|>Paris<|end_message|>").extractAssistantReasoning(),
+        )
     }
 
     @Test

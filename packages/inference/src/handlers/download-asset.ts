@@ -15,7 +15,11 @@ import { getEngineLogger } from '@/logging/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
-import { InferenceCancelledError } from '@/errors/index'
+import {
+  HuggingFaceTokenRejectedError,
+  HuggingFaceTokenRequiredError,
+  InferenceCancelledError
+} from '@/errors/index'
 
 const logger = getEngineLogger()
 
@@ -23,8 +27,9 @@ export async function handleDownloadAsset(
   request: DownloadAssetRequest,
   progressCallback?: (update: ModelProgressUpdate) => void
 ): Promise<DownloadAssetResponse> {
-  const { assetSrc, seed, requireHttpChecksum, requireSecureTransport } = request
+  const { assetSrc, seed, sha256Checksum, requireHttpChecksum, requireSecureTransport } = request
   const security = { requireHttpChecksum, requireSecureTransport }
+  const source = sha256Checksum === undefined ? assetSrc : { src: assetSrc, sha256Checksum }
 
   const profilingMeta = (request as Record<string, unknown>)[PROFILING_KEY] as
     { enabled?: boolean; id?: string } | undefined
@@ -61,7 +66,7 @@ export async function handleDownloadAsset(
 
     if (profilingEnabled) {
       const result = await resolveModelPathWithStats(
-        assetSrc,
+        source,
         progressCallback,
         seed,
         ctx.signal,
@@ -72,15 +77,7 @@ export async function handleDownloadAsset(
       sourceType = result.sourceType
       downloadStats = result.downloadStats
     } else {
-      await resolveModelPath(
-        assetSrc,
-        progressCallback,
-        seed,
-        ctx.signal,
-        hooks,
-        undefined,
-        security
-      )
+      await resolveModelPath(source, progressCallback, seed, ctx.signal, hooks, undefined, security)
     }
 
     const response: DownloadAssetResponse = {
@@ -118,6 +115,12 @@ export async function handleDownloadAsset(
     // `success: false` envelope.
     if (error instanceof InferenceCancelledError) {
       log.info(`downloadAsset cancelled requestId=${requestId}`)
+      throw error
+    }
+    if (
+      error instanceof HuggingFaceTokenRequiredError ||
+      error instanceof HuggingFaceTokenRejectedError
+    ) {
       throw error
     }
     logger.error('Error downloading asset:', error)

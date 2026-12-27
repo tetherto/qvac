@@ -1,7 +1,7 @@
 // Engine → native sample rate, the fallback for a run that produced no audio
 // (the route prefers the rate the engine reports). One row per @qvac/tts-ggml
 // engine that resamples; MOSS-SoundEffect emits 48 kHz, the other MOSS
-// engines their native 24 kHz.
+// engines and Qwen3-TTS their native 24 kHz.
 const ENGINE_SAMPLE_RATE: Record<string, number> = {
   chatterbox: 24000,
   supertonic: 44100,
@@ -10,7 +10,8 @@ const ENGINE_SAMPLE_RATE: Record<string, number> = {
   audio8: 44100,
   moss: 24000,
   'moss-sfx': 48000,
-  'moss-speech': 24000
+  'moss-speech': 24000,
+  'qwen3-tts': 24000
 }
 
 // 24 kHz matches OpenAI's documented pcm output (mono, 16-bit signed LE)

@@ -3,6 +3,7 @@
   "allowed": {
     "MossRealGguf.*": "MOSS-TTS needs the 17 GB f16 backbone and two 1.8 GB codecs; no PR lane stages them",
     "MossSpeechRealGguf.*": "MOSS-Speech needs about 11 GB of GGUFs; no PR lane stages them",
-    "Audio8RealGguf.VulkanTextOnlySynthesisRoundTrip": "the cpp:tests runner has no GPU"
+    "Audio8RealGguf.VulkanTextOnlySynthesisRoundTrip": "the cpp:tests runner has no GPU",
+    "Qwen3TtsRealGguf.*": "Qwen3-TTS GGUFs are not in the model registry yet; no PR lane stages them"
   }
 }

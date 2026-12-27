@@ -131,9 +131,9 @@ test('the whisper backend loader covers every host that loads backends as module
   )
 })
 
-test('whisper loads the backends fabric ships unless a directory is configured', () => {
+test('whisper loads only the backends fabric discovers', () => {
   assert.match(whisperModelSource, /qvac_fabric_load_backends\(\)/)
-  assert.match(whisperModelSource, /ggml_backend_load_all_from_path\(backendsDir\.c_str\(\)\)/)
+  assert.doesNotMatch(whisperModelSource, /ggml_backend_load_all_from_path\(backendsDir/)
 })
 
 test('the GPU integration tests accept CUDA as a desktop backend', () => {

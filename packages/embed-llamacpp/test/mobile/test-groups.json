@@ -2,7 +2,6 @@
   "ios": {
     "core": [
       "runAddonTest",
-      "runLayaTest",
       "runModelLoadingTest",
       "runFitTest",
       "runRerankTest",
@@ -13,7 +12,6 @@
   "android": {
     "core": [
       "runAddonTest",
-      "runLayaTest",
       "runModelLoadingTest",
       "runFitTest",
       "runRerankTest",

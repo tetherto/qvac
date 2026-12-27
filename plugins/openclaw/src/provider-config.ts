@@ -113,8 +113,8 @@ export interface QvacServeModel {
   readonly preload: boolean
   readonly default?: true
   readonly config: {
-    readonly ctx_size: number
-    readonly reasoning_budget: number
+    readonly ctxSize: number
+    readonly reasoningBudget: number
     readonly tools: boolean
   }
 }
@@ -220,7 +220,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
   host: '127.0.0.1',
   port: 0,
   apiKeyFile: resolveQvacApiKeyFile(resolveFallbackOpenClawStateDir()),
-  qvacCommand: 'qvac',
+  qvacCommand: 'qvac-sdk',
   cwd: undefined,
   ctxSize: 32768,
   reasoningBudget: -1,
@@ -238,9 +238,21 @@ const OPENCLAW_CATALOG_OVERLAY: readonly QvacCatalogEntry[] = [
   { id: 'gemma4-31b', constant: 'GEMMA4_31B_MULTIMODAL_Q4_K_M', name: 'Gemma4 31B' }
 ]
 
+// The models `openclaw.plugin.json` declares. The shared catalog lists more.
+const OPENCLAW_MODEL_IDS: ReadonlySet<string> = new Set([
+  'qwen3.5-0.8b',
+  'qwen3.5-2b',
+  'qwen3.5-4b',
+  'qwen3.5-9b',
+  'qwen3.6-27b',
+  'qwen3.6-35b-a3b',
+  'gpt-oss-20b',
+  'gemma4-31b'
+])
+
 function createOpenClawCatalog(): readonly QvacCatalogEntry[] {
-  const seen = new Set(sharedQvacCatalog.map((entry) => entry.id))
-  const entries: QvacCatalogEntry[] = [...sharedQvacCatalog]
+  const entries = sharedQvacCatalog.filter((entry) => OPENCLAW_MODEL_IDS.has(entry.id))
+  const seen = new Set(entries.map((entry) => entry.id))
   for (const entry of OPENCLAW_CATALOG_OVERLAY) {
     if (seen.has(entry.id)) continue
     seen.add(entry.id)
@@ -462,8 +474,8 @@ export function createQvacServeModels(options: ResolvedOptions): Record<string, 
       preload: entry.id === options.model,
       ...(entry.id === options.model ? { default: true as const } : {}),
       config: {
-        ctx_size: options.ctxSize,
-        reasoning_budget: options.reasoningBudget,
+        ctxSize: options.ctxSize,
+        reasoningBudget: options.reasoningBudget,
         tools: options.tools
       }
     }
@@ -615,7 +627,7 @@ export function registerQvacProvider(
       {
         id: 'local',
         label: 'Local QVAC',
-        hint: 'Start a local qvac serve',
+        hint: 'Start a local qvac-sdk serve',
         kind: 'custom',
         // lunte-disable-next-line require-await
         run: async ({ config }) => createQvacSetupResult(config, mergedOptions()),
@@ -638,7 +650,7 @@ export function registerQvacProvider(
       setup: {
         choiceId: 'qvac',
         choiceLabel: 'QVAC',
-        choiceHint: 'Local qvac serve runtime',
+        choiceHint: 'Local qvac-sdk serve runtime',
         groupId: 'qvac',
         groupLabel: 'QVAC',
         groupHint: 'Local-first QVAC models',

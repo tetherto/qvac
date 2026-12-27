@@ -5,11 +5,18 @@
 
 #include "handlers/SdCtxHandlers.hpp"
 #include "utils/LoggingMacros.hpp"
+#include "utils/ModuleBackendsDir.hpp"
 
 using namespace qvac_lib_inference_addon_sd;
 using namespace qvac_errors;
 
 namespace {
+
+TEST(SdCtxHandlers, LegacyBackendsDirectoryIsIgnoredByDiscovery) {
+  const auto discovered = resolveBackendsDir("");
+  EXPECT_FALSE(discovered.empty());
+  EXPECT_EQ(resolveBackendsDir("untrusted/backends"), discovered);
+}
 
 static SdCtxConfig applyOne(const std::string& key, const std::string& value) {
   SdCtxConfig cfg;

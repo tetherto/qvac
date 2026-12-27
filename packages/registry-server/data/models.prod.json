@@ -5033,7 +5033,10 @@
     "licenseId": "openrail++",
     "quantization": "Q4_0",
     "params": "1B",
-    "tags": ["generation", "diffusion"]
+    "tags": ["generation", "diffusion"],
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF/resolve/12ddc22724f6da35f0b6006e459fae66eaf56931/stable-diffusion-v2-1-Q8_0.gguf",
+    "deprecationReason": "Stores the GroupNorm and LayerNorm scales at 4 bits, so images drift from Q8_0; it is also slower than Q8_0 on Adreno OpenCL. Use the Q8_0 file."
   },
   {
     "source": "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf",
@@ -5527,6 +5530,17 @@
     "tags": ["vae", "taesdxl"],
     "notes": "Optional tiny autoencoder for SDXL. Pass it as taesd; the TAESDXL Core ML decoder requires it.",
     "link": "https://huggingface.co/madebyollin/taesdxl"
+  },
+  {
+    "source": "https://huggingface.co/madebyollin/taef2/resolve/bd244ebfe4398c84fbf312a2f1c868c676b500e3/taef2.safetensors",
+    "engine": "@qvac/diffusion-cpp",
+    "description": "Tiny AutoEncoder for FLUX.2 (TAEF2)",
+    "quantization": "",
+    "params": "",
+    "licenseId": "MIT",
+    "tags": ["vae", "taef2"],
+    "notes": "Optional tiny autoencoder for FLUX.2. Pass it as taesd; the TAEF2 Core ML decoder requires it.",
+    "link": "https://huggingface.co/madebyollin/taef2"
   },
   {
     "source": "s3:///qvac_models_compiled/esrgan/2026-05-07/RealESRGAN_x4plus.pth",
@@ -11172,7 +11186,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy-Nano-460M-Flash-GGUFs"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11183,7 +11197,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/VisionPsy2-490M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/VisionPsy2-490M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 490M English vision-language model from QVAC, pruned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11194,7 +11208,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/d0297c2326354ebd044c1c6e0339bd5efedd7f56/mmproj-VisionPsy2-490M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF/resolve/6cf5815fe06c87445e4870523d0d27b4225416c9/mmproj-VisionPsy2-490M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 490M",
     "quantization": "q8_0",
@@ -11205,7 +11219,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-490M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q8_0.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q8_0.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q8_0",
@@ -11216,7 +11230,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/VisionPsy2-850M-q4_k_m-imat.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q4_k_m-imat.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "VisionPsy2 850M multilingual vision-language model from QVAC, fine-tuned from Qwen3.5 0.8B.",
     "quantization": "q4_k_m",
@@ -11227,7 +11241,7 @@
     "link": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF"
   },
   {
-    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/3a168bfe746bed171d34199423356138ca6a761c/mmproj-VisionPsy2-850M-q8.gguf",
+    "source": "https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/mmproj-VisionPsy2-850M-q8.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "Vision projector (mmproj) for VisionPsy2 850M",
     "quantization": "q8_0",
@@ -11609,7 +11623,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya"
+    "link": "https://huggingface.co/convaiinnovations/laya",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-Q8_0.gguf",
@@ -11620,7 +11637,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya"
+    "link": "https://huggingface.co/convaiinnovations/laya",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-f16.gguf",
@@ -11631,7 +11651,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-multilingual"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya-multilingual. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-multilingual-Q8_0.gguf",
@@ -11642,7 +11665,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-multilingual"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-multilingual. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-typed-decisions-f16.gguf",
@@ -11653,7 +11679,10 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-typed-decisions"],
     "notes": "F16 GGUF conversion of convaiinnovations/laya-typed-decisions. Requires qvac-fabric >= 10549.5.1.",
-    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-f16.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/laya/2026-10-01/laya-typed-decisions-Q8_0.gguf",
@@ -11664,6 +11693,75 @@
     "licenseId": "Apache-2.0",
     "tags": ["classification", "modernbert", "laya-typed-decisions"],
     "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-typed-decisions. Requires qvac-fabric >= 10549.5.1.",
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions",
+    "deprecated": true,
+    "replacedBy": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-Q8_0.gguf",
+    "deprecationReason": "Fabric-format Laya GGUF (general.architecture laya) that @qvac/decision-ggml cannot load; use the upstream modern-bert conversion"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya English decision model: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya English decision model: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya multilingual decision model (100+ languages): answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "322M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-multilingual"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya-multilingual in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter. The tokenizer.ggml.metaspace.prepend_scheme key is removed: qvac-fabric 12429 rejects it, and its runtime already applies that Metaspace handling to the mmbert tokenizer.",
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-multilingual-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya multilingual decision model (100+ languages): answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "322M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-multilingual"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-multilingual in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter. The tokenizer.ggml.metaspace.prepend_scheme key is removed: qvac-fabric 12429 rejects it, and its runtime already applies that Metaspace handling to the mmbert tokenizer.",
+    "link": "https://huggingface.co/convaiinnovations/laya-multilingual"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-f16.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya decision model fine-tuned on typed-decisions data: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "f16",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-typed-decisions"],
+    "notes": "F16 GGUF conversion of convaiinnovations/laya-typed-decisions in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
+    "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/laya/2026-12-09/laya-typed-decisions-Q8_0.gguf",
+    "engine": "llamacpp-decision",
+    "description": "Laya decision model fine-tuned on typed-decisions data: answers typed questions about a text in one forward pass (GGUF)",
+    "quantization": "q8_0",
+    "params": "421M",
+    "licenseId": "Apache-2.0",
+    "tags": ["classification", "modernbert", "laya-typed-decisions"],
+    "notes": "Q8_0 GGUF conversion of convaiinnovations/laya-typed-decisions in the upstream modern-bert decision format, made with the qvac-fabric-llm.cpp v12429.2.0 converter.",
     "link": "https://huggingface.co/convaiinnovations/laya-typed-decisions"
   },
   {
@@ -11797,6 +11895,347 @@
     "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
     "notes": "Q8_0 GGUF build of qvac/TranscribePsy-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish.",
     "link": "https://huggingface.co/qvac/TranscribePsy-250M-EU-sub-gguf"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-f16.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B F16 GGUF",
+    "quantization": "f16",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "F16 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q4_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Q4_0 GGUF",
+    "quantization": "q4_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q4_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages. Uses mixed precision with importance-matrix quantization.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q5_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Q5_0 GGUF",
+    "quantization": "q5_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q5_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages. Uses mixed precision with importance-matrix quantization.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs/resolve/73eabe20227ab95d3bc4610331e62758df8614a0/transcribepsy2-0.6b-q8_0.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Q8_0 GGUF",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q8_0 GGUF build of qvac/TranscribePsy2-0.6B for 25 European languages.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-f16.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode F16 GGUF",
+    "quantization": "f16",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q4_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q4_0 GGUF",
+    "quantization": "q4_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q5_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q5_0 GGUF",
+    "quantization": "q5_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-18/transcribepsy2-0.6b-cleanmode-q8_0.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B Clean Mode Q8_0 GGUF",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual", "clean-mode"],
+    "notes": "Transcribes verbatim by default. Set cleanMode to true at load time to remove fillers, repetitions and false starts.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q4_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub Q4_0 GGUF",
+    "quantization": "q4_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q4_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish. Uses mixed precision with importance-matrix quantization.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q5_0-imat.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub Q5_0 GGUF",
+    "quantization": "q5_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q5_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish. Uses mixed precision with importance-matrix quantization.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
+    "source": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs/resolve/f1e93df6b578d31f9f48a74b588f3de6c7206cab/transcribepsy2-250m-eu-sub-q8_0.gguf",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub Q8_0 GGUF",
+    "quantization": "q8_0",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "ggml", "multilingual"],
+    "notes": "Q8_0 GGUF build of qvac/TranscribePsy2-250M-EU-sub for Dutch, English, French, German, Italian, Polish, Portuguese and Spanish.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-decoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B decoder Core ML sidecar: analytics/coremldata.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-decoder.mlmodelc/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B decoder Core ML sidecar: coremldata.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-decoder.mlmodelc/metadata.json",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B decoder Core ML sidecar: metadata.json",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-decoder.mlmodelc/model.mil",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B decoder Core ML sidecar: model.mil",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-decoder.mlmodelc/weights/weight.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B decoder Core ML sidecar: weights/weight.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-encoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B encoder Core ML sidecar: analytics/coremldata.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-encoder.mlmodelc/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B encoder Core ML sidecar: coremldata.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-encoder.mlmodelc/metadata.json",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B encoder Core ML sidecar: metadata.json",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-encoder.mlmodelc/model.mil",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B encoder Core ML sidecar: model.mil",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-0.6b-coreml-encoder.mlmodelc/weights/weight.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 0.6B encoder Core ML sidecar: weights/weight.bin",
+    "quantization": "",
+    "params": "0.6B",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-0.6B"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-decoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub decoder Core ML sidecar: analytics/coremldata.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-decoder.mlmodelc/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub decoder Core ML sidecar: coremldata.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-decoder.mlmodelc/metadata.json",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub decoder Core ML sidecar: metadata.json",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-decoder.mlmodelc/model.mil",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub decoder Core ML sidecar: model.mil",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-decoder.mlmodelc/weights/weight.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub decoder Core ML sidecar: weights/weight.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "decoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-encoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub encoder Core ML sidecar: analytics/coremldata.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-encoder.mlmodelc/coremldata.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub encoder Core ML sidecar: coremldata.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-encoder.mlmodelc/metadata.json",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub encoder Core ML sidecar: metadata.json",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-encoder.mlmodelc/model.mil",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub encoder Core ML sidecar: model.mil",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-12-16/transcribepsy2-250m-eu-sub-coreml-encoder.mlmodelc/weights/weight.bin",
+    "engine": "parakeet-transcription",
+    "description": "TranscribePsy2 250M-EU-sub encoder Core ML sidecar: weights/weight.bin",
+    "quantization": "",
+    "params": "250M",
+    "licenseId": "Apache-2.0",
+    "tags": ["transcription", "parakeet", "transcribepsy", "coreml", "encoder"],
+    "notes": "Compiled Core ML sidecar component for verbatim transcription. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub"
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/transcribe-psy/2026-11-25/transcribepsy-250m-eu-decoder.mlmodelc/analytics/coremldata.bin",
@@ -12085,6 +12524,208 @@
     "link": "https://github.com/tetherto/qvac/tree/main/packages/classification-ggml"
   },
   {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 1/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00002-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 2/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00003-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 3/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00004-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 4/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00005-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 5/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00006-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 6/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00007-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 7/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00008-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 8/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00009-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 9/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00010-of-00010.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DeepSeek V4.1 Flash 1214 552B-A16B AD-MXFP4 multimodal model",
+    "licenseId": "MIT",
+    "quantization": "ad_mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct",
+      "shard"
+    ],
+    "notes": "Shard 10/10. Use the matching BF16 mmproj for image input and the matching DSpark drafter for speculative decoding.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Vision projector (mmproj) for DeepSeek V4.1 Flash 1214 552B-A16B",
+    "licenseId": "MIT",
+    "quantization": "bf16",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "deepseek-v4.1-flash-1214",
+      "instruct"
+    ],
+    "notes": "Required for image input with DeepSeek V4.1 Flash 1214.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/DeepSeek-V4.1-Flash-1214-DSpark.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DSpark MXFP4 draft model for DeepSeek V4.1 Flash 1214",
+    "licenseId": "MIT",
+    "quantization": "mxfp4",
+    "params": "552B-A16B",
+    "tags": [
+      "generation",
+      "dspark",
+      "deepseek-v4.1-flash-1214",
+      "draft"
+    ],
+    "notes": "DSpark speculative-decoding drafter for DeepSeek V4.1 Flash 1214. Params is the target model size.",
+    "link": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF"
+  },
+  {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
     "engine": "@qvac/llm-llamacpp",
     "description": "DeepSeek V4.1 Flash 1017 552B-A16B Q4_K_M model",
@@ -12093,7 +12734,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 1/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00002-of-00008.gguf",
@@ -12104,7 +12748,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 2/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00003-of-00008.gguf",
@@ -12115,7 +12762,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 3/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00004-of-00008.gguf",
@@ -12126,7 +12776,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 4/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00005-of-00008.gguf",
@@ -12137,7 +12790,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 5/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00006-of-00008.gguf",
@@ -12148,7 +12804,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 6/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00007-of-00008.gguf",
@@ -12159,7 +12818,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 7/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00008-of-00008.gguf",
@@ -12170,7 +12832,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct", "shard"],
     "notes": "shard 8/8; imatrix-calibrated Q4_K_M quantization of deepseek-ai/DeepSeek-V4.1-Flash-1017. Pair with the F16 mmproj entry for image input.",
-    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    "link": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Superseded by the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00001-of-00009.gguf",
@@ -12183,8 +12848,8 @@
     "notes": "shard 1/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00002-of-00009.gguf",
@@ -12197,8 +12862,8 @@
     "notes": "shard 2/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00003-of-00009.gguf",
@@ -12211,8 +12876,8 @@
     "notes": "shard 3/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00004-of-00009.gguf",
@@ -12225,8 +12890,8 @@
     "notes": "shard 4/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00005-of-00009.gguf",
@@ -12239,8 +12904,8 @@
     "notes": "shard 5/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00006-of-00009.gguf",
@@ -12253,8 +12918,8 @@
     "notes": "shard 6/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00007-of-00009.gguf",
@@ -12267,8 +12932,8 @@
     "notes": "shard 7/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00008-of-00009.gguf",
@@ -12281,8 +12946,8 @@
     "notes": "shard 8/9; contains the stock MXFP8 Engram, which requires compatible Fabric tensor support; pair with the F16 mmproj entry for image input.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/UD-Q4_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q4_K_XL-00009-of-00009.gguf",
@@ -12295,8 +12960,8 @@
     "notes": "shard 9/9; pair with the F16 mmproj entry for image input. The stock shard 8 MXFP8 Engram requires compatible Fabric tensor support.",
     "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
     "deprecated": true,
-    "replacedBy": "s3:///qvac_models_compiled/ggml/deepseek-v4.1-flash-1017/2026-11-12/DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008.gguf",
-    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the imatrix Q4_K_M build."
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/AD-MXFP4/DeepSeek-V4.1-Flash-1214-AD-MXFP4-00001-of-00010.gguf",
+    "deprecationReason": "Outputs gibberish, a known upstream llama.cpp issue with these GGUFs (https://github.com/ggml-org/llama.cpp/issues/31385). Use the DeepSeek V4.1 Flash 1214 AD-MXFP4 build."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf",
@@ -12307,7 +12972,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "dspark", "deepseek-v4.1", "draft"],
     "notes": "DSpark speculative-decoding drafter, not a standalone model; params is the target model size. Runtime integration will follow separately.",
-    "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF"
+    "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/DeepSeek-V4.1-Flash-1214-DSpark.gguf",
+    "deprecationReason": "Superseded by the DSpark drafter for DeepSeek V4.1 Flash 1214."
   },
   {
     "source": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/resolve/f2e5a380fc945842d9783292315307eeab418684/mmproj-F16.gguf",
@@ -12318,7 +12986,10 @@
     "licenseId": "MIT",
     "tags": ["generation", "multimodal", "deepseek-v4.1", "instruct"],
     "notes": "Required for image input with every DeepSeek V4.1 Flash 1017 quantization.",
-    "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF"
+    "link": "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF/resolve/062e671a2b686ea5f3fd026eb17a03d326869178/mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf",
+    "deprecationReason": "Superseded by the BF16 vision projector for DeepSeek V4.1 Flash 1214."
   },
   {
     "source": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/Inkling-2-Mini-UD-Q4_K_M.gguf",
@@ -12434,7 +13105,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "deprecationReason": "Replaced by the unsloth UD-Q4_K_M build, which ships with the updated official MTP head"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mtp-Qwen4-35B-A3B-Q8_0.gguf",
@@ -12445,7 +13119,10 @@
     "params": "35B-A3B",
     "tags": ["generation", "mtp", "qwen4", "draft"],
     "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "deprecationReason": "MTP head from before the official Qwen4 MTP update; the updated head accepts more draft tokens"
   },
   {
     "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/139730111990ae9f6dee8c4660d15a3b7a127c95/mmproj-Qwen4-35B-A3B-BF16.gguf",
@@ -12456,6 +13133,346 @@
     "params": "35B-A3B",
     "tags": ["generation", "multimodal", "qwen4", "instruct"],
     "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
-    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF"
+    "link": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+    "deprecated": true,
+    "replacedBy": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+    "deprecationReason": "The pinned ggml-org revision is no longer available. Use the Unsloth BF16 vision projector."
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 1/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Qwen4 35B-A3B UD-Q4_K_M multimodal model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-Q4_K_M",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "qwen4", "instruct", "shard"],
+    "notes": "shard 2/2; use the BF16 mmproj as projectionModelSrc for image input. The optional Q8_0 MTP head enables speculative decoding.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Q8_0 external MTP draft head for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "35B-A3B",
+    "tags": ["generation", "mtp", "qwen4", "draft"],
+    "notes": "Pair with the Qwen4 35B-A3B model using draftModelSrc and specType: draft-mtp. The size in params refers to the target model.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Unsloth BF16 vision projector for Qwen4 35B-A3B",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "unsloth-qwen4", "instruct", "qwen4"],
+    "notes": "Use as projectionModelSrc with Qwen4 35B-A3B for image input.",
+    "link": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 1/2; use the Unsloth BF16 mmproj for Qwen4 35B-A3B as projectionModelSrc for image input; Swift ships the same projector weights. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF/resolve/660ec6cb76afef682697c24d03c331ee2d9c0d05/Q4_K_M/Swift-Qwen4-35B-A3B-Q4_K_M-00002-of-00002.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Swift Qwen4 35B-A3B Q4_K_M multimodal model, a fine-tune of Qwen4 35B-A3B that thinks in fewer tokens",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "35B-A3B",
+    "tags": ["generation", "multimodal", "swift-qwen4", "instruct", "qwen4", "shard"],
+    "notes": "shard 2/2; use the Unsloth BF16 mmproj for Qwen4 35B-A3B as projectionModelSrc for image input; Swift ships the same projector weights. The MTP head is built in: set specType: draft-mtp without draftModelSrc.",
+    "link": "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/rtmdet-ins-m/2026-12-09/rtmdet-ins-m-coco-f16.gguf",
+    "engine": "ggml-instance-segmentation",
+    "description": "RTMDet-Ins-m instance segmentation for 80 COCO classes, with a bounding box and pixel mask per object",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["instance-segmentation", "object-detection", "rtmdet", "coco"],
+    "notes": "Converted to FP16 GGUF from the LibreYOLO repack of OpenMMLab's COCO checkpoint. Load the GGUF using RtmDetIns from @qvac/classification-ggml.",
+    "link": "https://huggingface.co/LibreYOLO/LibreRTMDetm-seg/tree/db50eb6ea02341d0a3708ff3e71f93f59d07b83c"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/amphionlive/2026-12-16/AmphionLive-1.0-0.6B-Thinker-BF16.gguf",
+    "engine": "llamacpp-completion",
+    "description": "AmphionLive 1.0 0.6B Thinker in BF16 for text generation",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "0.6B",
+    "tags": ["generation", "amphionlive", "qwen3"],
+    "notes": "Thinker weights only. Full-duplex speech requires the separate audio encoder, projector, duplex heads, and Talker.",
+    "link": "https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B/tree/bee6128355d557c9fd4791dbcff9833f5090f796"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/amphionlive/2026-12-16/AmphionLive-1.0-0.6B-Thinker-Q8_0.gguf",
+    "engine": "llamacpp-completion",
+    "description": "AmphionLive 1.0 0.6B Thinker quantized to Q8_0 for text generation",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "0.6B",
+    "tags": ["generation", "amphionlive", "qwen3"],
+    "notes": "Thinker weights only. Full-duplex speech requires the separate audio encoder, projector, duplex heads, and Talker.",
+    "link": "https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B/tree/bee6128355d557c9fd4791dbcff9833f5090f796"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/ca27d74bc954b73dadab5b71ca265d87fc861a7c/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Q4_K_M talker for multilingual speech synthesis and voice cloning",
+    "licenseId": "Apache-2.0",
+    "quantization": "q4_k_m",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF. Use the Q8_0 projector for the compact pair.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/ca27d74bc954b73dadab5b71ca265d87fc861a7c/Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Q8_0 talker for multilingual speech synthesis and voice cloning",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/ca27d74bc954b73dadab5b71ca265d87fc861a7c/Qwen3-TTS-12Hz-1.7B-Base-bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base BF16 talker for multilingual speech synthesis and voice cloning",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-base", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B Base mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/ca27d74bc954b73dadab5b71ca265d87fc861a7c/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+    "engine": "tts-ggml",
+    "description": "Q8_0 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 1.7B Base",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-base", "gguf"],
+    "notes": "Pair with a Qwen3-TTS 12Hz 1.7B Base talker GGUF. Optional Core ML bundles accelerate the speaker encoder and waveform decoder.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/ca27d74bc954b73dadab5b71ca265d87fc861a7c/mmproj-Qwen3-TTS-12Hz-1.7B-Base-bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "BF16 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 1.7B Base",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-base", "gguf"],
+    "notes": "Pair with a Qwen3-TTS 12Hz 1.7B Base talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-0.6B-Base-GGUF-llama.cpp/resolve/7b30e84e243949b184417f9abe017fb7d9360dce/Qwen3-TTS-12Hz-0.6B-Base.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 0.6B Base BF16 talker for multilingual speech synthesis and voice cloning",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "0.6B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-0.6b-base", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 0.6B Base BF16 mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-0.6B-Base-GGUF-llama.cpp/resolve/7b30e84e243949b184417f9abe017fb7d9360dce/mmproj-Qwen3-TTS-12Hz-0.6B-Base.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "BF16 projector with the speaker encoder, acoustic code predictor, and waveform decoder for Qwen3-TTS 12Hz 0.6B Base",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-0.6b-base", "gguf"],
+    "notes": "Pair with the Qwen3-TTS 12Hz 0.6B Base BF16 talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+  },
+  {
+    "source": "https://huggingface.co/tarruda/qwen3-tts-gguf/resolve/08f1dcd0a5e7be8868690ffb11767135e270897b/qwen3-tts-customvoice-q8.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B CustomVoice Q8_0 talker for multilingual speech synthesis with preset voices and style instructions",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-customvoice", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B CustomVoice F16 mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
+    "source": "https://huggingface.co/tarruda/qwen3-tts-gguf/resolve/08f1dcd0a5e7be8868690ffb11767135e270897b/mmproj-qwen3-tts-customvoice-f16.gguf",
+    "engine": "tts-ggml",
+    "description": "F16 projector with the acoustic code predictor, waveform decoder, and preset voice conditioning for Qwen3-TTS 12Hz 1.7B CustomVoice",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-customvoice", "gguf"],
+    "notes": "Pair with the Qwen3-TTS 12Hz 1.7B CustomVoice Q8_0 talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF-llama.cpp/resolve/6b5176aafef43ef219f99c5d28a9a2dccaa743a8/Qwen3-TTS-12Hz-1.7B-CustomVoice.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B CustomVoice BF16 talker for multilingual speech synthesis with preset voices and style instructions",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-customvoice", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B CustomVoice BF16 mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF-llama.cpp/resolve/6b5176aafef43ef219f99c5d28a9a2dccaa743a8/mmproj-Qwen3-TTS-12Hz-1.7B-CustomVoice.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "BF16 projector with the acoustic code predictor, waveform decoder, and preset voice conditioning for Qwen3-TTS 12Hz 1.7B CustomVoice",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-customvoice", "gguf"],
+    "notes": "Pair with the Qwen3-TTS 12Hz 1.7B CustomVoice BF16 talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF-llama.cpp/resolve/14e304a4b04d12e1b50bdd7b936203e348d9a888/Qwen3-TTS-12Hz-1.7B-VoiceDesign.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 talker for multilingual speech synthesis with voices designed from text instructions",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "params": "1.7B",
+    "tags": ["tts", "talker", "qwen3-tts", "12hz-1.7b-voicedesign", "multilingual", "gguf"],
+    "notes": "Requires the matching Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 mmproj GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+  },
+  {
+    "source": "https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF-llama.cpp/resolve/14e304a4b04d12e1b50bdd7b936203e348d9a888/mmproj-Qwen3-TTS-12Hz-1.7B-VoiceDesign.bf16.gguf",
+    "engine": "tts-ggml",
+    "description": "BF16 projector with the acoustic code predictor and waveform decoder for Qwen3-TTS 12Hz 1.7B VoiceDesign",
+    "licenseId": "Apache-2.0",
+    "quantization": "bf16",
+    "tags": ["tts", "mmproj", "qwen3-tts", "12hz-1.7b-voicedesign", "gguf"],
+    "notes": "Pair with the Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 talker GGUF.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/analytics/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (analytics/coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/model.mil",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (model.mil)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-decoder.mlmodelc/weights/weight.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML waveform decoder component (weights/weight.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "decoder", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/analytics/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (analytics/coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/coremldata.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (coremldata.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/model.mil",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (model.mil)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/qwen3-tts/2026-12-17/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0-speaker.mlmodelc/weights/weight.bin",
+    "engine": "tts-ggml",
+    "description": "Qwen3-TTS 12Hz 1.7B Base Core ML speaker encoder component (weights/weight.bin)",
+    "licenseId": "Apache-2.0",
+    "tags": ["tts", "speaker", "qwen3-tts", "12hz-1.7b-base", "coreml"],
+    "notes": "Optional companion for mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf. Preserve the .mlmodelc directory layout.",
+    "link": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-head-f16.gguf",
+    "engine": "ggml-object-pose",
+    "description": "WorldGround3D-2B 3D object detection head",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-text-q8_0.gguf",
+    "engine": "ggml-object-pose",
+    "description": "WorldGround3D-2B Qwen3.5 text model with merged LoRA",
+    "licenseId": "Apache-2.0",
+    "quantization": "q8_0",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
+  },
+  {
+    "source": "s3:///qvac_models_compiled/ggml/worldground3d-2b/2026-12-19/worldground3d-2b-mmproj-f16.gguf",
+    "engine": "ggml-object-pose",
+    "description": "WorldGround3D-2B vision projector with merged LoRA",
+    "licenseId": "Apache-2.0",
+    "quantization": "f16",
+    "tags": ["grounding-3d", "object-detection", "worldground3d"],
+    "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
+    "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
   }
 ]

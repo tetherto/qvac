@@ -9,7 +9,7 @@
  * `bare-fs.readFileSync()` to load Unicode-property tables and
  * nonbreaking-prefix files at runtime. That works on desktop (where
  * the .txt files sit on disk next to the code) but fails on mobile —
- * `bare-pack --linked` (used by `qvac bundle sdk`) resolves the asset
+ * `bare-pack --linked` (used by `qvac sdk bundle`) resolves the asset
  * paths but does NOT embed the file contents into the worker.bundle's
  * virtual filesystem, so `readFileSync` throws `ENOENT` and the
  * Moses tokenizer silently falls back to empty Unicode tables.

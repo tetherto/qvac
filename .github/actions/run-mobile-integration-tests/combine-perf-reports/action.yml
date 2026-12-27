@@ -70,7 +70,7 @@ runs:
       env:
         EXCLUDE: ${{ inputs.exclude }}
       run: |
-        if ! find combined-reports -name "performance-report.json" -type f 2>/dev/null | grep -q .; then
+        if [ -z "$(find combined-reports -name "performance-report.json" -type f -print -quit 2>/dev/null)" ]; then
           echo "No performance reports found."
           exit 0
         fi

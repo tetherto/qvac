@@ -32,7 +32,6 @@ const runtimeProbes = [
 ]
 const developmentOnlyModules = ['@qvac/asr-ggml', 'bare-subprocess', 'brittle']
 const werAsrPackage = '@qvac/asr-ggml'
-const caretRangePattern = /^\^\d+\.\d+\.\d+$/
 const lazilyLoadedDevDependencies = new Set(['@qvac/registry-client'])
 const lazilyLoadedDevDependenciesByFile = new Map([
   ['examples/pcm-chunk-player.js', new Set(['bare-subprocess'])]
@@ -204,42 +203,23 @@ test('enhanced examples have package scripts', () => {
   )
 })
 
-test('WER helper uses asr-ggml as a development dependency', () => {
-  assert.equal(packageJson.dependencies['@qvac/transcription-whispercpp'], undefined)
-  assert.equal(packageJson.dependencies['@qvac/asr-ggml'], undefined)
-  assert.match(packageJson.devDependencies[werAsrPackage], caretRangePattern)
-  const source = fs.readFileSync(path.join(packageRoot, 'test/utils/runWhisper.js'), 'utf8')
-  assert.match(source, /@qvac\/asr-ggml/)
-  assert.doesNotMatch(source, /transcription-whispercpp/)
-  assert.match(source, /function loadAsrGgml/)
+test('standalone installs do not declare any ASR packages', () => {
+  const installedPackages = [
+    ...declaredRuntimePackages(),
+    ...Object.keys(packageJson.devDependencies)
+  ]
+  assert.deepEqual(
+    installedPackages.filter(
+      (name) => name === werAsrPackage || name.startsWith(`${werAsrPackage}-`)
+    ),
+    []
+  )
 })
 
 test('WER asr-ggml binding links in a mobile app: it loads through #host-addon alone', () => {
-  const binding = fs.readFileSync(
-    path.join(packageRoot, 'node_modules', werAsrPackage, 'binding.js'),
-    'utf8'
-  )
+  const binding = fs.readFileSync(path.join(packageRoot, '../asr-ggml/binding.js'), 'utf8')
   assert.match(binding, /require\('#host-addon'\)/)
   assert.doesNotMatch(binding, /require\.addon\s*\(/)
-})
-
-test('workspace installs link the speech development dependencies across version bumps', () => {
-  const lockfile = fs
-    .readFileSync(path.join(packageRoot, '../../pnpm-lock.yaml'), 'utf8')
-    .replace(/\r\n/g, '\n')
-  for (const [consumer, provider] of [
-    ['asr-ggml', 'decoder-audio'],
-    ['tts-ggml', 'asr-ggml']
-  ]) {
-    const importer = lockfile.split(`\n  packages/${consumer}:\n`)[1]?.split(/\n {0,2}\S/, 1)[0]
-    assert.ok(importer, `missing workspace importer for ${consumer}`)
-    assert.ok(
-      importer.includes(
-        `      '@qvac/${provider}':\n        specifier: workspace:*\n        version: link:../${provider}`
-      ),
-      `${consumer} must link local ${provider} regardless of the registry range`
-    )
-  }
 })
 
 test('bare-subprocess and brittle are development dependencies', () => {

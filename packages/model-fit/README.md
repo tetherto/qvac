@@ -28,7 +28,6 @@ const plan = fitParams({
   nCtx: 4096,        // 0 => let the fitter choose (down to nCtxMin)
   nCtxMin: 4096,     // lower bound when reducing context to save memory
   marginMiB: 1024,   // free headroom to leave on every device
-  backendsDir: '…'   // where the packaged ggml backends live (see below)
   // nBatch, nUbatch, nGpuLayers are optional
 })
 
@@ -110,12 +109,12 @@ registry, so whatever is registered when it runs is its entire view of the
 machine. Registering is the caller's job, exactly as in upstream's
 `tools/fit-params`, which relies on `llama_backend_init()`.
 
-This addon registers backends before every fit. Statically linked backends
-self-register, and when `backendsDir` is omitted the shared-library backends
-`@qvac/fabric` ships are loaded. Pass `backendsDir` only to load a different
-set; it is used as given. It must be absolute and must resolve to an existing
-directory — every library found there is `dlopen`ed into the process, so it has
-to be an application-controlled location, never remote or user input.
+This addon registers the backends Fabric discovers before every fit.
+Statically linked backends self-register. The legacy `backendsDir` option is
+deprecated and ignored for backend selection. `fitParams` and
+`fitParamsAsync` still require a non-empty string when it is supplied. The
+raw-load process/native APIs additionally retain their 4096-byte limit.
+These legacy input checks never select a directory to load.
 
 Registration is never undone. `llama_backend_free()` is not the inverse of
 `llama_backend_init()` — it releases the process-global IQ dequantisation
@@ -133,11 +132,10 @@ constant and is nonzero even when nothing was detected.
 outcome (that is a valid `FAILURE` result) or for a missing model file (`ERROR`);
 it throws only on invalid arguments.
 
-Calls are **serialised process-wide**. `common/fit.h` documents `common_fit_params` as
-not thread safe because it mutates global llama logger state, so concurrent
-callers block rather than corrupt each other. Serialising also guarantees two
-backend registrations never overlap, which is why the backend setup above
-needs no reference counting.
+Calls are **serialised process-wide**, including the addon's setup and final
+memory projection. Fabric also serialises its native fit and memory probes.
+Backend registration is separately serialised, so overlapping callers cannot
+register modules concurrently.
 
 ### Fit semantics (from `common/fit.h`)
 
@@ -175,7 +173,7 @@ needs no reference counting.
 
 ### Argument validation
 
-`modelPath` must be **absolute**, as `backendsDir` must. A relative path
+`modelPath` must be **absolute**. A relative path
 resolves against the process working directory, so the same call could name a
 different file, or no file, from one launch to the next. It is not required to
 exist: a missing model is the documented `ERROR` / `model-unreadable` outcome
@@ -246,15 +244,14 @@ through `index.js`.
 ## Asking a question that can actually fail
 
 `common_fit_params` fits to free **device** memory and, per `common/fit.h`, "assumes
-system memory is unlimited". Where a GPU is present, nothing stops it moving
-every layer to the host, so with default arguments it answers almost anything
-with `SUCCESS` — an unsatisfiable multi-TiB margin still returns `SUCCESS` with
-`nGpuLayers: 0`.
+system memory is unlimited". A discrete GPU can release device memory by moving
+every layer to the host, so an unsatisfiable multi-TiB device margin can still
+return `SUCCESS` with `nGpuLayers: 0`.
 
-(When no supported GPU is available that fallback does not exist: the host is
-the only execution device, the margin applies to it, and there is nowhere to
-move anything, so the same call returns `FAILURE`. Do not read that as "this
-hardware is too small"; it may just be an unmeetable margin on the host.)
+That fallback does not exist on a host-only machine or when the GPU and host
+share one memory pool, as on Apple silicon. Moving layers frees none of the
+shared pool, so an unmeetable margin returns `FAILURE`. This may mean the
+requested margin is impossible, rather than that the model alone is too large.
 
 **`fits` alone is therefore close to useless as an admission signal.** It means
 "this could run somehow", which wherever a CPU fallback exists is nearly always

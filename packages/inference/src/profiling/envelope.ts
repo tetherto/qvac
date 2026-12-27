@@ -32,6 +32,29 @@ export function injectProfilingMetaIntoObject(
   return { ...obj, [PROFILING_KEY]: meta }
 }
 
+export function readRequestProfilingMeta(request: object): ProfilingRequestMeta | undefined {
+  return (request as Record<string, unknown>)[PROFILING_KEY] as ProfilingRequestMeta | undefined
+}
+
+/**
+ * Puts per-call profiling meta on a request as a non-enumerable field: no
+ * request schema declares it, and a spread of the request does not copy it.
+ * Code that builds a new request from this one attaches it again.
+ */
+export function attachRequestProfilingMeta<T extends object>(
+  request: T,
+  meta: ProfilingRequestMeta | undefined
+): T {
+  if (meta !== undefined) {
+    Object.defineProperty(request, PROFILING_KEY, {
+      value: meta,
+      enumerable: false,
+      configurable: true
+    })
+  }
+  return request
+}
+
 export function extractProfilingMeta(payload: unknown): ProfilingResponseMeta | undefined {
   if (typeof payload === 'object' && payload !== null && PROFILING_KEY in payload) {
     const meta = (payload as Record<string, unknown>)[PROFILING_KEY]

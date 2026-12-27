@@ -27,6 +27,7 @@ export const SDK_CLIENT_ERROR_CODES = {
   WORKER_STARTUP_FAILED: 50207,
   SESSION_INVALIDATED: 50208,
   MODEL_HANDLE_INVALIDATED: 50209,
+  SESSION_CONNECT_UNAVAILABLE: 50210,
 
   // Build/Bundle Errors (50,600-50,799)
   SDK_NOT_FOUND_IN_NODE_MODULES: 50600,
@@ -49,6 +50,8 @@ export const SDK_CLIENT_ERROR_CODES = {
   BUNDLE_FAILED: 50621,
   BUNDLE_TARGET_NOT_INSTALLED: 50622,
   BUNDLE_TARGET_UNSUPPORTED: 50623,
+  UNKNOWN_CAPABILITY: 50624,
+  NATIVE_DEPENDENCY_CONFLICT: 50626,
 
   // Profiler Errors (50,800-50,899)
   PROFILER_INVALID_CAPACITY: 50800
@@ -135,6 +138,11 @@ const clientErrorDefinitions: ErrorCodesMap = {
     name: 'MODEL_HANDLE_INVALIDATED',
     message: (modelId: string, sessionId: string) =>
       `Model "${modelId}" is no longer loaded: the runtime or session that held it ("${sessionId}") is gone; load it again`
+  },
+  [SDK_CLIENT_ERROR_CODES.SESSION_CONNECT_UNAVAILABLE]: {
+    name: 'SESSION_CONNECT_UNAVAILABLE',
+    message: (host: string) =>
+      `connectSession() is not available on ${host}; a Bare program connects with connectSession of @qvac/inference, and an iOS or Android app uses openSession()`
   },
   [SDK_CLIENT_ERROR_CODES.WORKER_STARTUP_FAILED]: {
     name: 'WORKER_STARTUP_FAILED',
@@ -249,6 +257,16 @@ const clientErrorDefinitions: ErrorCodesMap = {
     ) =>
       `The ${target} target needs ${packageName} ${requiredRange}; found ${installedVersion}. ` +
       `Upgrade ${packageName} and run the bundle again.`
+  },
+  [SDK_CLIENT_ERROR_CODES.UNKNOWN_CAPABILITY]: {
+    name: 'UNKNOWN_CAPABILITY',
+    message: (unknown: string, known: string) =>
+      `No built-in plugin provides ${unknown}. Built-in capability IDs: ${known}`
+  },
+  [SDK_CLIENT_ERROR_CODES.NATIVE_DEPENDENCY_CONFLICT]: {
+    name: 'NATIVE_DEPENDENCY_CONFLICT',
+    message: (conflicts: string) =>
+      `Native addons that an app holds one copy of differ between workers:\n${conflicts}`
   },
 
   // Profiler Errors (50,800-50,899)

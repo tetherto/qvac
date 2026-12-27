@@ -115,3 +115,64 @@ for (const mode of ['stream', 'sentence', 'duplex'] as const) {
     }
   })
 }
+
+// Qwen3-TTS streams its PCM natively per sentence job, like Audio8: `stream:
+// true` hands the text to `run({ streamOutput: true })` and every window the
+// engine yields reaches the caller as it arrives.
+test('Qwen3-TTS stream: runs the sentence jobs with streamOutput and forwards each window', async (t) => {
+  const modelId = 'qwen3-tts-stream'
+  const calls: unknown[] = []
+  const model = {
+    getEngineType: () => 'qwen3-tts',
+    async cancel() {},
+    async run(job: unknown) {
+      calls.push(job)
+      return {
+        stats: { totalSamples: 4, generatedFrames: 2, firstAudioMs: 90 },
+        async *iterate() {
+          yield { outputArray: new Int16Array([1, 2]), sampleRate: 24000, chunkIndex: 0 }
+          yield {
+            outputArray: new Int16Array([3, 4]),
+            sampleRate: 24000,
+            chunkIndex: 1,
+            isLast: true
+          }
+        }
+      }
+    }
+  }
+  registerModel(modelId, {
+    model: model as never,
+    path: '/tmp/qwen3-tts-base-q4_k_m.gguf',
+    config: { ttsEngine: 'qwen3-tts' },
+    modelType: 'tts-ggml'
+  })
+  const op = textToSpeech({
+    type: 'textToSpeech',
+    modelId,
+    inputType: 'text',
+    text: 'One sentence. Another one.',
+    stream: true,
+    sentenceStream: false,
+    voice: 'Vivian'
+  })
+  try {
+    const windows: unknown[] = []
+    let next = await op.next()
+    while (!next.done) {
+      windows.push(withDecodedTtsPcm(next.value))
+      next = await op.next()
+    }
+    t.alike(windows, [
+      { buffer: [1, 2], sampleRate: 24000, chunkIndex: 0 },
+      { buffer: [3, 4], sampleRate: 24000, chunkIndex: 1, isLast: true }
+    ])
+    t.alike(next.value.stats, { totalSamples: 4, generatedFrames: 2, firstAudioMs: 90 })
+    t.alike(calls, [
+      { input: 'One sentence. Another one.', type: 'text', voice: 'Vivian', streamOutput: true }
+    ])
+  } finally {
+    await op.return({ modelExecutionMs: 0 })
+    unregisterModel(modelId)
+  }
+})

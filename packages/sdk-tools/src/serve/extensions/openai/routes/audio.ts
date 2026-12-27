@@ -11,6 +11,7 @@ import {
   formatTimedTranscription,
   isTimedTranscriptionFormat
 } from '@/serve/lib/transcription-response'
+import { hasTrimmedSegments, transcriptText } from '@/serve/lib/transcript-text'
 import { resolveAndCheckModel, ensureReady } from '@/serve/core/plugins/require-model'
 import { logUnsupported } from '@/serve/core/plugins/log-unsupported'
 import {
@@ -46,6 +47,7 @@ import {
 import type { ModelEntry } from '@/serve/core/model-registry'
 import type { ResolvedModelEntry } from '@/serve/core/config/types'
 import { openaiState, type OpenAIState } from '@/serve/extensions/openai/state'
+import { sdkCommand } from '@/cli/command-name'
 
 type SpeechMatchMode = 'voice_map' | 'hyphen' | 'model'
 
@@ -146,8 +148,9 @@ as the engine's per-request \`instruct\` control, a raw natural-language
 instruction such as a Chinese dialect, emotion or speaking style, when the
 alias configures no conditioning of its own. An alias whose config sets
 \`instruct\`, \`emotion\` or a non-moderate \`pace\` keeps that choice, and
-other engines have no free-text voice control; in both cases it is an ignored
-param.
+other engines do not take it per request (a Qwen3-TTS alias reads its
+instruction from its own \`config.instruct\`, which only the 1.7B CustomVoice
+and VoiceDesign checkpoints accept); in both cases it is an ignored param.
 
 **Ignored params** (logged, returned in \`X-QVAC-Ignored-Params\` header):
 \`speed\`; \`instructions\` unless the alias is a CosyVoice3 one without
@@ -209,6 +212,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       )
       assertTimedFormatSupported(responseFormat, entry.sdkType)
       assertTranscriptionOptionsSupported(body, entry.sdkType)
+      const trimmedSegments = hasTrimmedSegments(entry.sdkType)
       const fileSizeKB = Math.round(file.length / 1024)
       app.qvac.logger.info(
         `  transcribe model=${alias} file=${fileMeta?.filename ?? ''} size=${fileSizeKB}KB ` +
@@ -230,7 +234,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             ...(body.max_new_tokens !== undefined ? { maxNewTokens: body.max_new_tokens } : {})
           },
           isTimedTranscriptionFormat(responseFormat),
-          'transcription'
+          'transcription',
+          trimmedSegments
         )
         text = result.text
         segments = result.segments
@@ -240,7 +245,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       app.qvac.logger.info(`  transcribe done chars=${text.length}`)
 
       if (segments !== undefined && isTimedTranscriptionFormat(responseFormat)) {
-        const formatted = formatTimedTranscription(responseFormat, segments)
+        const formatted = formatTimedTranscription(responseFormat, segments, { trimmedSegments })
         reply.type(formatted.contentType).send(formatted.body)
         return
       }
@@ -289,6 +294,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         'audio-translation'
       )
       assertTimedFormatSupported(responseFormat, entry.sdkType)
+      const trimmedSegments = hasTrimmedSegments(entry.sdkType)
       const fileSizeKB = Math.round(file.length / 1024)
       app.qvac.logger.info(
         `  translate model=${alias} file=${fileMeta?.filename ?? ''} size=${fileSizeKB}KB ` +
@@ -308,7 +314,8 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
             ...(body.prompt !== undefined ? { prompt: String(body.prompt) } : {})
           },
           isTimedTranscriptionFormat(responseFormat),
-          'translation'
+          'translation',
+          trimmedSegments
         )
         text = result.text
         segments = result.segments
@@ -318,7 +325,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       app.qvac.logger.info(`  translate done chars=${text.length}`)
 
       if (segments !== undefined && isTimedTranscriptionFormat(responseFormat)) {
-        const formatted = formatTimedTranscription(responseFormat, segments)
+        const formatted = formatTimedTranscription(responseFormat, segments, { trimmedSegments })
         reply.type(formatted.contentType).send(formatted.body)
         return
       }
@@ -400,7 +407,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         throw new HttpError(
           503,
           'transcode_unavailable',
-          `response_format "${formatMapping.format}" requires ffmpeg on the server's PATH (not found). Use "wav" or "pcm", or install ffmpeg. See: qvac-sdk doctor`
+          `response_format "${formatMapping.format}" requires ffmpeg on the server's PATH (not found). Use "wav" or "pcm", or install ffmpeg. See: ${sdkCommand('doctor')}`
         )
       }
 
@@ -742,7 +749,8 @@ async function invokeTranscription(
   transcribeOverride: OpenAIState['transcribeOverride'],
   options: TranscriptionInvocationOptions,
   timed: boolean,
-  operation: 'transcription' | 'translation'
+  operation: 'transcription' | 'translation',
+  trimmedSegments: boolean
 ): Promise<TranscriptionInvocationResult> {
   if (timed) {
     const op =
@@ -757,13 +765,7 @@ async function invokeTranscription(
         `Timed ${operation} returned text instead of segment metadata.`
       )
     }
-    return {
-      text: result
-        .map((segment) => segment.text)
-        .join('')
-        .trim(),
-      segments: result
-    }
+    return { text: transcriptText(result, trimmedSegments), segments: result }
   }
 
   const op = transcribeOverride?.(options) ?? transcribe(options)

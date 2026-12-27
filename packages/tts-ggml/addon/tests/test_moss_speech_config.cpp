@@ -13,6 +13,7 @@
 #include <tts-cpp/moss/speech.h>
 
 #include "inference-addon-cpp/Errors.hpp"
+#include "model-interface/ModuleBackendsDir.hpp"
 #include "model-interface/moss/MossSpeechConfig.hpp"
 #include "model-interface/moss/MossSpeechModel.hpp"
 
@@ -198,11 +199,11 @@ TEST(MossSpeechEngineOptions, ZeroThreadsKeepsEngineDefault) {
       tts_cpp::moss::SpeechOptions{}.n_threads);
 }
 
-TEST(MossSpeechEngineOptions, BackendsDirIsResolved) {
+TEST(MossSpeechEngineOptions, LegacyBackendsDirIsIgnored) {
   auto cfg = stubConfig();
   cfg.backendsDir = BACKENDS_ROOT;
   const auto opts = MossSpeechModel::toEngineOptions(cfg);
-  EXPECT_EQ(opts.backends_dir.rfind(BACKENDS_ROOT, 0), 0u);
+  EXPECT_EQ(opts.backends_dir, qvac::ttsggml::resolveBackendsDir("").string());
 }
 
 TEST(MossSpeechRequest, SpokenQuestionUsesEngineDefaults) {

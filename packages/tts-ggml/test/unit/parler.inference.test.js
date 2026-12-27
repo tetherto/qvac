@@ -65,7 +65,7 @@ test('Parler: parlerModel file path alone routes to parler engine', (t) => {
 test('Parler: invalid engine error message lists parler', (t) => {
   t.exception(
     () => new TTSGgml({ engine: 'parakeet' }),
-    /'chatterbox', 'supertonic', 'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech' or 'pocket'/,
+    /'chatterbox', 'supertonic', 'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech', 'pocket' or 'qwen3-tts'/,
     'engine validation message includes parler'
   )
 })
@@ -288,7 +288,7 @@ test('Parler: parler-only options on other engines throw', (t) => {
         files: { supertonicModel: './models/supertonic.gguf' },
         temperature: 0.8
       }),
-    /parler\/audio8-only/,
+    /parler\/audio8\/qwen3-tts-only/,
     'temperature on supertonic throws (audio8 and chatterbox sample too, so it is shared)'
   )
 })

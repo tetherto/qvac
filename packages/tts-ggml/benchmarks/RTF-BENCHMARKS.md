@@ -50,6 +50,9 @@ logs when the filesystem isn't accessible.
 
 ## Quickstart (local)
 
+For desktop Whisper CER/WER, [stage ASR from the local checkout](../docs/development.md#testing)
+before running these commands.
+
 ```bash
 # Pull the GGUFs first (registry-client devDependency required)
 npm --prefix packages/tts-ggml run download-models:registry

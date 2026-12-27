@@ -38,6 +38,7 @@ import {
   ENGINE_MOSS_SPEECH,
   ENGINE_PARLER,
   ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
   type EngineType,
 } from "./lib/engineIds";
@@ -90,8 +91,8 @@ const { ERR_CODES, QvacErrorAddonTTSGgml } = errorModule;
 
 /**
  * GGML-backed TTS via the `tts-cpp` library. Wraps the chatterbox,
- * supertonic, parler, cosyvoice3, audio8 and moss engines behind a single
- * engine-agnostic JavaScript surface. Engine type is auto-detected from
+ * supertonic, parler, cosyvoice3, audio8, moss, pocket and qwen3-tts engines
+ * behind a single engine-agnostic JavaScript surface. Engine type is auto-detected from
  * `files` or selected explicitly with `engine`.
  *
  * Owns a persistent native engine: model weights and voice-conditioning
@@ -111,6 +112,7 @@ class TTSGgml {
   static readonly ENGINE_MOSS_SFX = ENGINE_MOSS_SFX;
   static readonly ENGINE_MOSS_SPEECH = ENGINE_MOSS_SPEECH;
   static readonly ENGINE_POCKET = ENGINE_POCKET;
+  static readonly ENGINE_QWEN3_TTS = ENGINE_QWEN3_TTS;
 
   opts: object;
   exclusiveRun: boolean;
@@ -167,11 +169,13 @@ class TTSGgml {
       dispatchJob: (job, cancelled) => this._dispatchJob(job, cancelled),
       endJob: (stats) => this._events.endJob(stats),
       failJob: (error) => this._job.fail(error),
-      // Audio8 and MOSS report `tokensPerSecond` as codec frames per second,
-      // so the streaming aggregate counts frames too rather than characters.
+      // Audio8, MOSS and Qwen3-TTS report `tokensPerSecond` as codec frames
+      // per second, so the streaming aggregate counts frames too rather than
+      // characters.
       countsFrames: () =>
         this._setup.engineType === ENGINE_AUDIO8 ||
-        this._setup.engineType === ENGINE_MOSS,
+        this._setup.engineType === ENGINE_MOSS ||
+        this._setup.engineType === ENGINE_QWEN3_TTS,
     });
     this._events = new AddonEventRouter({
       job: this._job,
@@ -294,6 +298,11 @@ class TTSGgml {
           resolveJobFields(this._setup, normalized, "runStream"),
         ),
       );
+    }
+    // The Parler and Audio8 pickers below turn a non-string into a string,
+    // so Qwen3-TTS checks the caller's own values first, as run() does.
+    if (this._setup.engineType === ENGINE_QWEN3_TTS) {
+      resolveJobFields(this._setup, normalized, "runStream");
     }
     return this.run({
       input: text,
@@ -581,7 +590,11 @@ class TTSGgml {
     }
     const addon = this._requireAddon();
     await this._nativeJobs.track(() => {
-      if (this._setup.engineType === ENGINE_AUDIO8 && this._sentenceStream.ctx) {
+      // Audio8 and Qwen3-TTS hand back PCM as each codec window decodes.
+      const streamsPcm =
+        this._setup.engineType === ENGINE_AUDIO8 ||
+        this._setup.engineType === ENGINE_QWEN3_TTS;
+      if (streamsPcm && this._sentenceStream.ctx) {
         return addon.runJob({ ...input, streamOutput: true });
       }
       return this._pocket ? this._pocket.runJob(addon, input) : addon.runJob(input);

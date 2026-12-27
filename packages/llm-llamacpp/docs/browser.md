@@ -166,6 +166,7 @@ Supported:
 - Runtime stats
 - `saveCache`/`discardCache`; saved cache files are persisted in OPFS and restored after reload
 - `calcTokens` while the engine is idle
+- `top_logprobs` events and `continue_final_message`
 - `finetune()`, including progress events, pausing to a checkpoint and resuming
   from it, cancellation, and final adapter output persisted in OPFS. Operations
   the WebGPU backend does not implement run on the CPU, single-threaded, so

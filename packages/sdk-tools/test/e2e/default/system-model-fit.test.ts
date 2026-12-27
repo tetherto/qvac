@@ -102,13 +102,6 @@ describe('qvac models/fit: validation', () => {
     assertStatusAndError(res, 400, 'invalid_model_src')
   })
 
-  it('checks a legacy-spelled companion source under its camelCase name', async () => {
-    const res = await fit({
-      models: [{ model: 'image-model', modelConfig: { upscaler: { model_src: './esrgan.bin' } } }]
-    })
-    assertStatusAndError(res, 400, 'invalid_model_src')
-  })
-
   it('an unknown model returns 404', async () => {
     assertStatusAndError(await fit({ models: [{ model: 'nope' }] }), 404, 'model_not_found')
   })

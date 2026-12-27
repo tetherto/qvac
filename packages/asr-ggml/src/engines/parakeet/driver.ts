@@ -78,7 +78,8 @@ export interface ParakeetConfig {
   /**
    * Decode window in milliseconds. Omit or set to 0 for the model default.
    * Offline TDT push streams default to 30000 ms and require at least 30000 ms.
-   * Full TranscribePsy EU defaults to 2000 ms. Nemotron defaults to 320 ms
+   * Full TranscribePsy EU and TranscribePsy 2 default to 2000 ms. Nemotron
+   * defaults to 320 ms
    * (80, 160, 320, 560, or 1120 ms). Unified RNN-T defaults to 560 ms
    * (80, 160, 560, or 1040 ms). Other Unified values snap down to a trained cadence.
    */
@@ -154,9 +155,12 @@ export interface ParakeetConfig {
    */
   longFormContextFrames?: number;
   /**
-   * Directory containing dynamically-loaded ggml backend libraries. Defaults
-   * to the backends the `@qvac/fabric` runtime ships.
+   * Clean Mode (default: false): transcribe with the cleanup adapter a
+   * TranscribePsy 2 GGUF carries, which drops fillers, repeats and false
+   * starts. The load fails on a GGUF without the adapter.
    */
+  cleanMode?: boolean;
+  /** @deprecated Ignored. Native backend discovery is automatic. */
   backendsDir?: string;
   /**
    * Persistent directory for ggml-opencl's compiled program-binary cache.
@@ -212,6 +216,7 @@ const PARAKEET_CONFIG_KEYS: readonly string[] = [
   "prewarmAudioSeconds",
   "longFormWindowFrames",
   "longFormContextFrames",
+  "cleanMode",
   "backendsDir",
   "openclCacheDir",
 ];
@@ -634,6 +639,7 @@ export class ParakeetDriver implements AsrDriver {
       prewarmAudioSeconds: this.params.prewarmAudioSeconds,
       longFormWindowFrames: this.params.longFormWindowFrames,
       longFormContextFrames: this.params.longFormContextFrames,
+      cleanMode: this.params.cleanMode === true,
       backendsDir: this.params.backendsDir,
       openclCacheDir: this.params.openclCacheDir,
     };

@@ -9,6 +9,8 @@
 // the resolve response before the CDN redirect), which we verify downloads
 // against.
 
+import { SHA256_HEX } from '@/utils/checksum'
+
 const HUGGING_FACE_HOSTS = new Set(['huggingface.co', 'hf.co'])
 
 export type HeaderBag = Record<string, string | string[] | number | undefined>
@@ -30,6 +32,15 @@ export function isLoopbackHost(host: string): boolean {
 
 export function isHuggingFaceHost(host: string): boolean {
   return HUGGING_FACE_HOSTS.has(host.trim().toLowerCase())
+}
+
+/**
+ * Whether a request to `url` may carry the owner's Hugging Face access token:
+ * only `huggingface.co` itself over HTTPS. Not `hf.co`, whose links redirect
+ * there, and not the hosts the Hub redirects a file download to.
+ */
+export function acceptsHuggingFaceToken(url: URL): boolean {
+  return url.protocol === 'https:' && url.hostname.toLowerCase() === 'huggingface.co'
 }
 
 /**
@@ -63,8 +74,6 @@ function normalizeEtag(raw: string): string {
   }
   return value
 }
-
-const SHA256_HEX = /^[0-9a-f]{64}$/i
 
 /**
  * Extract the Hugging Face Hub SHA-256 from a response's headers, if present.

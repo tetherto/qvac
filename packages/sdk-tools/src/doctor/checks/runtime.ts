@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import semver from 'semver'
 import type { Check } from '@/doctor/check'
+import { sdkCommand } from '@/cli/command-name'
 
 const require = createRequire(import.meta.url)
 // The CLI's own engines.node; bundling (bare-pack) is what needs this range.
@@ -67,6 +68,6 @@ export const checkCliHost: Check = (ctx) => {
     status: 'fail',
     severity: 'required',
     value: host,
-    hint: `The 'qvac-sdk' CLI cannot run on "${host}". Supported CLI hosts: ${SUPPORTED_CLI_HOSTS.join(', ')}. (Android/iOS are supported as SDK deploy targets, not as CLI hosts.)`
+    hint: `The '${sdkCommand()}' CLI cannot run on "${host}". Supported CLI hosts: ${SUPPORTED_CLI_HOSTS.join(', ')}. (Android/iOS are supported as SDK deploy targets, not as CLI hosts.)`
   }
 }

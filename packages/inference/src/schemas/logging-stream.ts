@@ -5,7 +5,7 @@ import { sessionScopedRequestSchema } from '@/schemas/request-base'
 const logLevelValues: LogLevel[] = ['error', 'warn', 'info', 'debug', 'off'] as const
 export const logLevelSchema = z.enum(logLevelValues)
 
-const loggingParamsSchema = z.object({
+const loggingParamsSchema = z.strictObject({
   id: z.string()
 })
 
