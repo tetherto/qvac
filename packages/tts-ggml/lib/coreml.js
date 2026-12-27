@@ -2,14 +2,16 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.COREML_KEYS = exports.COREML_COMPUTE_UNITS = exports.COREML_PREWARM = exports.COREML_WAIT = exports.COREML_GENERATE = exports.COREML_USE = void 0;
 exports.rejectUnknownCoremlKeys = rejectUnknownCoremlKeys;
+exports.takesCoremlOptions = takesCoremlOptions;
 exports.resolveNativeCoreml = resolveNativeCoreml;
 exports.assertNoPerCallCoreml = assertNoPerCallCoreml;
 exports.pickCoremlFields = pickCoremlFields;
 exports.parseCoremlJson = parseCoremlJson;
 exports.assertCoremlPrewarmArgs = assertCoremlPrewarmArgs;
 /**
- * Apple Core ML options shared by every engine except Pocket: validation, the
- * mapping of the `coreml` switch and the flat `coreml*` keys (plus Parler's
+ * Apple Core ML options of the engines on tts-cpp's shared Core ML runtime
+ * (every engine but Pocket, MOSS and Qwen3-TTS): validation, the mapping of
+ * the `coreml` switch and the flat `coreml*` keys (plus Parler's
  * `coremlStrict` alias) onto the resolved keys the native addon reads, and the
  * status and prewarm payloads.
  */
@@ -143,16 +145,33 @@ function foldParlerStrict(options, aliases, where) {
     }
 }
 /**
- * The resolved native Core ML keys for `engine`, or undefined for Pocket.
- * Throws on an invalid value, on a combination that contradicts itself, and
- * on any of these keys for Pocket.
+ * Engines that do not run on the shared Core ML runtime: Pocket, MOSS (its
+ * codec sidecar follows only its environment variables) and Qwen3-TTS (its
+ * own code predictor, `files.qwen3TtsCoreml` and `coremlStrict`).
+ */
+const ENGINES_WITHOUT_COREML_OPTIONS = [
+    engineIds_1.ENGINE_POCKET,
+    engineIds_1.ENGINE_MOSS,
+    engineIds_1.ENGINE_QWEN3_TTS,
+];
+/** Whether `engine` takes the `coreml` switch and the shared `coreml*` keys. */
+function takesCoremlOptions(engine) {
+    return !ENGINES_WITHOUT_COREML_OPTIONS.includes(engine);
+}
+/**
+ * The resolved native Core ML keys for `engine`, or undefined for an engine
+ * that takes none (Pocket, MOSS, Qwen3-TTS). Throws on an invalid value, on a
+ * combination that contradicts itself, and on any of these keys for an
+ * engine that takes none.
  */
 function resolveNativeCoreml(engine, source, where) {
     const values = source;
-    if (engine === engineIds_1.ENGINE_POCKET) {
+    if (!takesCoremlOptions(engine)) {
         const keys = setKeys(values);
         if (keys.length > 0) {
-            throw new Error(`tts-ggml: ${where}: ${keys.join(", ")} are not supported by pocket`);
+            const verb = keys.length === 1 ? "is" : "are";
+            throw new Error(`tts-ggml: ${where}: ${keys.join(", ")} ${verb} not supported by ` +
+                `the ${engine} engine`);
         }
         return undefined;
     }

@@ -18,8 +18,9 @@ interface TtsFitCommon {
 }
 /**
  * The Core ML settings of the load a fit describes, as `createInstance` takes
- * them. Pocket takes none. `coremlMemoryBudgetBytes` asks the engine to drop
- * Core ML when only the ggml projection fits that budget, as the load would.
+ * them. Pocket and MOSS take none, and the MOSS SoundEffect fitter reads none.
+ * `coremlMemoryBudgetBytes` asks the engine to drop Core ML when only the
+ * ggml projection fits that budget, as the load would.
  */
 type TtsFitCoremlFields = CoremlFields;
 export interface SupertonicFitRequest extends TtsFitCommon, TtsFitCoremlFields {
@@ -75,7 +76,7 @@ export interface CosyvoiceFitRequest extends TtsFitCommon, TtsFitCoremlFields {
     /** 0 derives the runtime cap from the text length. */
     speechTokens?: number;
 }
-export interface MossFitRequest extends TtsFitCommon, TtsFitCoremlFields {
+export interface MossFitRequest extends TtsFitCommon {
     nCtx?: number;
     maxNewTokens?: number;
     engineType: 'moss';
@@ -146,13 +147,18 @@ export type TtsFitStats = Record<string, never>;
  */
 export type TtsFitUnknownReason = 'compute-path-not-supported' | 'coreml-memory-estimate-unavailable' | 'measurement-failed';
 /**
- * The Core ML part of a projection, for an engine whose stages run on the
- * shared Core ML runtime (Parler's DAC at the pinned tts-cpp version). The
- * route comes from the options, OS, build and prebuilt sidecars, never from
- * the cache, so the answer is the same before and after the first generation.
+ * The Core ML part of a projection, for the engines whose fitter prices the
+ * shared Core ML runtime: Supertonic, Parler, Chatterbox, Audio8 and
+ * CosyVoice3. The route comes from the options, OS, build and prebuilt
+ * sidecars, never from the cache, so the answer is the same before and after
+ * the first generation.
  */
 export interface TtsFitCoreml {
-    /** `prebuilt`: a sidecar next to the GGUF; `generate`: built on the device. */
+    /**
+     * `generate`: built on the device, its envelope priced below. `prebuilt`: a
+     * sidecar next to the GGUF, whose memory is not projected, so the fit is
+     * `unknown` with `coreml-memory-estimate-unavailable`.
+     */
     route: 'prebuilt' | 'generate';
     /** Whether the ggml projection plus the stage's Core ML envelope fits. */
     fits: boolean;

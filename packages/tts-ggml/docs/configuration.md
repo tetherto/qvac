@@ -150,9 +150,9 @@ them unset retains the native engine defaults.
 | MOSS / TTSD | `nCtx`, `maxNewTokens` | Context and generation budgets; positive integers. Duration validation uses the configured token budget, reserving the native 33 delay/EOS rows. |
 | MOSS / TTSD | `textTemperature`, `textTopP`, `textTopK` | Text-channel sampling. |
 | MOSS / TTSD | `audioTemperature`, `audioTopP`, `audioTopK`, `audioRepetitionPenalty` | Independent audio-channel sampling. |
-| Parler | `coremlDecoder` | Explicit decoder-LM Core ML opt-in. The separate DAC sidecar remains presence-driven. |
+| Parler | `coremlDecoder` | Explicit decoder-LM Core ML opt-in. The separate DAC sidecar follows the shared Core ML options below. |
 | Parler | `coremlStrict` | Optional strict/fallback selection, an alias of `coremlUse: 'require'`. Omission preserves native/environment policy. |
-| All but Pocket | `coreml`, `coremlCache`, `coremlUse`, `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs`, `coremlMemoryBudgetBytes` | Core ML switch, cache directory and runtime options. `coremlComputeUnits` (`all`, `cpu_and_ane`, `cpu_and_gpu`, `cpu_only`) also sets Parler's decoder sidecar. See [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels). |
+| All but Pocket, MOSS and Qwen3-TTS | `coreml`, `coremlCache`, `coremlUse`, `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs`, `coremlMemoryBudgetBytes` | Core ML switch, cache directory and runtime options. `coremlComputeUnits` (`all`, `cpu_and_ane`, `cpu_and_gpu`, `cpu_only`) also sets Parler's decoder sidecar. See [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels). |
 | Supertonic | `precision` | `auto`, `f32`, `f16`, `q8_0`. |
 | Supertonic | `f16Attn`, `f16Weights`, `kvAttnType` | Native attention/weight precision overrides; `-1` leaves automatic selection. |
 | Supertonic | `f16WeightsDenyList` | Tensor-name patterns retained at their original precision. |

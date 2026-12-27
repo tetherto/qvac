@@ -9,30 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Core ML options on every engine except Pocket, as flat keys named like the
-  LLM addon's: `coreml`, `coremlCache` and the advanced `coremlUse`,
-  `coremlGenerate`, `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`,
-  `coremlStrictWaitMs` and `coremlMemoryBudgetBytes`, set in the constructor
-  or `reload()` and passed to tts-cpp's shared Core ML runtime.
+- Core ML options on the engines whose Core ML stages run on tts-cpp's shared
+  Core ML runtime (Supertonic, Parler, Chatterbox, Audio8, CosyVoice3,
+  MOSS-Speech and MOSS-SoundEffect), as flat keys named like the LLM addon's:
+  `coreml`, `coremlCache` and the advanced `coremlUse`, `coremlGenerate`,
+  `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs`
+  and `coremlMemoryBudgetBytes`, set in the constructor or `reload()`.
   `coreml: true` uses a prebuilt sidecar and generates a missing one into
   `coremlCache` (or `QVAC_COREML_CACHE_DIR`) in the background;
-  `coreml: false` keeps every stage on ggml, ignoring prebuilt sidecars and
-  writing nothing to the cache; unset uses a prebuilt or cached sidecar and
-  generates nothing. `coremlComputeUnits`, formerly Parler-only, applies to
-  every engine but Pocket, and Parler's `coremlStrict` becomes an alias of
-  `coremlUse: 'require'`.
+  `coreml: false` keeps those stages on ggml, ignoring their prebuilt sidecars
+  and writing nothing to the cache; unset uses a prebuilt or cached sidecar
+  and generates nothing. Pocket, MOSS and Qwen3-TTS reject the keys.
 - `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
 - Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
-  `s3genBackend`, `vocoderBackend`, `codecBackend`, `flowLmBackend`,
-  `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and `coremlPending`. Sentence
-  streams merge differing labels into `mixed`.
+  `s3genBackend`, `vocoderBackend`, `codecBackend`, `frontendBackend`,
+  `f0Backend`, `hiftBackend`, `tokenizerBackend`, `ditBackend`, `vaeBackend`,
+  `flowLmBackend`, `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and
+  `coremlPending`. Sentence streams merge differing labels into `mixed`.
 - `assessFit()` takes the Core ML options and returns `coreml` (route,
   envelope, verdicts, and the memory reason for dropping Core ML).
 
 ### Changed
 
-- Parler no longer generates its DAC sidecar because `QVAC_COREML_CACHE_DIR`
-  is set: generation needs `coreml: true` (or
+- The speech engines are built from `qvac-fabric` `500f177d4` (was
+  `ae1496bb`), which adds the CosyVoice3, MOSS-Speech and MOSS-SoundEffect
+  stages to the shared Core ML runtime and lets Chatterbox generate its S3Gen
+  sidecars (macOS 15.7).
+- `coremlComputeUnits`, formerly Parler-only, applies to every engine that
+  takes the Core ML options, and Parler's `coremlStrict` becomes an alias of
+  `coremlUse: 'require'`.
+- The engines that take the Core ML options no longer generate a sidecar
+  because `QVAC_COREML_CACHE_DIR` is set: generation needs `coreml: true` (or
   `coremlGenerate: 'background'`). The variable still supplies the cache
   directory, and the warm-load hints kept there, when `coremlCache` is unset.
 

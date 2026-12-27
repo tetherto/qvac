@@ -1,10 +1,17 @@
 /**
- * Apple Core ML options shared by every engine except Pocket: validation, the
- * mapping of the `coreml` switch and the flat `coreml*` keys (plus Parler's
+ * Apple Core ML options of the engines on tts-cpp's shared Core ML runtime
+ * (every engine but Pocket, MOSS and Qwen3-TTS): validation, the mapping of
+ * the `coreml` switch and the flat `coreml*` keys (plus Parler's
  * `coremlStrict` alias) onto the resolved keys the native addon reads, and the
  * status and prewarm payloads.
  */
-import { ENGINE_PARLER, ENGINE_POCKET, type EngineType } from "./engineIds";
+import {
+  ENGINE_MOSS,
+  ENGINE_PARLER,
+  ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
+  type EngineType,
+} from "./engineIds";
 
 export const COREML_USE = ["auto", "off", "require"] as const;
 export const COREML_GENERATE = ["never", "background"] as const;
@@ -241,9 +248,26 @@ function foldParlerStrict(
 }
 
 /**
- * The resolved native Core ML keys for `engine`, or undefined for Pocket.
- * Throws on an invalid value, on a combination that contradicts itself, and
- * on any of these keys for Pocket.
+ * Engines that do not run on the shared Core ML runtime: Pocket, MOSS (its
+ * codec sidecar follows only its environment variables) and Qwen3-TTS (its
+ * own code predictor, `files.qwen3TtsCoreml` and `coremlStrict`).
+ */
+const ENGINES_WITHOUT_COREML_OPTIONS: readonly EngineType[] = [
+  ENGINE_POCKET,
+  ENGINE_MOSS,
+  ENGINE_QWEN3_TTS,
+];
+
+/** Whether `engine` takes the `coreml` switch and the shared `coreml*` keys. */
+export function takesCoremlOptions(engine: EngineType): boolean {
+  return !ENGINES_WITHOUT_COREML_OPTIONS.includes(engine);
+}
+
+/**
+ * The resolved native Core ML keys for `engine`, or undefined for an engine
+ * that takes none (Pocket, MOSS, Qwen3-TTS). Throws on an invalid value, on a
+ * combination that contradicts itself, and on any of these keys for an
+ * engine that takes none.
  */
 export function resolveNativeCoreml(
   engine: EngineType,
@@ -251,11 +275,13 @@ export function resolveNativeCoreml(
   where: string,
 ): NativeCoremlOptions | undefined {
   const values = source as Record<string, unknown>;
-  if (engine === ENGINE_POCKET) {
+  if (!takesCoremlOptions(engine)) {
     const keys = setKeys(values);
     if (keys.length > 0) {
+      const verb = keys.length === 1 ? "is" : "are";
       throw new Error(
-        `tts-ggml: ${where}: ${keys.join(", ")} are not supported by pocket`,
+        `tts-ggml: ${where}: ${keys.join(", ")} ${verb} not supported by ` +
+          `the ${engine} engine`,
       );
     }
     return undefined;
@@ -312,15 +338,39 @@ export function pickCoremlFields(source: CoremlFields): CoremlFields {
 export interface CoremlStageStatus {
   stage?: string;
   function?: string;
-  /** e.g. `queued`, `generating`, `loading`, `ready`, `failed`, `retired`, `unsupported`. */
+  /**
+   * `idle` (nothing requested yet); on no route `unsupported(<reason>)`,
+   * `disabled`, `absent` or `no_template`; on the way `queued`,
+   * `deferred(memory)`, `digesting`, `generating`, `compiling`, `loading` or
+   * `warming`; then `ready`, `failed` or `retired`.
+   */
   state: string;
   /** `prebuilt` | `cached` | `generated` | `none`. */
   route?: string;
+  /** Why the stage has no route (`use=off`, `generate=never`, `no_cache_dir`, `memory`, ...) or no template. */
+  reason?: string;
   compute_units?: string;
-  /** `coreml-all` | `coreml-ane` | `coreml-gpu` | `coreml-cpu`. */
+  /** `coreml-all` | `coreml-ane` | `coreml-gpu` | `coreml-cpu` once ready, else `ggml`. */
   label?: string;
+  artifact_key?: string | null;
+  path?: string | null;
+  /** The warm-load hint this host kept for the sidecar. */
+  hint?: { warm_load_ms: number | null; stale: boolean } | null;
+  timings_ms?: {
+    queued: number;
+    digest: number;
+    write: number;
+    compile: number;
+    load: number;
+    warm: number;
+  };
+  bytes_on_disk?: number;
   error?: string | null;
   error_class?: "deterministic" | "transient" | null;
+  /** `queued_behind` after a bounded wait expired while the stage was queued. */
+  wait?: string;
+  /** Set while `deferred(memory)`. */
+  deferred_ms?: number;
   [key: string]: unknown;
 }
 
@@ -331,6 +381,8 @@ export interface CoremlStatus {
   cache_dir?: string;
   generation?: { supported: boolean; reason: string | null };
   stages?: CoremlStageStatus[];
+  /** Chatterbox: the construction group's result. */
+  construction?: CoremlPrewarmResult;
   [key: string]: unknown;
 }
 
@@ -342,6 +394,8 @@ export interface CoremlPrewarmResult {
   /** The group was empty: Core ML off, no sidecar in use, or nothing to build here. */
   nothing_to_prepare: boolean;
   slots?: CoremlStageStatus[];
+  /** Stages the scope covers that have no Core ML route, with the reason. */
+  skipped_route_none?: CoremlStageStatus[];
   [key: string]: unknown;
 }
 

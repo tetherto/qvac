@@ -1,5 +1,9 @@
-import { COREML_KEYS, resolveNativeCoreml, type CoremlFields } from './coreml'
-import { ENGINE_POCKET } from './engineIds'
+import {
+  COREML_KEYS,
+  resolveNativeCoreml,
+  takesCoremlOptions,
+  type CoremlFields
+} from './coreml'
 import { validateBackendOption } from './fabricOptions'
 
 /**
@@ -22,8 +26,9 @@ interface TtsFitCommon {
 
 /**
  * The Core ML settings of the load a fit describes, as `createInstance` takes
- * them. Pocket takes none. `coremlMemoryBudgetBytes` asks the engine to drop
- * Core ML when only the ggml projection fits that budget, as the load would.
+ * them. Pocket and MOSS take none, and the MOSS SoundEffect fitter reads none.
+ * `coremlMemoryBudgetBytes` asks the engine to drop Core ML when only the
+ * ggml projection fits that budget, as the load would.
  */
 type TtsFitCoremlFields = CoremlFields
 
@@ -85,7 +90,7 @@ export interface CosyvoiceFitRequest extends TtsFitCommon, TtsFitCoremlFields {
   speechTokens?: number
 }
 
-export interface MossFitRequest extends TtsFitCommon, TtsFitCoremlFields {
+export interface MossFitRequest extends TtsFitCommon {
   nCtx?: number
   maxNewTokens?: number
   engineType: 'moss'
@@ -176,13 +181,18 @@ export type TtsFitUnknownReason =
   | 'measurement-failed'
 
 /**
- * The Core ML part of a projection, for an engine whose stages run on the
- * shared Core ML runtime (Parler's DAC at the pinned tts-cpp version). The
- * route comes from the options, OS, build and prebuilt sidecars, never from
- * the cache, so the answer is the same before and after the first generation.
+ * The Core ML part of a projection, for the engines whose fitter prices the
+ * shared Core ML runtime: Supertonic, Parler, Chatterbox, Audio8 and
+ * CosyVoice3. The route comes from the options, OS, build and prebuilt
+ * sidecars, never from the cache, so the answer is the same before and after
+ * the first generation.
  */
 export interface TtsFitCoreml {
-  /** `prebuilt`: a sidecar next to the GGUF; `generate`: built on the device. */
+  /**
+   * `generate`: built on the device, its envelope priced below. `prebuilt`: a
+   * sidecar next to the GGUF, whose memory is not projected, so the fit is
+   * `unknown` with `coreml-memory-estimate-unavailable`.
+   */
   route: 'prebuilt' | 'generate'
   /** Whether the ggml projection plus the stage's Core ML envelope fits. */
   fits: boolean
@@ -224,12 +234,9 @@ interface FitBinding {
  */
 export function nativeFitRequest(request: TtsFitRequest): Record<string, unknown> {
   const native: Record<string, unknown> = { ...request }
-  if (request.engineType === ENGINE_POCKET) {
-    // Rejects any Core ML key a caller sends Pocket despite the types.
-    resolveNativeCoreml(ENGINE_POCKET, native, 'assessFit')
-    return native
-  }
-  const coreml = resolveNativeCoreml(request.engineType, request, 'assessFit')
+  // Rejects any Core ML key a caller sends Pocket or MOSS despite the types.
+  const coreml = resolveNativeCoreml(request.engineType, native, 'assessFit')
+  if (!takesCoremlOptions(request.engineType)) return native
   for (const key of COREML_KEYS) delete native[key]
   if (coreml !== undefined) Object.assign(native, coreml)
   return native

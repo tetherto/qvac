@@ -61,8 +61,8 @@ export type ParlerDescFields = Partial<Record<ParlerFieldKey, string>>;
 // plus the cross-engine conditioning that Parler also renders.
 export type ParlerJobSource = ParlerDescriptionFields & TTSConditioningFields;
 
-// Parler's own Core ML keys; `coremlComputeUnits` is shared by every engine
-// but Pocket (coreml.ts).
+// Parler's own Core ML keys (Qwen3-TTS reads coremlStrict too);
+// `coremlComputeUnits` is one of the shared Core ML options (coreml.ts).
 export const PARLER_COREML_KEYS = ["coremlDecoder", "coremlStrict"] as const;
 
 /** Parler-only load/reload controls; never accepted per synthesis job. */

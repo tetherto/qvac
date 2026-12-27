@@ -146,17 +146,6 @@ TEST(CoremlOptionsParse, PerCallKeysCoverTheSwitchAndEveryResolvedKey) {
           "coremlMemoryBudgetBytes"}));
 }
 
-struct OptionsWithCoreml {
-  tts_cpp::CoremlOptions coreml;
-};
-struct OptionsWithoutCoreml {
-  int unrelated = 0;
-};
-struct ResultWithPending {
-  bool coreml_pending = true;
-};
-struct ResultWithoutPending {};
-
 // Mirrors tts-cpp's engine API, so the method names follow tts-cpp's style.
 struct EngineWithCoreml {
   // NOLINTNEXTLINE(readability-identifier-naming)
@@ -170,38 +159,9 @@ struct EngineWithCoreml {
   Prewarm lastScope = Prewarm::unset;
   bool lastWait = false;
 };
-struct EngineWithoutCoreml {};
 
-static_assert(AcceptsCoremlOptions<OptionsWithCoreml>);
-static_assert(!AcceptsCoremlOptions<OptionsWithoutCoreml>);
-static_assert(ReportsCoremlStatus<EngineWithCoreml>);
-static_assert(!ReportsCoremlStatus<EngineWithoutCoreml>);
-static_assert(PrewarmsCoreml<EngineWithCoreml>);
-static_assert(!PrewarmsCoreml<EngineWithoutCoreml>);
-static_assert(ReportsCoremlPending<ResultWithPending>);
-static_assert(!ReportsCoremlPending<ResultWithoutPending>);
-
-TEST(CoremlSupport, OptionsReachOnlyEnginesThatTakeThem) {
-  tts_cpp::CoremlOptions coreml;
-  coreml.use = Use::off;
-  OptionsWithCoreml with;
-  assignCoremlOptions(with, coreml);
-  EXPECT_EQ(with.coreml.use, Use::off);
-  OptionsWithoutCoreml without;
-  assignCoremlOptions(without, coreml);
-  EXPECT_EQ(without.unrelated, 0);
-}
-
-TEST(CoremlSupport, PendingIsFalseForAnEngineThatDoesNotReportIt) {
-  EXPECT_TRUE(coremlPending(ResultWithPending{}));
-  EXPECT_FALSE(coremlPending(ResultWithPending{false}));
-  EXPECT_FALSE(coremlPending(ResultWithoutPending{}));
-}
-
-TEST(CoremlSupport, StatusAndPrewarmNeedALoadedEngineWithTheEntryPoint) {
+TEST(CoremlSupport, StatusAndPrewarmNeedALoadedEngine) {
   EXPECT_EQ(coremlStatusOf(std::shared_ptr<EngineWithCoreml>{}), std::nullopt);
-  EXPECT_EQ(
-      coremlStatusOf(std::make_shared<EngineWithoutCoreml>()), std::nullopt);
   EXPECT_EQ(
       coremlStatusOf(std::make_shared<EngineWithCoreml>()),
       std::optional<std::string>(R"({"schema":1})"));
@@ -212,10 +172,6 @@ TEST(CoremlSupport, StatusAndPrewarmNeedALoadedEngineWithTheEntryPoint) {
       std::optional<std::string>(R"({"group":"prewarm"})"));
   EXPECT_EQ(engine->lastScope, Prewarm::all);
   EXPECT_TRUE(engine->lastWait);
-  EXPECT_EQ(
-      coremlPrewarmOf(
-          std::make_shared<EngineWithoutCoreml>(), Prewarm::all, false),
-      std::nullopt);
   EXPECT_EQ(
       coremlPrewarmOf(
           std::shared_ptr<EngineWithCoreml>{}, Prewarm::none, false),

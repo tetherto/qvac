@@ -57,6 +57,12 @@ exports.BACKEND_LABEL_STREAM_STATS = [
     "codecBackend",
     "flowLmBackend",
     "mimiBackend",
+    "frontendBackend",
+    "f0Backend",
+    "hiftBackend",
+    "tokenizerBackend",
+    "ditBackend",
+    "vaeBackend",
 ];
 /** The error an aborted request fails with, as QvacResponse builds it. */
 function abortError(signal) {

@@ -114,6 +114,11 @@ private:
   int backendId_ = 0;
   std::string backendName_ = "CPU";
   bool gpuUnsupported_ = false;
+
+  // Where the last reply ran the speech tokenizer: "ggml", a Core ML label or
+  // "mixed" (SpeechResult::tokenizer_backend); empty when it did not run.
+  std::string tokenizerBackend_;
+  bool coremlPending_ = false;
 };
 
 } // namespace qvac::ttsggml::moss

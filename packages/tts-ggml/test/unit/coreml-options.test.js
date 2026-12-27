@@ -20,7 +20,9 @@ const FILES = {
   pocketFlowModel: './flow.gguf',
   pocketMimiModel: './mimi.gguf',
   pocketFrontend: './frontend.json',
-  pocketVoice: './voice.gguf'
+  pocketVoice: './voice.gguf',
+  qwen3TtsModel: './qwen3-tts.gguf',
+  qwen3TtsCodec: './qwen3-tts-codec.gguf'
 }
 
 const CORE_ML_ENGINES = [
@@ -29,10 +31,12 @@ const CORE_ML_ENGINES = [
   'parler',
   'cosyvoice3',
   'audio8',
-  'moss',
   'moss-sfx',
   'moss-speech'
 ]
+
+// Not on tts-cpp's shared Core ML runtime.
+const NO_CORE_ML_ENGINES = ['pocket', 'moss', 'qwen3-tts']
 
 const NATIVE_KEYS = [
   'coremlCache',
@@ -186,7 +190,7 @@ test('coreml options: invalid values and contradictions reject at construction',
   }
 })
 
-test('coreml options: every engine but Pocket takes them; Pocket rejects each key', (t) => {
+test('coreml options: engines on the shared runtime take them; the others reject each key', (t) => {
   for (const engine of CORE_ML_ENGINES) {
     t.alike(
       nativeCoreml({ coreml: true, coremlCache: '/cache' }, engine),
@@ -199,28 +203,34 @@ test('coreml options: every engine but Pocket takes them; Pocket rejects each ke
       engine + ' off'
     )
   }
-  for (const fields of [
-    { coreml: false },
-    { coremlCache: '/cache' },
-    { coremlUse: 'off' },
-    { coremlComputeUnits: 'all' },
-    { coremlMemoryBudgetBytes: 1 }
-  ]) {
-    t.exception(
-      () => resolveEngineSetup({ engine: 'pocket', files: FILES, ...fields }),
-      /not supported|does not support/,
-      'pocket ' + Object.keys(fields)[0]
-    )
+  for (const engine of NO_CORE_ML_ENGINES) {
+    for (const fields of [
+      { coreml: false },
+      { coremlCache: '/cache' },
+      { coremlUse: 'off' },
+      { coremlComputeUnits: 'all' },
+      { coremlMemoryBudgetBytes: 1 }
+    ]) {
+      t.exception(
+        () => resolveEngineSetup({ engine, files: FILES, ...fields }),
+        /not supported|does not support/,
+        engine + ' ' + Object.keys(fields)[0]
+      )
+    }
+    const setup = resolveEngineSetup({ engine, files: FILES })
+    t.alike(pickNative(buildNativeParams(setup)), {}, engine + ' params carry no Core ML keys')
+    for (const fields of [{ coreml: true }, { coremlComputeUnits: 'all' }]) {
+      t.exception(
+        () => applyReloadableConfig(setup, fields),
+        /not supported|does not support/,
+        engine + ' reload ' + Object.keys(fields)[0]
+      )
+    }
   }
-  const pocketSetup = resolveEngineSetup({ engine: 'pocket', files: FILES })
-  t.alike(pickNative(buildNativeParams(pocketSetup)), {}, 'Pocket params carry no Core ML keys')
-  for (const fields of [{ coreml: true }, { coremlComputeUnits: 'all' }]) {
-    t.exception(
-      () => applyReloadableConfig(pocketSetup, fields),
-      /not supported|does not support/,
-      'pocket reload ' + Object.keys(fields)[0]
-    )
-  }
+  t.exception(
+    () => resolveEngineSetup({ engine: 'moss', files: FILES, coreml: true, coremlCache: '/c' }),
+    /coreml, coremlCache are not supported by the moss engine/
+  )
 })
 
 test('coreml options: Parler coremlStrict aliases coremlUse require and must agree', (t) => {
@@ -263,8 +273,8 @@ test('coreml options: Parler coremlStrict aliases coremlUse require and must agr
   }
   t.exception(
     () => resolveEngineSetup({ engine: 'chatterbox', coremlStrict: true }),
-    /parler-only/,
-    'coremlStrict stays Parler-only'
+    /parler\/qwen3-tts-only/,
+    'coremlStrict stays Parler and Qwen3-TTS only'
   )
 })
 
@@ -441,12 +451,19 @@ test('sentence stream: backend labels merge into mixed and coremlPending keeps a
   const streamer = new SentenceStreamer(host)
   streamer.streamChunks(['One.', 'Two.', 'Three.'])
   await tick()
-  streamer.onStats({ totalTime: 1, dacBackend: 'ggml', decoderBackend: 'ggml', coremlPending: 1 })
+  streamer.onStats({
+    totalTime: 1,
+    dacBackend: 'ggml',
+    decoderBackend: 'ggml',
+    hiftBackend: 'coreml-ane',
+    coremlPending: 1
+  })
   await tick()
   streamer.onStats({
     totalTime: 1,
     dacBackend: 'coreml-ane',
     decoderBackend: 'ggml',
+    hiftBackend: 'ggml',
     coremlPending: 0
   })
   await tick()
@@ -456,6 +473,7 @@ test('sentence stream: backend labels merge into mixed and coremlPending keeps a
   t.is(stats.dacBackend, 'mixed', 'sentences on different backends report mixed')
   t.is(stats.decoderBackend, 'ggml', 'a label every sentence agreed on is kept')
   t.is(stats.codecBackend, 'coreml-gpu', 'a label one sentence reported is kept')
+  t.is(stats.hiftBackend, 'mixed', 'every stage label merges the same way')
   t.is(stats.coremlPending, 1, 'a pending sentence marks the stream pending')
   t.absent(stats.s3genBackend, 'unreported labels stay absent')
 })
@@ -530,5 +548,14 @@ test('assessFit: Core ML keys resolve into the native request as a load would', 
     text: 'x'
   }
   t.alike(pickNative(nativeFitRequest(pocket)), {})
-  t.exception(() => nativeFitRequest({ ...pocket, coreml: true }), /not supported by pocket/)
+  t.exception(
+    () => nativeFitRequest({ ...pocket, coreml: true }),
+    /coreml is not supported by the pocket engine/
+  )
+  const moss = { engineType: 'moss', mossBackbonePath: 'b', mossCodecDecoderPath: 'd', text: 'x' }
+  t.alike(pickNative(nativeFitRequest(moss)), {})
+  t.exception(
+    () => nativeFitRequest({ ...moss, coremlUse: 'off' }),
+    /coremlUse is not supported by the moss engine/
+  )
 })

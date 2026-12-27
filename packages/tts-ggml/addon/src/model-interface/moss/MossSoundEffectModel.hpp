@@ -109,6 +109,13 @@ private:
   int backendId_ = 0;
   std::string backendName_ = "CPU";
   bool gpuUnsupported_ = false;
+
+  // Where the last generation ran the DiT and the VAE: "ggml", a Core ML
+  // label or "mixed" (SoundEffectResult::dit_backend / vae_backend); empty
+  // before the first one.
+  std::string ditBackend_;
+  std::string vaeBackend_;
+  bool coremlPending_ = false;
 };
 
 } // namespace qvac::ttsggml::moss

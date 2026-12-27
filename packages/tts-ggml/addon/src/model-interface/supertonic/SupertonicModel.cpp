@@ -128,7 +128,7 @@ tts_cpp::supertonic::EngineOptions toEngineOptions(const SupertonicConfig& cfg) 
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.opencl_cache_dir = cfg.openclCacheDir;
-  assignCoremlOptions(opts, cfg.coreml);
+  opts.coreml = cfg.coreml;
 
   detail::applyVulkanPipelineCache(opts, cfg);
   return opts;
@@ -423,7 +423,7 @@ SupertonicModel::SynthesizeResult SupertonicModel::synthesize(
   const auto t1 = std::chrono::steady_clock::now();
 
   vocoderBackend_ = result.vocoder_synthesis_backend;
-  coremlPending_ = coremlPending(result);
+  coremlPending_ = result.coreml_pending;
   sampleRate_ = result.sample_rate;
   totalSamples_ = static_cast<int64_t>(result.pcm.size());
   audioDurationMs_ = result.duration_s > 0.0f

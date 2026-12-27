@@ -86,7 +86,7 @@ tts_cpp::cosyvoice::EngineOptions toEngineOptions(const CosyvoiceConfig& cfg) {
     opts.greedy = *cfg.greedy;
   opts.force_speech_tokens = cfg.forceSpeechTokens;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
-  assignCoremlOptions(opts, cfg.coreml);
+  opts.coreml = cfg.coreml;
   // Forwarded as-is; only consumed on Android's OpenCL/Adreno GPU path
   // (n_gpu_layers > 0). Empty leaves ggml's default cache location.
   opts.opencl_cache_dir = cfg.openclCacheDir;
@@ -502,6 +502,10 @@ void CosyvoiceModel::loadPostProcessingLocked() {
 
 void CosyvoiceModel::unloadLocked() {
   engine_.reset();
+  frontendBackend_ = "ggml";
+  f0Backend_ = "ggml";
+  hiftBackend_ = "ggml";
+  coremlPending_ = false;
   enhancer_.reset();
   denoiser_.reset();
   enhancerBackendDevice_ = -1;
@@ -581,6 +585,10 @@ CosyvoiceModel::SynthResult CosyvoiceModel::synthesize(
   }
   const auto t1 = std::chrono::steady_clock::now();
   timings_ = result.timings;
+  frontendBackend_ = result.frontend_backend;
+  f0Backend_ = result.f0_backend;
+  hiftBackend_ = result.hift_backend;
+  coremlPending_ = result.coreml_pending;
 
   const EmittedAudio emitted = resolveEmittedAudio(
       streaming,
@@ -698,6 +706,10 @@ CosyvoiceModel::runtimeStats() const {
   stats.emplace_back(
       "promptSpeechTokens",
       static_cast<int64_t>(timings_.n_prompt_speech_tokens));
+  stats.emplace_back("frontendBackend", frontendBackend_);
+  stats.emplace_back("f0Backend", f0Backend_);
+  stats.emplace_back("hiftBackend", hiftBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId", static_cast<int64_t>(backendId_));
   stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));

@@ -680,8 +680,8 @@ class TTSGgml {
    * The engine's Core ML status: tts-cpp's schema-1 JSON with the cache
    * directory, whether this host can generate sidecars, and per stage
    * function its state, route, compute units and label. Null while no model
-   * is loaded, for Pocket, in builds without Core ML, and for an engine whose
-   * pinned tts-cpp version reports no Core ML status.
+   * is loaded, in builds without Core ML, and for the engines that are not on
+   * the shared Core ML runtime (Pocket, MOSS and Qwen3-TTS).
    */
   async getCoremlStatus(): Promise<CoremlStatus | null> {
     if (this._pocket) return null;
@@ -694,9 +694,9 @@ class TTSGgml {
    * Requests another group of Core ML sidecars (`minimal` / `predicted`: the
    * engine's minimal set; `all`: every function; `none`: nothing) and, with
    * `wait`, resolves once every one of them is ready or failed. Null for
-   * Pocket and for an engine whose pinned tts-cpp version has no prewarm
-   * entry point; its `coremlPrewarm` / `coremlWait` construction options
-   * still apply. Rejects while no model is loaded or a synthesis is running.
+   * Parler, which has no prewarm entry point (its `coremlPrewarm` /
+   * `coremlWait` construction options still apply), and for Pocket, MOSS and
+   * Qwen3-TTS. Rejects while no model is loaded or a synthesis is running.
    */
   async coremlPrewarm(
     scope: CoremlPrewarmScope = "minimal",

@@ -493,11 +493,23 @@ export interface RuntimeStats {
   flowLmBackend?: CoremlBackendLabel;
   /** Pocket only: where the Mimi decoder ran in this synthesis. */
   mimiBackend?: CoremlBackendLabel;
+  /** CosyVoice3 only: where the flow front-end ran in this synthesis. */
+  frontendBackend?: CoremlBackendLabel;
+  /** CosyVoice3 only: where the HiFT F0 predictor ran in this synthesis. */
+  f0Backend?: CoremlBackendLabel;
+  /** CosyVoice3 only: where the HiFT decoder ran in this synthesis. */
+  hiftBackend?: CoremlBackendLabel;
+  /** MOSS speech only: where the speech tokenizer ran; absent when it did not run. */
+  tokenizerBackend?: CoremlBackendLabel;
+  /** MOSS SoundEffect only: where the DiT ran in this generation. */
+  ditBackend?: CoremlBackendLabel;
+  /** MOSS SoundEffect only: where the VAE decoder ran in this generation. */
+  vaeBackend?: CoremlBackendLabel;
   /**
    * 1 when a stage of this synthesis ran on ggml only because its Core ML
    * sidecar was still being prepared (generated, compiled or loaded); 0
-   * otherwise. Reported by engines whose tts-cpp version tracks it. A stream
-   * reports 1 when any sentence did.
+   * otherwise. Reported by the engines on the shared Core ML runtime. A
+   * stream reports 1 when any sentence did.
    */
   coremlPending?: number;
 

@@ -1,6 +1,7 @@
 /**
- * Apple Core ML options shared by every engine except Pocket: validation, the
- * mapping of the `coreml` switch and the flat `coreml*` keys (plus Parler's
+ * Apple Core ML options of the engines on tts-cpp's shared Core ML runtime
+ * (every engine but Pocket, MOSS and Qwen3-TTS): validation, the mapping of
+ * the `coreml` switch and the flat `coreml*` keys (plus Parler's
  * `coremlStrict` alias) onto the resolved keys the native addon reads, and the
  * status and prewarm payloads.
  */
@@ -87,10 +88,13 @@ export type NativeCoremlOptions = Omit<CoremlFields, "coreml">;
 export declare const COREML_KEYS: readonly ["coreml", "coremlCache", "coremlUse", "coremlGenerate", "coremlWait", "coremlComputeUnits", "coremlPrewarm", "coremlStrictWaitMs", "coremlMemoryBudgetBytes"];
 /** Rejects a misspelled flat `coreml*` key, which would otherwise be ignored silently. */
 export declare function rejectUnknownCoremlKeys(source: object, where: string): void;
+/** Whether `engine` takes the `coreml` switch and the shared `coreml*` keys. */
+export declare function takesCoremlOptions(engine: EngineType): boolean;
 /**
- * The resolved native Core ML keys for `engine`, or undefined for Pocket.
- * Throws on an invalid value, on a combination that contradicts itself, and
- * on any of these keys for Pocket.
+ * The resolved native Core ML keys for `engine`, or undefined for an engine
+ * that takes none (Pocket, MOSS, Qwen3-TTS). Throws on an invalid value, on a
+ * combination that contradicts itself, and on any of these keys for an
+ * engine that takes none.
  */
 export declare function resolveNativeCoreml(engine: EngineType, source: CoremlFields & ParlerCoremlAliases, where: string): NativeCoremlOptions | undefined;
 /** The Core ML options are per instance: set them in the constructor or reload(). */
@@ -101,15 +105,42 @@ export declare function pickCoremlFields(source: CoremlFields): CoremlFields;
 export interface CoremlStageStatus {
     stage?: string;
     function?: string;
-    /** e.g. `queued`, `generating`, `loading`, `ready`, `failed`, `retired`, `unsupported`. */
+    /**
+     * `idle` (nothing requested yet); on no route `unsupported(<reason>)`,
+     * `disabled`, `absent` or `no_template`; on the way `queued`,
+     * `deferred(memory)`, `digesting`, `generating`, `compiling`, `loading` or
+     * `warming`; then `ready`, `failed` or `retired`.
+     */
     state: string;
     /** `prebuilt` | `cached` | `generated` | `none`. */
     route?: string;
+    /** Why the stage has no route (`use=off`, `generate=never`, `no_cache_dir`, `memory`, ...) or no template. */
+    reason?: string;
     compute_units?: string;
-    /** `coreml-all` | `coreml-ane` | `coreml-gpu` | `coreml-cpu`. */
+    /** `coreml-all` | `coreml-ane` | `coreml-gpu` | `coreml-cpu` once ready, else `ggml`. */
     label?: string;
+    artifact_key?: string | null;
+    path?: string | null;
+    /** The warm-load hint this host kept for the sidecar. */
+    hint?: {
+        warm_load_ms: number | null;
+        stale: boolean;
+    } | null;
+    timings_ms?: {
+        queued: number;
+        digest: number;
+        write: number;
+        compile: number;
+        load: number;
+        warm: number;
+    };
+    bytes_on_disk?: number;
     error?: string | null;
     error_class?: "deterministic" | "transient" | null;
+    /** `queued_behind` after a bounded wait expired while the stage was queued. */
+    wait?: string;
+    /** Set while `deferred(memory)`. */
+    deferred_ms?: number;
     [key: string]: unknown;
 }
 /** `getCoremlStatus()`: the engine's Core ML status, schema 1. */
@@ -122,6 +153,8 @@ export interface CoremlStatus {
         reason: string | null;
     };
     stages?: CoremlStageStatus[];
+    /** Chatterbox: the construction group's result. */
+    construction?: CoremlPrewarmResult;
     [key: string]: unknown;
 }
 /** `coremlPrewarm()`: the result of one request group. */
@@ -132,6 +165,8 @@ export interface CoremlPrewarmResult {
     /** The group was empty: Core ML off, no sidecar in use, or nothing to build here. */
     nothing_to_prepare: boolean;
     slots?: CoremlStageStatus[];
+    /** Stages the scope covers that have no Core ML route, with the reason. */
+    skipped_route_none?: CoremlStageStatus[];
     [key: string]: unknown;
 }
 /**

@@ -611,8 +611,9 @@ JSAdapter::buildAudio8Config(js::Object configurationParams, js_env_t* env) {
 moss::MossConfig
 JSAdapter::buildMossConfig(js::Object configurationParams, js_env_t* env) {
   assertNoParlerCoreml(configurationParams, env, " is a parler-only option");
+  // The MOSS engine's codec sidecar follows only its environment variables.
+  assertNoCoreml(configurationParams, env, " is not supported by MOSS");
   moss::MossConfig cfg;
-  cfg.coreml = readCoremlOptions(configurationParams, env);
   cfg.backbonePath =
       readOptionalString(configurationParams, env, "mossBackbonePath");
   cfg.codecDecoderPath =
@@ -724,16 +725,15 @@ JSAdapter::readQwen3TtsVoice(js::Object obj, js_env_t* env) {
 
 qwen3tts::Qwen3TtsConfig
 JSAdapter::buildQwen3TtsConfig(js::Object configurationParams, js_env_t* env) {
-  // Qwen3-TTS has its own Core ML predictor; only Parler's decoder keys are
-  // foreign here.
-  for (const char* key : {"coremlDecoder", "coremlComputeUnits"}) {
-    if (!js::is<js::Undefined>(
-            env, configurationParams.getProperty(env, key))) {
-      throw qvac_errors::StatusError(
-          general_error::InvalidArgument,
-          std::string(key) + " is a parler-only option");
-    }
+  // Qwen3-TTS has its own Core ML predictor (coremlStrict) outside the shared
+  // Core ML runtime the coreml* keys configure.
+  if (!js::is<js::Undefined>(
+          env, configurationParams.getProperty(env, "coremlDecoder"))) {
+    throw qvac_errors::StatusError(
+        general_error::InvalidArgument,
+        "coremlDecoder is a parler-only option");
   }
+  assertNoCoreml(configurationParams, env, " is not supported by Qwen3-TTS");
   qwen3tts::Qwen3TtsConfig cfg;
   cfg.modelPath =
       readOptionalString(configurationParams, env, "qwen3TtsModelPath");

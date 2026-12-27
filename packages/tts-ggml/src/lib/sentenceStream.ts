@@ -76,6 +76,12 @@ export const BACKEND_LABEL_STREAM_STATS = [
   "codecBackend",
   "flowLmBackend",
   "mimiBackend",
+  "frontendBackend",
+  "f0Backend",
+  "hiftBackend",
+  "tokenizerBackend",
+  "ditBackend",
+  "vaeBackend",
 ] as const;
 
 export type BackendLabelStreamStat =

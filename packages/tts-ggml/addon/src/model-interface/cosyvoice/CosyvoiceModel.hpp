@@ -150,6 +150,14 @@ private:
 
   // Engine per-stage timings and work counters of the last synthesis.
   tts_cpp::cosyvoice::StageTimings timings_{};
+
+  // Where the last synthesis ran the flow front-end, the HiFT F0 predictor
+  // and the HiFT decoder: "ggml" or a Core ML label
+  // (SynthesisResult::frontend_backend / f0_backend / hift_backend).
+  std::string frontendBackend_ = "ggml";
+  std::string f0Backend_ = "ggml";
+  std::string hiftBackend_ = "ggml";
+  bool coremlPending_ = false;
 };
 
 // Streaming is requested when the config asks for chunked output and the job

@@ -838,7 +838,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     }
     if (cfg.f16Weights)
       options.f16_weights = *cfg.f16Weights;
-    assignCoremlOptions(options, cfg.coreml);
+    options.coreml = cfg.coreml;
     if (auto seconds = number("audioSeconds")) {
       options.audio_seconds = static_cast<float>(*seconds);
     }
@@ -893,7 +893,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     options.lm_gguf_path = cfg.lmModelPath;
     options.codec_decoder_gguf_path = cfg.codecDecoderPath;
     options.codec_encoder_gguf_path = cfg.codecEncoderPath;
-    assignCoremlOptions(options, cfg.coreml);
+    options.coreml = cfg.coreml;
     options.backends_dir = fitBackendsDir(cfg.backendsDir, requestBackendsDir);
     options.n_gpu_layers = resolveFitGpuLayers(cfg);
     integer("promptTokens", options.prompt_tokens);
@@ -914,7 +914,7 @@ inline FitWork parseFitRequest(js_env_t* env, js_callback_info_t* info) {
     options.flow_gguf_path = cfg.flowModelPath;
     options.hift_gguf_path = cfg.hiftModelPath;
     options.voice_gguf_path = cfg.voiceModelPath;
-    assignCoremlOptions(options, cfg.coreml);
+    options.coreml = cfg.coreml;
     options.backends_dir = fitBackendsDir(cfg.backendsDir, requestBackendsDir);
     options.n_gpu_layers = resolveFitGpuLayers(cfg);
     if (cfg.vulkanDevice.has_value()) {
@@ -1046,8 +1046,8 @@ JSCATCH
 // ── Core ML status and prewarm ───────────────────────────────────────────
 
 // The engine's JSON for the JS layer to parse, or null when no engine is
-// loaded or it has no such Core ML entry point (Pocket, or an engine whose
-// pinned tts-cpp version predates it).
+// loaded or it has no such Core ML entry point (Pocket, MOSS, Qwen3-TTS, and
+// Parler's prewarm).
 inline js_value_t*
 coremlJsonOrNull(js_env_t* env, const std::optional<std::string>& json) {
   if (!json.has_value()) {

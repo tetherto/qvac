@@ -757,15 +757,14 @@ void ParlerModel::resetCoremlLabelsLocked() {
 }
 
 std::optional<std::string> ParlerModel::coremlStatusJson() const {
-  static_assert(ReportsCoremlStatus<tts_cpp::parler::Engine>);
   return coremlStatusOf(lockedEngine(engineMu_, engine_));
 }
 
-// The pinned Parler engine has no coreml_prewarm(); its construction group
+// The Parler engine has no coreml_prewarm(); its construction group
 // (coremlPrewarm / coremlWait) is the only way to request the DAC early.
 std::optional<std::string> ParlerModel::coremlPrewarmJson(
-    tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
-  return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
+    tts_cpp::CoremlOptions::Prewarm /*scope*/, bool /*wait*/) {
+  return std::nullopt;
 }
 
 qvac_lib_inference_addon_cpp::RuntimeStats ParlerModel::runtimeStats() const {

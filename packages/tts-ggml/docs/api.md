@@ -86,8 +86,9 @@ response.stats.generatedFrames   // Audio8 and MOSS only: codec frames (Audio8 e
 response.stats.codecSidecarLoaded // Audio8 only, macOS / iOS: 1 while the Apple Core ML codec sidecar is attached
 response.stats.codecOnCoreml     // Audio8 only: 1 when this synthesis ran the codec on that sidecar, 0 when on the ggml backend
 response.stats.dacBackend        // where a Core ML-capable stage ran: 'ggml', 'coreml-ane', ... or 'mixed'
-                                 // (also decoderBackend, s3genBackend, vocoderBackend, codecBackend, flowLmBackend, mimiBackend)
-response.stats.coremlPending     // 1 when a stage ran on ggml while its Core ML sidecar was still being prepared
+                                 // (also decoderBackend, s3genBackend, vocoderBackend, codecBackend, frontendBackend,
+                                 // f0Backend, hiftBackend, tokenizerBackend, ditBackend, vaeBackend, flowLmBackend, mimiBackend)
+response.stats.coremlPending     // engines on the shared Core ML runtime: 1 when a stage ran on ggml while its sidecar was still being prepared
 response.stats.backendDevice     // 0=CPU, 1=GPU
 response.stats.backendId         // 0=CPU, 1=Metal, 2=CUDA, 3=Vulkan, 4=OpenCL, 5=WebGPU, 99=other
 // present when a LavaSR enhancer is active:

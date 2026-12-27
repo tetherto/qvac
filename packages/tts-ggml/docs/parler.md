@@ -107,4 +107,7 @@ sidecar availability retains the last report. These numeric flags describe
 execution paths; they do not
 identify whether Core ML scheduled work on the CPU, GPU, or Neural Engine.
 `backendDevice` / `backendId` continue to identify the ggml backend, so a mixed
-pipeline does not report all stages as Core ML.
+pipeline does not report all stages as Core ML. `dacBackend` and
+`decoderBackend` name where each stage ran (`ggml`, a `coreml-*` label or
+`mixed`), and `coreml: true` also generates a missing DAC sidecar on the
+device; see [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels).

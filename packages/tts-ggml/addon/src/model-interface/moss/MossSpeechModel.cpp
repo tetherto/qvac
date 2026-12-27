@@ -147,7 +147,7 @@ MossSpeechModel::toEngineOptions(const MossSpeechConfig& cfg) {
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.use_gpu = wantsGpu(cfg);
-  assignCoremlOptions(opts, cfg.coreml);
+  opts.coreml = cfg.coreml;
   return opts;
 }
 
@@ -200,7 +200,11 @@ void MossSpeechModel::loadLocked() {
   gpuUnsupported_ = wantsGpu(cfg_) && backendDevice_ == kBackendDeviceCpu;
 }
 
-void MossSpeechModel::unloadLocked() { engine_.reset(); }
+void MossSpeechModel::unloadLocked() {
+  engine_.reset();
+  tokenizerBackend_.clear();
+  coremlPending_ = false;
+}
 
 void MossSpeechModel::cancel() const {
   cancelRequested_.store(true, std::memory_order_relaxed);
@@ -230,6 +234,8 @@ void MossSpeechModel::recordStats(
   prefillMs_ = result.prefill_ms;
   generateMs_ = result.generate_ms;
   decodeMs_ = result.decode_ms;
+  tokenizerBackend_ = result.tokenizer_backend;
+  coremlPending_ = result.coreml_pending;
 }
 
 std::shared_ptr<tts_cpp::moss::SpeechEngine> MossSpeechModel::snapshot() const {
@@ -339,6 +345,9 @@ MossSpeechModel::runtimeStats() const {
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId", static_cast<int64_t>(backendId_));
   stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));
+  if (!tokenizerBackend_.empty())
+    stats.emplace_back("tokenizerBackend", tokenizerBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   return stats;
 }
 

@@ -94,7 +94,7 @@ MossSoundEffectModel::toEngineOptions(const MossSoundEffectConfig& cfg) {
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
   opts.use_gpu = wantsGpu(cfg);
-  assignCoremlOptions(opts, cfg.coreml);
+  opts.coreml = cfg.coreml;
   return opts;
 }
 
@@ -152,7 +152,12 @@ void MossSoundEffectModel::loadLocked() {
   gpuUnsupported_ = wantsGpu(cfg_) && backendDevice_ == kBackendDeviceCpu;
 }
 
-void MossSoundEffectModel::unloadLocked() { engine_.reset(); }
+void MossSoundEffectModel::unloadLocked() {
+  engine_.reset();
+  ditBackend_.clear();
+  vaeBackend_.clear();
+  coremlPending_ = false;
+}
 
 void MossSoundEffectModel::cancel() const {
   cancelRequested_.store(true, std::memory_order_relaxed);
@@ -224,6 +229,9 @@ MossSoundEffectModel::generate(const AnyInput& input) {
   recordStats(
       std::chrono::duration<double>(t1 - t0).count(),
       static_cast<int64_t>(result.pcm.size()));
+  ditBackend_ = result.dit_backend;
+  vaeBackend_ = result.vae_backend;
+  coremlPending_ = result.coreml_pending;
   return pcmFloatToInt16(result.pcm);
 }
 
@@ -279,6 +287,11 @@ MossSoundEffectModel::runtimeStats() const {
   stats.emplace_back("backendDevice", static_cast<int64_t>(backendDevice_));
   stats.emplace_back("backendId", static_cast<int64_t>(backendId_));
   stats.emplace_back("gpuUnsupported", static_cast<int64_t>(gpuUnsupported_));
+  if (!ditBackend_.empty())
+    stats.emplace_back("ditBackend", ditBackend_);
+  if (!vaeBackend_.empty())
+    stats.emplace_back("vaeBackend", vaeBackend_);
+  stats.emplace_back("coremlPending", static_cast<int64_t>(coremlPending_));
   return stats;
 }
 

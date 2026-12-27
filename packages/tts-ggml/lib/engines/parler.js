@@ -56,8 +56,8 @@ exports.PARLER_ONLY_KEYS = [
     ...exports.PARLER_DESCRIPTION_KEYS,
     ...exports.PARLER_ONLY_TEMPLATE_KEYS,
 ];
-// Parler's own Core ML keys; `coremlComputeUnits` is shared by every engine
-// but Pocket (coreml.ts).
+// Parler's own Core ML keys (Qwen3-TTS reads coremlStrict too);
+// `coremlComputeUnits` is one of the shared Core ML options (coreml.ts).
 exports.PARLER_COREML_KEYS = ["coremlDecoder", "coremlStrict"];
 function assertParlerCoremlOptions(engine, source, where) {
     if (!source)

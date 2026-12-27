@@ -75,7 +75,7 @@ tts_cpp::audio8::EngineOptions toEngineOptions(const Audio8Config& cfg) {
   }
   opts.backend = cfg.backend;
   opts.backends_dir = resolveBackendsDir(cfg.backendsDir).string();
-  assignCoremlOptions(opts, cfg.coreml);
+  opts.coreml = cfg.coreml;
   return opts;
 }
 
@@ -433,7 +433,7 @@ void Audio8Model::recordSynthesisResultLocked(
   totalSamples_ = static_cast<int64_t>(result.pcm.size());
   codecOnCoreml_ = codecBackendIsCoreml(result.codec_synthesis_backend);
   codecBackend_ = result.codec_synthesis_backend;
-  coremlPending_ = coremlPending(result);
+  coremlPending_ = result.coreml_pending;
   audioDurationMs_ = static_cast<double>(result.duration_s) * 1000.0;
   totalTime_ = totalSeconds;
   realTimeFactor_ =

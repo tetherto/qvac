@@ -34,7 +34,7 @@ const ENGINE_OPTION_KEYS = {
     "vulkanEnvOverrides", "voiceStyleTtl", "voiceStyleDp",
   ],
   cosyvoice3: ["forceSpeechTokens"],
-  // Qwen3-TTS's Core ML code predictor; the other two keys are Parler's decoder.
+  // Qwen3-TTS's Core ML code predictor; coremlDecoder stays Parler's.
   "qwen3-tts": ["coremlStrict"],
 } as const;
 

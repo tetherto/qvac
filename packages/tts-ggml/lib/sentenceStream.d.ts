@@ -28,7 +28,7 @@ export type AnyChunkStreamStat = (typeof ANY_CHUNK_STREAM_STATS)[number];
  * Where each Core ML-capable stage ran. A stream keeps the label every chunk
  * agreed on, and reports `mixed` once two chunks differ.
  */
-export declare const BACKEND_LABEL_STREAM_STATS: readonly ["decoderBackend", "dacBackend", "s3genBackend", "vocoderBackend", "codecBackend", "flowLmBackend", "mimiBackend"];
+export declare const BACKEND_LABEL_STREAM_STATS: readonly ["decoderBackend", "dacBackend", "s3genBackend", "vocoderBackend", "codecBackend", "flowLmBackend", "mimiBackend", "frontendBackend", "f0Backend", "hiftBackend", "tokenizerBackend", "ditBackend", "vaeBackend"];
 export type BackendLabelStreamStat = (typeof BACKEND_LABEL_STREAM_STATS)[number];
 export interface StreamAccumulator extends Partial<Pick<RuntimeStats, LastReportedStreamStat | EveryChunkStreamStat | AnyChunkStreamStat | BackendLabelStreamStat>> {
     firstAudioMs?: number;

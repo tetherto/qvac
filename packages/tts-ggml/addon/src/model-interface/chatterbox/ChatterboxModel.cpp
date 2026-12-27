@@ -767,13 +767,11 @@ tts_cpp::chatterbox::EngineOptions engineOptionsForTests(
 }
 
 std::optional<std::string> ChatterboxModel::coremlStatusJson() const {
-  static_assert(ReportsCoremlStatus<tts_cpp::chatterbox::Engine>);
   return coremlStatusOf(lockedEngine(engineMu_, engine_));
 }
 
 std::optional<std::string> ChatterboxModel::coremlPrewarmJson(
     tts_cpp::CoremlOptions::Prewarm scope, bool wait) {
-  static_assert(PrewarmsCoreml<tts_cpp::chatterbox::Engine>);
   return coremlPrewarmOf(lockedEngine(engineMu_, engine_), scope, wait);
 }
 
