@@ -24,6 +24,10 @@
     "./utils/error": "./utils/error.js"
   },
   "imports": {
+    "#crypto": {
+      "bare": "bare-crypto",
+      "default": "./lib/compat/crypto.js"
+    },
     "#os": {
       "bare": "bare-os",
       "default": "./lib/compat/os.js"
@@ -61,6 +65,7 @@
     "@qvac/error": "^0.1.0",
     "@qvac/registry-schema": "^0.4.0",
     "b4a": "^1.6.7",
+    "bare-crypto": "^1.15.3",
     "bare-fs": "^4.5.2",
     "bare-os": "^3.6.2",
     "bare-path": "^3.0.0",

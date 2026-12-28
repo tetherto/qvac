@@ -1,0 +1,222 @@
+'use strict'
+
+const test = require('brittle')
+const tmp = require('test-tmp')
+const crypto = require('#crypto')
+const fs = require('#fs')
+const path = require('#path')
+const Corestore = require('corestore')
+const Hyperblobs = require('hyperblobs')
+const QVACRegistryClient = require('../../lib/client')
+
+const BLOCK_SIZE = 1024
+const BLOCKS = 4000
+const STEP = 256 * BLOCK_SIZE
+
+// A peer that serves one blob, and clients that download it into a store they can reopen.
+async function setup(t) {
+  const root = await tmp(t)
+  const peerStore = new Corestore(path.join(root, 'peer'))
+  const peerCore = peerStore.get({ name: 'blobs' })
+  const data = Buffer.alloc(BLOCKS * BLOCK_SIZE)
+  for (let i = 0; i < data.length; i += 512) data.writeUInt32LE(i, i)
+  const pointer = await new Hyperblobs(peerCore).put(data, { blockSize: BLOCK_SIZE })
+  const sha256 = crypto.createHash('sha256').update(data).digest('hex')
+  t.teardown(() => peerStore.close())
+
+  async function open() {
+    const store = new Corestore(path.join(root, 'reader'))
+    const theirs = peerStore.replicate(true)
+    const ours = store.replicate(false)
+    theirs.on('error', () => {})
+    ours.on('error', () => {})
+    theirs.pipe(ours).pipe(theirs)
+
+    const client = Object.create(QVACRegistryClient.prototype)
+    client.warnings = []
+    client.logger = {
+      info() {},
+      debug() {},
+      warn: (message) => client.warnings.push(message),
+      error() {}
+    }
+    client.ready = () => Promise.resolve()
+    client.corestore = store
+    client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
+    client._saveStepBytes = STEP
+    const core = store.get({ key: peerCore.key })
+    await core.ready()
+    const received = []
+    core.on('download', (index) => received.push(index))
+    let closed = false
+    async function close() {
+      if (closed) return
+      closed = true
+      theirs.destroy()
+      ours.destroy()
+      await store.close()
+    }
+    t.teardown(close)
+    return { client, core, received, close }
+  }
+
+  return {
+    data,
+    sha256,
+    open,
+    binding: { coreKey: peerCore.key, ...pointer, sha256 },
+    outputFile: path.join(root, 'model.bin.part')
+  }
+}
+
+function countStored(core) {
+  return Promise.all(Array.from({ length: BLOCKS }, (_, i) => core.has(i))).then(
+    (has) => has.filter(Boolean).length
+  )
+}
+
+// Cancels once `bytes` are in the file; resolves with the download's error.
+function downloadUntil(client, binding, options, bytes) {
+  let cancel = null
+  const signal = {
+    aborted: false,
+    addEventListener: (_, listener) => (cancel = listener),
+    removeEventListener() {}
+  }
+  return client
+    .downloadBlob(binding, {
+      linear: true,
+      signal,
+      ...options,
+      onProgress: ({ downloaded }) => {
+        if (downloaded < bytes || signal.aborted) return
+        signal.aborted = true
+        cancel()
+      }
+    })
+    .then(
+      () => null,
+      (err) => err
+    )
+}
+
+const exists = (file) =>
+  fs.promises.stat(file).then(
+    () => true,
+    () => false
+  )
+
+test('blocks leave the store while the download runs, and each is fetched once', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const { client, core, received } = await open()
+  let deletedDuring = 0
+  const clear = core.core.state.clear
+  core.core.state.clear = function (start, end, ...rest) {
+    if (received.length < BLOCKS) deletedDuring += end - start
+    return clear.call(this, start, end, ...rest)
+  }
+
+  const { artifact } = await client.downloadBlob(binding, { linear: true, outputFile })
+  t.ok(deletedDuring > 0, `deletes before the last block arrives (${deletedDuring})`)
+  t.is(received.length, BLOCKS)
+  t.is(new Set(received).size, BLOCKS)
+  t.is(artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.is(await countStored(core), 0)
+})
+
+test('a paused download continues from the file after the store is reopened', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const first = await open()
+  const options = { outputFile, clearBlocksOnCancel: false }
+  const error = await downloadUntil(first.client, binding, options, data.length / 2)
+  t.is(error?.message, 'Download cancelled')
+  await first.close()
+
+  const second = await open()
+  const progress = []
+  const { artifact } = await second.client.downloadBlob(binding, {
+    linear: true,
+    outputFile,
+    onProgress: ({ downloaded }) => progress.push(downloaded)
+  })
+  t.is(artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.ok(progress[0] < data.length / 2, 'reading the partial file reports progress')
+  t.alike(
+    progress,
+    [...progress].sort((a, b) => a - b),
+    'progress never goes back'
+  )
+  const again = second.received.filter((index) => first.received.includes(index))
+  t.alike(again, [], 'nothing is downloaded twice')
+})
+
+test('a timed-out attempt continues from the file', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const { client, received } = await open()
+  client._reconnectCore = () => Promise.resolve()
+  const getBlobsCore = client._getBlobsCore
+  client._getBlobsCore = async (key) => {
+    const opened = await getBlobsCore.call(client, key)
+    const createReadStream = opened.blobs.createReadStream
+    let attempts = 0
+    opened.blobs.createReadStream = (...args) => {
+      const stream = createReadStream.apply(opened.blobs, args)
+      if (attempts++ > 0) return stream
+      let blocks = 0
+      stream.on('data', () => {
+        if (++blocks !== BLOCKS / 2) return
+        stream.destroy(Object.assign(new Error('timed out'), { code: 'REQUEST_TIMEOUT' }))
+      })
+      return stream
+    }
+    return opened
+  }
+
+  const { artifact } = await client.downloadBlob(binding, { linear: true, outputFile })
+  t.is(artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.is(received.length, BLOCKS, 'nothing is downloaded twice')
+})
+
+test('a damaged or missing partial file is downloaded again', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const { client } = await open()
+  const options = { outputFile, clearBlocksOnCancel: false }
+
+  await downloadUntil(client, binding, options, data.length / 2)
+  const handle = await fs.promises.open(outputFile, 'r+')
+  await handle.write(Buffer.from('damaged'), 0, 7, 100)
+  await handle.close()
+  const damaged = await client.downloadBlob(binding, { linear: true, outputFile })
+  t.is(damaged.artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.ok(client.warnings.some((message) => message.includes('damaged')))
+
+  await downloadUntil(client, binding, options, data.length / 2)
+  await fs.promises.unlink(outputFile)
+  const missing = await client.downloadBlob(binding, { linear: true, outputFile })
+  t.is(missing.artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+})
+
+test('a cancel that clears removes the partial file and its blocks', async (t) => {
+  const { data, open, binding, outputFile } = await setup(t)
+  const { client, core } = await open()
+  const error = await downloadUntil(client, binding, { outputFile }, data.length / 2)
+  t.is(error?.message, 'Download cancelled')
+  t.absent(await exists(outputFile))
+  t.is(await countStored(core), 0)
+})
+
+test('two downloads of the same blob both complete', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const { client } = await open()
+  const files = [outputFile, `${outputFile}2`]
+  const results = await Promise.all(
+    files.map((file) => client.downloadBlob(binding, { linear: true, outputFile: file }))
+  )
+  for (const { artifact } of results) t.is(artifact.sha256, sha256)
+  for (const file of files) t.alike(await fs.promises.readFile(file), data)
+})

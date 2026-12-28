@@ -61,6 +61,8 @@ export interface QVACDownloadedArtifactStream {
 
 export interface QVACDownloadedArtifactPath {
   path: string
+  /** SHA-256 of the bytes written to `path`, as lower-case hex. Not compared with the registry's. */
+  sha256: string
 }
 
 export type QVACDownloadedArtifact = QVACDownloadedArtifactStream | QVACDownloadedArtifactPath
@@ -82,7 +84,14 @@ export interface QVACDownloadOptions {
     totalBlocks: number
   }) => void
   signal?: AbortSignal
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
+  /**
+   * Whether to download blocks from the start of the file to its end (default `false`:
+   * in random order). With `outputFile`, `onProgress` then counts bytes written to the
+   * file instead of bytes received, and blocks are deleted from the corestore once they
+   * are in the file. Keep the partial file to resume from it.
+   */
+  linear?: boolean
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 
@@ -97,7 +106,14 @@ export interface QVACBlobDownloadOptions {
     totalBlocks: number
   }) => void
   signal?: AbortSignal
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
+  /**
+   * Whether to download blocks from the start of the file to its end (default `false`:
+   * in random order). With `outputFile`, `onProgress` then counts bytes written to the
+   * file instead of bytes received, and blocks are deleted from the corestore once they
+   * are in the file. Keep the partial file to resume from it.
+   */
+  linear?: boolean
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 

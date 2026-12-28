@@ -72,6 +72,7 @@ function makeClient(t) {
     async has() {
       return client._rangeLocal === true
     },
+    setUserData: () => Promise.resolve(),
     listeners: new Map(),
     on(event, fn) {
       this.listeners.set(fn, event)

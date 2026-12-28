@@ -84,11 +84,12 @@ const hfModels = await client.findModels({
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
     - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
-    - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
+    - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`. `downloaded` counts bytes received or, with `linear`, bytes written to `outputFile`; blocks stored by an earlier attempt count from the start
     - `signal`: `AbortSignal` for cancellation
-    - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
+    - `linear`: `true` downloads blocks from the start of the file to its end, so the file is written as they arrive (default: `false`, random order). At most about 2560 blocks (160 MB) are requested ahead of the file. With `outputFile`, blocks are deleted from the corestore every 64 MB, once they are in the file, so the corestore does not grow to the size of the model. Keep the partial `outputFile` to resume: the next download with the same file name reads it again to hash it and downloads the rest. It starts over when the file is missing or its digest does not match the registry's
+    - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. With `linear`, a cancel that clears also deletes the partial `outputFile`. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
-    - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
+    - If `outputFile` provided: `artifact = { path: '/path/to/file', sha256 }`, where `sha256` is the digest of the bytes written
     - Otherwise: `artifact = { stream: ReadableStream }`
 
 Example - Download to file:
@@ -118,8 +119,9 @@ result.artifact.stream.pipe(fs.createWriteStream('./model.ggml'))
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
     - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
-    - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
+    - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`. `downloaded` counts bytes received or, with `linear`, bytes written to `outputFile`; blocks stored by an earlier attempt count from the start
     - `signal`: `AbortSignal` for cancellation
+    - `linear`: Same as for `downloadModel`
     - `clearBlocksOnCancel`: Same as for `downloadModel`
   - Returns: `{ artifact: { path, totalSize } | { stream, totalSize } }`
 
@@ -142,7 +144,7 @@ const result = await client.downloadBlob(
 console.log('Downloaded to:', result.artifact.path)
 ```
 
-- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. Takes `{ coreKey, blockOffset, blockLength }`; works offline.
+- `clearBlob(blobBinding)`: Deletes a blob's cached blocks from the corestore, such as those a cancelled or failed download kept for resume. The next `linear` download then starts over, even when its partial `outputFile` still exists. Takes `{ coreKey, blockOffset, blockLength }`; works offline.
 
 ## CLI
 
@@ -347,13 +349,13 @@ The client uses custom error codes in the range 19001-20000. Registry errors, in
 
 ### Error Codes
 
-| Code  | Name                  | Description                      | When Thrown                                                                              |
-| ----- | --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
-| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization, or a call on a closed client     |
-| 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                  |
-| 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                              |
-| 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, has an unknown key, or a field isn't a positive integer         |
-| 19005 | STORAGE_FULL          | Not enough disk space            | The disk filled up during a download; not retried, and a partial `outputFile` is removed |
+| Code  | Name                  | Description                      | When Thrown                                                                                                                             |
+| ----- | --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization, or a call on a closed client                                                    |
+| 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                                                                 |
+| 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                                                                             |
+| 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, has an unknown key, or a field isn't a positive integer                                                        |
+| 19005 | STORAGE_FULL          | Not enough disk space            | The disk filled up during a download; not retried, and a partial `outputFile` is removed, unless a `linear` download can resume from it |
 
 ### Error Handling Example
 
