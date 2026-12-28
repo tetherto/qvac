@@ -962,8 +962,11 @@ class QVACRegistryClient extends ReadyResource {
   // and stays.
   async _removePartialOnStorageFull(error, options, storage, download) {
     if (!storage || !storage.openedOutput) return
-    if (download instanceof PartialFile && download.saved) return
     if (!options.outputFile || !error || error.code !== ERR_CODES.STORAGE_FULL) return
+    if (download instanceof PartialFile) {
+      await download.settled()
+      if (download.saved) return
+    }
     await fs.promises.unlink(options.outputFile).catch(() => {})
   }
 

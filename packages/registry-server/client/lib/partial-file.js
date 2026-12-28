@@ -84,7 +84,11 @@ class PartialFile {
 
   _startRange() {
     const { blockOffset, blockLength } = this.rest
-    this._range = new OrderedDownload(this.core, { start: blockOffset, length: blockLength })
+    this._range = new OrderedDownload(this.core, {
+      start: blockOffset,
+      length: blockLength,
+      bounded: true
+    })
   }
 
   async _findRecord() {
@@ -143,6 +147,7 @@ class PartialFile {
     this.hash.update(block)
     this.blocks++
     this.bytes += block.length
+    if (this._range) this._range.advance()
     if (this.bytes < this._nextSaveAt || this._saving || !this.mayDeleteBlocks()) return
     this._nextSaveAt = this.bytes + this.stepBytes
     this._saving = this._save()
@@ -171,7 +176,8 @@ class PartialFile {
     // Hypercore may not have noted yet that the newest blocks arrived, and would request
     // them again once they are deleted.
     const end = blocks - KEPT_BLOCKS
-    if (end <= this._deletedBlocks) return
+    // Another download of the blob may have started since the save began.
+    if (end <= this._deletedBlocks || !this.mayDeleteBlocks()) return
     await core.clear(blockOffset + this._deletedBlocks, blockOffset + end)
     this._deletedBlocks = end
 

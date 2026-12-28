@@ -8,6 +8,7 @@ const path = require('#path')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
 const QVACRegistryClient = require('../../lib/client')
+const OrderedDownload = require('../../lib/ordered-download')
 
 const BLOCK_SIZE = 1024
 // More than one of Hypercore's 4096-block sections, which it does not fetch in order.
@@ -111,4 +112,52 @@ test('a download returns while the store is compacted, and the same blob waits f
   finishCompacting()
   await next
   t.alike(steps, ['cleared', 'core closed', 'next download'])
+})
+
+// A core whose blocks arrive when the test says so.
+function manualCore() {
+  const listeners = new Set()
+  const ranges = []
+  return {
+    requested: () => ranges.reduce((most, range) => Math.max(most, range.end), 0),
+    on: (_, listener) => listeners.add(listener),
+    off: (_, listener) => listeners.delete(listener),
+    download({ blocks }) {
+      const range = { missing: new Set(blocks), end: blocks.at(-1) + 1 }
+      const done = new Promise((resolve) => (range.finish = resolve))
+      ranges.push(range)
+      return { done: () => done, destroy() {} }
+    },
+    async arrive(from, to) {
+      for (let i = from; i < to; i++) {
+        for (const range of ranges) {
+          if (!range.missing.delete(i)) continue
+          for (const listener of listeners) listener(i)
+          if (range.missing.size === 0) range.finish()
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+}
+
+test('a late block or a slow file stops the download from running ahead', async (t) => {
+  const length = 50000
+  const late = manualCore()
+  const download = new OrderedDownload(late, { start: 0, length })
+  for (let i = 0; i < 10; i++) await late.arrive(1, late.requested())
+  const ahead = late.requested()
+  t.ok(ahead < 5000, `waits for the missing block (${ahead} blocks requested)`)
+  await late.arrive(0, 1)
+  t.ok(late.requested() > ahead, 'goes on once it arrives')
+  download.destroy()
+
+  const slow = manualCore()
+  const bounded = new OrderedDownload(slow, { start: 0, length, bounded: true })
+  for (let i = 0; i < 10; i++) await slow.arrive(0, slow.requested())
+  const unwritten = slow.requested()
+  t.ok(unwritten < 5000, `waits for the file (${unwritten} blocks requested)`)
+  for (let i = 0; i < unwritten; i++) bounded.advance()
+  t.ok(slow.requested() > unwritten, 'goes on once the file has them')
+  bounded.destroy()
 })

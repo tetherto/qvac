@@ -8,6 +8,8 @@ const path = require('#path')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
 const QVACRegistryClient = require('../../lib/client')
+const PartialFile = require('../../lib/partial-file')
+const { ERR_CODES } = require('../../utils/error')
 
 const BLOCK_SIZE = 1024
 const BLOCKS = 4000
@@ -219,4 +221,62 @@ test('two downloads of the same blob both complete', async (t) => {
   )
   for (const { artifact } of results) t.is(artifact.sha256, sha256)
   for (const file of files) t.alike(await fs.promises.readFile(file), data)
+})
+
+// A file whose first save waits, with its record not yet stored, until `finish()`.
+async function savingFile(t, opts) {
+  const filePath = path.join(await tmp(t), 'model.bin.part')
+  const cleared = []
+  let finish = null
+  let reached = null
+  const waiting = new Promise((resolve) => (reached = resolve))
+  const core = {
+    setUserData: () =>
+      new Promise((resolve) => {
+        finish = resolve
+        reached()
+      }),
+    clear: (start, end) => Promise.resolve(cleared.push([start, end])),
+    compact: () => Promise.resolve()
+  }
+  const pointer = { blockOffset: 0, blockLength: BLOCKS, byteOffset: 0, byteLength: 1e9 }
+  const file = new PartialFile(core, pointer, filePath, {
+    stepBytes: STEP,
+    logger: { info() {}, warn() {} },
+    ...opts
+  })
+  await fs.promises.writeFile(filePath, Buffer.alloc(STEP))
+  for (let i = 0; i < STEP / BLOCK_SIZE; i++) file.add(Buffer.alloc(BLOCK_SIZE))
+  await waiting
+  return { file, filePath, cleared, finish: () => finish() }
+}
+
+test('a download that starts during a save keeps the blocks it needs', async (t) => {
+  let others = 0
+  const joined = await savingFile(t, { mayDeleteBlocks: () => others === 0 })
+  others = 1
+  joined.finish()
+  await joined.file.settled()
+  t.alike(joined.cleared, [])
+
+  const alone = await savingFile(t)
+  alone.finish()
+  await alone.file.settled()
+  t.is(alone.cleared.length, 1, 'without one, the blocks are deleted')
+})
+
+test('a disk that fills during the first save leaves the file it saved', async (t) => {
+  const client = Object.create(QVACRegistryClient.prototype)
+  const { file, filePath, finish } = await savingFile(t)
+  const removed = client._removePartialOnStorageFull(
+    { code: ERR_CODES.STORAGE_FULL },
+    { outputFile: filePath },
+    { openedOutput: true },
+    file
+  )
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  finish()
+  await removed
+  t.ok(file.saved)
+  t.ok(await exists(filePath))
 })
