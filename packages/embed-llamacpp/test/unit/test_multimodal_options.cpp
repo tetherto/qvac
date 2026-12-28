@@ -112,8 +112,8 @@ TEST(ImagePixelLimitTest, AudioPasses) {
 }
 
 TEST(ImagePixelLimitTest, RejectsAnImageOfUnknownSize) {
-  // A WebP header: the image parser cannot read its size, and mtmd-helper would hand
-  // it to ffmpeg unchecked.
+  // A WebP header: the image parser cannot read its size, and mtmd-helper would
+  // hand it to ffmpeg unchecked.
   std::vector<uint8_t> webp = {
       'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
   EXPECT_THROW(
