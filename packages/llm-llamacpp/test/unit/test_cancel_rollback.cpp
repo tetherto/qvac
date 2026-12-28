@@ -2114,6 +2114,7 @@ TEST(
   constexpr int kCancelAtPiece = 6;
   int pieces = 0;
   llama_pos promptEndNPast = -1;
+  llama_pos cancelNPast = -1;
   LlamaModel::Prompt cancellable;
   cancellable.input =
       R"([{"role":"user","content":"Remember the clean baseline."},)"
@@ -2123,17 +2124,21 @@ TEST(
       promptEndNPast = baseCtx->getNPast();
     }
     if (pieces == kCancelAtPiece) {
+      cancelNPast = baseCtx->getNPast();
       baseCtx->stop();
     }
   };
 
   ASSERT_NO_THROW(model->processPrompt(cancellable));
-  ASSERT_GE(pieces, kCancelAtPiece)
+  ASSERT_NE(cancelNPast, -1)
       << "test setup: generation must stream enough pieces to cancel";
   ASSERT_GT(promptEndNPast, preRequestNPast)
       << "the processed prompt stays resident";
-  // Each piece after the first is at least one sampled token, and all but the
-  // last were decoded before the cancel.
-  EXPECT_GE(baseCtx->getNPast(), promptEndNPast + kCancelAtPiece - 2)
-      << "cancel must keep the streamed tokens after the prompt";
+  ASSERT_GT(cancelNPast, promptEndNPast)
+      << "test setup: generated tokens must stream before the cancel";
+  // A piece streams before its token is decoded. The cancel keeps that token,
+  // decodes nothing after it, and trims nothing, so generation stops exactly
+  // one token past where the cancel landed.
+  EXPECT_EQ(baseCtx->getNPast(), cancelNPast + 1)
+      << "cancel must stop generation and keep exactly the streamed tokens";
 }
