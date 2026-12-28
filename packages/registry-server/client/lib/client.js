@@ -688,7 +688,7 @@ class QVACRegistryClient extends ReadyResource {
       if (!file) await this._removePartialOnStorageFull(error, options, storage)
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
-      if (file && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
+      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
 
       throw error
     }
@@ -829,7 +829,7 @@ class QVACRegistryClient extends ReadyResource {
       if (!file) await this._removePartialOnStorageFull(error, options, storage)
 
       await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
-      if (file && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
+      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
 
       throw error
     }
@@ -1043,7 +1043,12 @@ class QVACRegistryClient extends ReadyResource {
 
     // Hypercore can commit in-flight responses after a range is destroyed.
     if (rangeDownload) rangeDownload.destroy()
-    if (this._partialFiles?.delete(rangeDownload)) await rangeDownload.saving
+    if (this._partialFiles?.delete(rangeDownload)) {
+      await rangeDownload.saving
+      // Only `close()` waits for it.
+      const { compacting } = rangeDownload
+      if (compacting) this._trackRelease(rangeDownload, compacting)
+    }
 
     if (!clearBlocks && blockStart !== undefined) {
       this.logger.info('Keeping blob blocks for resume', { start: blockStart, end: blockEnd })

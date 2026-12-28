@@ -27,7 +27,10 @@ class PartialFile {
     this.mayDeleteBlocks = mayDeleteBlocks
     this.logger = logger
 
+    // Whether the file at `path` is this download's, not one the caller already had.
+    this.owned = false
     this.saving = null
+    this.compacting = null
     this._range = null
     this._deletedBlocks = 0
     this._startAt({ blocks: 0, bytes: 0 }, crypto.createHash('sha256'))
@@ -63,6 +66,7 @@ class PartialFile {
     const record = value && JSON.parse(value.toString())
     // Compares the name only: on iOS the folders above it change when the app is updated.
     if (!record || record.name !== path.basename(this.path)) return
+    this.owned = true
     const hash = await this._hashFile(record.bytes, signal)
     if (hash) this._startAt(record, hash)
   }
@@ -96,6 +100,7 @@ class PartialFile {
   async start() {
     // A write that failed may have left bytes past the ones counted.
     if (this.bytes > 0) await fs.promises.truncate(this.path, this.bytes)
+    this.owned = true
     this._range = new OrderedDownload(this.core, this.rest.blockOffset, this.rest.blockLength)
     return fs.createWriteStream(this.path, { flags: this.bytes > 0 ? 'a' : 'w' })
   }
@@ -146,7 +151,12 @@ class PartialFile {
     const { blockOffset } = this.pointer
     await core.clear(blockOffset + this._deletedBlocks, blockOffset + end)
     this._deletedBlocks = end
-    await core.compact()
+
+    // Can take seconds on a phone, so later blocks are deleted meanwhile.
+    this.compacting ??= core
+      .compact()
+      .catch((err) => this.logger.warn('Could not compact the corestore', { error: err.message }))
+      .finally(() => (this.compacting = null))
   }
 
   /** The SHA-256 of the file. Null for a continued file that was damaged: it starts over. */

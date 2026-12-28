@@ -105,25 +105,33 @@ test('linear: blocks leave the store while the file is written', async (t) => {
   t.absent(stored.includes(true), 'no block stays in the store')
 })
 
-test('linear: a download returns before the store is compacted, and close waits for that', async (t) => {
+test('linear: compaction holds up neither the download nor deleting blocks, only close', async (t) => {
   const { open } = await setup(t)
   const { client, download } = await open()
   const getBlobsCore = client._getBlobsCore
-  let finish = null
-  client._saveStepBytes = Infinity
+  const compactions = []
+  let clears = 0
   client._getBlobsCore = async (key) => {
     const opened = await getBlobsCore.call(client, key)
-    opened.core.compact = () => new Promise((resolve) => (finish = resolve))
+    const { clear } = opened.core
+    opened.core.compact = () => new Promise((resolve) => compactions.push(resolve))
+    opened.core.clear = function (...args) {
+      clears++
+      return clear.apply(this, args)
+    }
     return opened
   }
   client._teardown = () => Promise.resolve()
 
   await download()
+  t.ok(clears > 2, `blocks are deleted while the store is compacted (${clears} times)`)
   let closed = false
   const closing = client._close().then(() => (closed = true))
-  while (!finish) await new Promise((resolve) => setTimeout(resolve, 5))
+  while (compactions.length < 2) await new Promise((resolve) => setTimeout(resolve, 5))
+  compactions[1]()
+  await new Promise((resolve) => setTimeout(resolve, 50))
   t.absent(closed)
-  finish()
+  compactions[0]()
   await closing
 })
 
@@ -207,6 +215,15 @@ test('linear: a cancel that clears deletes the partial file', async (t) => {
     download: (options) => download({ ...options, clearBlocksOnCancel: true })
   })
   await t.exception(fs.promises.stat(outputFile), /ENOENT/)
+})
+
+test('linear: a cancel before the download starts keeps an existing file', async (t) => {
+  const { outputFile, open } = await setup(t)
+  const { download } = await open()
+  await fs.promises.writeFile(outputFile, 'existing')
+  const signal = { aborted: true, addEventListener() {}, removeEventListener() {} }
+  await t.exception(download({ signal }), /Download cancelled/)
+  t.is((await fs.promises.readFile(outputFile)).toString(), 'existing')
 })
 
 test('linear: two downloads of the same blob both complete', async (t) => {
