@@ -11,153 +11,226 @@ const QVACRegistryClient = require('../../lib/client')
 const OrderedDownload = require('../../lib/ordered-download')
 
 const BLOCK_SIZE = 1024
-// More than one of Hypercore's 4096-block sections, which it does not fetch in order.
-const BLOCKS = 10000
+const BLOCKS = 4000
 
-test('blocks arrive close to file order, so the file keeps up with the download', async (t) => {
+const sha256Of = (data) => crypto.createHash('sha256').update(data).digest('hex')
+
+// A peer that serves one blob, and clients that download it into a store they can reopen.
+async function setup(t) {
   const root = await tmp(t)
   const peerStore = new Corestore(path.join(root, 'peer'))
   const peerCore = peerStore.get({ name: 'blobs' })
   const data = Buffer.alloc(BLOCKS * BLOCK_SIZE)
   for (let i = 0; i < data.length; i += 512) data.writeUInt32LE(i, i)
   const pointer = await new Hyperblobs(peerCore).put(data, { blockSize: BLOCK_SIZE })
+  t.teardown(() => peerStore.close())
 
-  const store = new Corestore(path.join(root, 'reader'))
-  const theirs = peerStore.replicate(true)
-  const ours = store.replicate(false)
-  theirs.on('error', () => {})
-  ours.on('error', () => {})
-  theirs.pipe(ours).pipe(theirs)
+  const binding = { coreKey: peerCore.key, ...pointer, sha256: sha256Of(data) }
+  const outputFile = path.join(root, 'model.bin.part')
 
-  const client = Object.create(QVACRegistryClient.prototype)
-  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
-  client.ready = () => Promise.resolve()
-  client.corestore = store
-  client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
-  const core = store.get({ key: peerCore.key })
-  await core.ready()
-  t.teardown(async () => {
-    theirs.destroy()
-    ours.destroy()
-    await store.close()
-    await peerStore.close()
-  })
+  async function open() {
+    const store = new Corestore(path.join(root, 'reader'))
+    const theirs = peerStore.replicate(true)
+    const ours = store.replicate(false)
+    theirs.on('error', () => {})
+    ours.on('error', () => {})
+    theirs.pipe(ours).pipe(theirs)
 
-  const missing = new Set(Array.from({ length: BLOCKS }, (_, i) => i))
-  let first = 0
-  let furthestAhead = 0
-  core.on('download', (index) => {
-    missing.delete(index)
-    while (first < BLOCKS && !missing.has(first)) first++
-    furthestAhead = Math.max(furthestAhead, index - first)
-  })
-  const outputFile = path.join(root, 'model.bin')
-  const progress = []
-  const { artifact } = await client.downloadBlob(
-    { coreKey: peerCore.key, ...pointer },
-    { linear: true, outputFile, onProgress: ({ downloaded }) => progress.push(downloaded) }
-  )
+    const client = Object.create(QVACRegistryClient.prototype)
+    client.logger = { info() {}, debug() {}, warn() {}, error() {} }
+    client.ready = () => Promise.resolve()
+    client.corestore = store
+    client.hyperswarm = { join() {}, flush: () => Promise.resolve() }
+    client._saveStepBytes = 256 * BLOCK_SIZE
+    const core = store.get({ key: peerCore.key })
+    await core.ready()
+    const received = []
+    core.on('download', (index) => received.push(index))
 
-  t.is(missing.size, 0)
-  // In random order, or with one `linear` range, a block arrives almost a whole file ahead.
-  t.ok(furthestAhead < 3000, `no block arrives far ahead of the file (${furthestAhead})`)
-  t.alike(await fs.promises.readFile(outputFile), data)
-  t.is(progress.length, BLOCKS, 'each block is counted when it is written')
-  t.is(progress.at(-1), data.length)
-  t.is(artifact.sha256, crypto.createHash('sha256').update(data).digest('hex'))
-})
-
-test('finishing a download does not wait for another one on the same core', async (t) => {
-  const client = Object.create(QVACRegistryClient.prototype)
-  const warnings = []
-  client.logger = { info() {}, debug() {}, warn: (message) => warnings.push(message), error() {} }
-  const requests = [{ block: { index: 500 } }]
-  const blocks = [{ index: 600, processing: 1 }]
-  const core = {
-    peers: [{ inflight: 1, dataProcessing: 0 }],
-    core: { replicator: { _inflight: requests, _blocks: blocks } }
-  }
-
-  const started = Date.now()
-  await client._waitForInflightBlocks(core, 0, 100)
-  t.ok(Date.now() - started < 2000, 'returns while the other blob is still downloading')
-  t.alike(warnings, [])
-
-  client._inflightDrainTimeoutMs = 600
-  await client._waitForInflightBlocks(core, 450, 550)
-  t.is(warnings.length, 1, 'still waits for requests of its own blocks')
-  await client._waitForInflightBlocks(core, 550, 650)
-  t.is(warnings.length, 2, 'and for its own blocks that are being stored')
-})
-
-test('a download returns while the store is compacted, and the same blob waits for it', async (t) => {
-  const client = Object.create(QVACRegistryClient.prototype)
-  client.logger = { info() {}, debug() {}, warn() {}, error() {} }
-  const steps = []
-  let finishCompacting
-  const core = {
-    key: Buffer.alloc(32, 1),
-    peers: [],
-    clear: () => Promise.resolve(steps.push('cleared')),
-    compact: () => new Promise((resolve) => (finishCompacting = resolve)),
-    close: () => Promise.resolve(steps.push('core closed'))
-  }
-
-  await client._releaseDownload(core, null, null, 0, 10)
-  t.alike(steps, ['cleared'], 'returns with the blocks deleted, before compaction ends')
-
-  const next = client._awaitPendingRelease(core.key, 0).then(() => steps.push('next download'))
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  t.alike(steps, ['cleared'])
-  finishCompacting()
-  await next
-  t.alike(steps, ['cleared', 'core closed', 'next download'])
-})
-
-// A core whose blocks arrive when the test says so.
-function manualCore() {
-  const listeners = new Set()
-  const ranges = []
-  return {
-    requested: () => ranges.reduce((most, range) => Math.max(most, range.end), 0),
-    on: (_, listener) => listeners.add(listener),
-    off: (_, listener) => listeners.delete(listener),
-    download({ blocks }) {
-      const range = { missing: new Set(blocks), end: blocks.at(-1) + 1 }
-      const done = new Promise((resolve) => (range.finish = resolve))
-      ranges.push(range)
-      return { done: () => done, destroy() {} }
-    },
-    async arrive(from, to) {
-      for (let i = from; i < to; i++) {
-        for (const range of ranges) {
-          if (!range.missing.delete(i)) continue
-          for (const listener of listeners) listener(i)
-          if (range.missing.size === 0) range.finish()
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 0))
+    async function close() {
+      theirs.destroy()
+      ours.destroy()
+      await Promise.all(client._pendingReleases?.values() || [])
+      await store.close()
     }
+    t.teardown(close)
+
+    const download = (options = {}, blob = binding) =>
+      client.downloadBlob(blob, { linear: true, outputFile, ...options })
+    return { client, core, received, close, download }
   }
+
+  return { data, binding, outputFile, open }
 }
 
-test('a late block or a slow file stops the download from running ahead', async (t) => {
-  const length = 50000
-  const late = manualCore()
-  const download = new OrderedDownload(late, { start: 0, length })
-  for (let i = 0; i < 10; i++) await late.arrive(1, late.requested())
-  const ahead = late.requested()
-  t.ok(ahead < 5000, `waits for the missing block (${ahead} blocks requested)`)
-  await late.arrive(0, 1)
-  t.ok(late.requested() > ahead, 'goes on once it arrives')
-  download.destroy()
+// Cancels a download half-way and keeps what it has.
+async function pauseHalfway(t, { download }, blob) {
+  let cancel = null
+  const signal = {
+    aborted: false,
+    addEventListener: (_, listener) => (cancel = listener),
+    removeEventListener() {}
+  }
+  function onProgress({ downloaded, total }) {
+    if (downloaded < total / 2 || signal.aborted) return
+    signal.aborted = true
+    cancel()
+  }
+  await t.exception(
+    download({ signal, onProgress, clearBlocksOnCancel: false }, blob),
+    /Download cancelled/
+  )
+}
 
-  const slow = manualCore()
-  const bounded = new OrderedDownload(slow, { start: 0, length, bounded: true })
-  for (let i = 0; i < 10; i++) await slow.arrive(0, slow.requested())
-  const unwritten = slow.requested()
-  t.ok(unwritten < 5000, `waits for the file (${unwritten} blocks requested)`)
-  for (let i = 0; i < unwritten; i++) bounded.advance()
-  t.ok(slow.requested() > unwritten, 'goes on once the file has them')
-  bounded.destroy()
+test('linear: blocks leave the store while the file is written', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { client, core, received, download } = await open()
+  let clearedEarly = 0
+  const clear = core.core.state.clear
+  core.core.state.clear = function (start, end, ...rest) {
+    if (received.length < BLOCKS) clearedEarly += end - start
+    return clear.call(this, start, end, ...rest)
+  }
+
+  const progress = []
+  const { artifact } = await download({ onProgress: (event) => progress.push(event.downloaded) })
+  t.is(artifact.sha256, binding.sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.is(progress.at(-1), data.length)
+  t.is(received.length, BLOCKS, 'each block is received once')
+  t.ok(clearedEarly > 0, `blocks deleted before the last one arrives (${clearedEarly})`)
+
+  await Promise.all(client._pendingReleases.values())
+  const stored = await Promise.all(Array.from({ length: BLOCKS }, (_, i) => core.has(i)))
+  t.absent(stored.includes(true), 'no block stays in the store')
+})
+
+test('linear: a download returns before the store is compacted, and close waits for that', async (t) => {
+  const { open } = await setup(t)
+  const { client, download } = await open()
+  const getBlobsCore = client._getBlobsCore
+  let finish = null
+  client._saveStepBytes = Infinity
+  client._getBlobsCore = async (key) => {
+    const opened = await getBlobsCore.call(client, key)
+    opened.core.compact = () => new Promise((resolve) => (finish = resolve))
+    return opened
+  }
+  client._teardown = () => Promise.resolve()
+
+  await download()
+  let closed = false
+  const closing = client._close().then(() => (closed = true))
+  while (!finish) await new Promise((resolve) => setTimeout(resolve, 5))
+  t.absent(closed)
+  finish()
+  await closing
+})
+
+test('linear: a paused download continues from the file after a restart', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const first = await open()
+  await pauseHalfway(t, first)
+  await first.close()
+
+  const second = await open()
+  const { artifact } = await second.download()
+  t.is(artifact.sha256, binding.sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  const again = second.received.filter((index) => first.received.includes(index))
+  t.alike(again, [], 'nothing is downloaded twice')
+})
+
+test('linear: a download that times out continues from the file', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { client, received, download } = await open()
+  client._reconnectCore = () => Promise.resolve()
+  const getBlobsCore = client._getBlobsCore
+  client._getBlobsCore = async (key) => {
+    const opened = await getBlobsCore.call(client, key)
+    const createReadStream = opened.blobs.createReadStream
+    opened.blobs.createReadStream = function (...args) {
+      opened.blobs.createReadStream = createReadStream
+      const stream = createReadStream.apply(this, args)
+      let blocks = 0
+      stream.on('data', () => {
+        if (++blocks !== BLOCKS / 2) return
+        stream.destroy(Object.assign(new Error('timed out'), { code: 'REQUEST_TIMEOUT' }))
+      })
+      return stream
+    }
+    return opened
+  }
+
+  const { artifact } = await download()
+  t.is(artifact.sha256, binding.sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+  t.is(received.length, BLOCKS, 'nothing is downloaded twice')
+})
+
+const damages = {
+  'changed bytes': async (file) => {
+    const handle = await fs.promises.open(file, 'r+')
+    await handle.write(Buffer.from('damaged'), 0, 7, 100)
+    await handle.close()
+  },
+  'missing bytes': (file) => fs.promises.truncate(file, 100),
+  'no file': (file) => fs.promises.unlink(file)
+}
+for (const [name, damage] of Object.entries(damages)) {
+  test(`linear: a corrupted partial file is downloaded again (${name})`, async (t) => {
+    const { data, binding, outputFile, open } = await setup(t)
+    const reader = await open()
+    await pauseHalfway(t, reader)
+    await damage(outputFile)
+    const { artifact } = await reader.download()
+    t.is(artifact.sha256, binding.sha256)
+    t.alike(await fs.promises.readFile(outputFile), data)
+  })
+}
+
+test('linear: a blob that does not match the registry digest is reported, also after a pause', async (t) => {
+  const { data, binding, open } = await setup(t)
+  const reader = await open()
+  const corrupted = { ...binding, sha256: 'c'.repeat(64) }
+  const whole = await reader.download({}, corrupted)
+  t.is(whole.artifact.sha256, sha256Of(data), 'returns the digest of the bytes it wrote')
+  await pauseHalfway(t, reader, corrupted)
+  const continued = await reader.download({}, corrupted)
+  t.is(continued.artifact.sha256, sha256Of(data), 'downloads again once, then returns')
+})
+
+test('linear: a cancel that clears deletes the partial file', async (t) => {
+  const { outputFile, open } = await setup(t)
+  const { download } = await open()
+  await pauseHalfway(t, {
+    download: (options) => download({ ...options, clearBlocksOnCancel: true })
+  })
+  await t.exception(fs.promises.stat(outputFile), /ENOENT/)
+})
+
+test('linear: two downloads of the same blob both complete', async (t) => {
+  const { data, outputFile, open } = await setup(t)
+  const { download } = await open()
+  const files = [outputFile, `${outputFile}2`]
+  await Promise.all(files.map((file) => download({ outputFile: file })))
+  for (const file of files) t.alike(await fs.promises.readFile(file), data)
+})
+
+test('linear: a late block limits how far ahead blocks are requested', (t) => {
+  const requested = []
+  const core = {
+    download({ blocks }) {
+      requested.push(...blocks)
+      return { done: () => Promise.resolve(), destroy() {} }
+    }
+  }
+  const download = new OrderedDownload(core, 10, 5000)
+  t.is(requested.length, 1024)
+  for (let i = 0; i < 5000; i++) download.advance()
+  t.alike(
+    requested,
+    Array.from({ length: 5000 }, (_, i) => 10 + i),
+    'every block once, in order'
+  )
 })

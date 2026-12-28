@@ -61,8 +61,8 @@ export interface QVACDownloadedArtifactStream {
 
 export interface QVACDownloadedArtifactPath {
   path: string
-  /** SHA-256 of the bytes written to `path`, as lower-case hex. Not compared with the registry's. */
-  sha256: string
+  /** With `linear`: SHA-256 of the written bytes, in lower-case hex. Compare it with the registry's. */
+  sha256?: string
 }
 
 export type QVACDownloadedArtifact = QVACDownloadedArtifactStream | QVACDownloadedArtifactPath
@@ -85,14 +85,13 @@ export interface QVACDownloadOptions {
   }) => void
   signal?: AbortSignal
   /**
-   * Whether to download blocks from the start of the file to its end (default `false`:
-   * in random order). With `outputFile`, `onProgress` then counts bytes written to the
-   * file instead of bytes received, and blocks are deleted from the corestore once they
-   * are in the file. Keep the partial file to resume from it. Both need the blob's
-   * `sha256`; without it, all blocks stay in the corestore until the download succeeds.
+   * With `outputFile`, whether to download blocks from the start of the file to its end
+   * (default `false`: in random order), so that it is written and hashed as they arrive.
+   * With the blob's `sha256`, blocks also leave the corestore once they are in the file,
+   * and the next download continues the partial file.
    */
   linear?: boolean
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 
@@ -108,14 +107,13 @@ export interface QVACBlobDownloadOptions {
   }) => void
   signal?: AbortSignal
   /**
-   * Whether to download blocks from the start of the file to its end (default `false`:
-   * in random order). With `outputFile`, `onProgress` then counts bytes written to the
-   * file instead of bytes received, and blocks are deleted from the corestore once they
-   * are in the file. Keep the partial file to resume from it. Both need the blob's
-   * `sha256`; without it, all blocks stay in the corestore until the download succeeds.
+   * With `outputFile`, whether to download blocks from the start of the file to its end
+   * (default `false`: in random order), so that it is written and hashed as they arrive.
+   * With the blob's `sha256`, blocks also leave the corestore once they are in the file,
+   * and the next download continues the partial file.
    */
   linear?: boolean
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 

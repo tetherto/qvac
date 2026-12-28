@@ -15,6 +15,11 @@ import { partialDownloadPath, publishDownload } from '@/handlers/load-model/down
 
 const logger = getEngineLogger()
 
+interface RegistryDownloadResult {
+  // `sha256` is absent for a client older than the digest.
+  artifact: { path?: string; stream?: unknown; sha256?: string }
+}
+
 export {
   DEFAULT_REGISTRY_STREAM_TIMEOUT_MS,
   buildRegistryClientOptions
@@ -88,17 +93,15 @@ export async function downloadSingleFileFromRegistry(
     shouldClearCache
   })
 
-  let writtenChecksum: string | undefined
+  let result: RegistryDownloadResult
   {
     await using lease = await acquireRegistryClient({ signal })
     if (blobBinding) {
       logger.info(`📥 Downloading blob directly: ${modelFileName}`)
-      const result = await lease.client.downloadBlob(blobBinding, clientOptions)
-      writtenChecksum = digestOf(result)
+      result = await lease.client.downloadBlob(blobBinding, clientOptions)
     } else {
       logger.info(`📥 Downloading from registry: ${registryPath}`)
-      const result = await lease.client.downloadModel(registryPath, registrySource, clientOptions)
-      writtenChecksum = digestOf(result)
+      result = await lease.client.downloadModel(registryPath, registrySource, clientOptions)
     }
   }
 
@@ -113,7 +116,8 @@ export async function downloadSingleFileFromRegistry(
 
   // The client hashes the bytes as it writes them, so `verifyFile` finds the digest
   // cached. It reads the file only when the client returned none.
-  if (writtenChecksum) await rememberChecksum(partialPath, writtenChecksum)
+  const { sha256 } = result.artifact
+  if (sha256) await rememberChecksum(partialPath, sha256)
 
   if (expectedChecksum) {
     try {
@@ -137,10 +141,4 @@ export async function downloadSingleFileFromRegistry(
       downloadKey
     })
   }
-}
-
-// Undefined for a client older than the digest, whose download only names the file.
-function digestOf(result: { artifact: object } | undefined): string | undefined {
-  const artifact = result?.artifact as { sha256?: string } | undefined
-  return artifact?.sha256
 }
