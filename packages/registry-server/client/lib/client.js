@@ -1328,7 +1328,8 @@ class QVACRegistryClient extends ReadyResource {
       this._metadataReady = null
     }
 
-    if (this._pendingReleases) await Promise.allSettled(this._pendingReleases.values())
+    // A release that ends can leave a compaction to wait for.
+    while (this._pendingReleases?.size) await Promise.allSettled(this._pendingReleases.values())
     await this._teardown()
     this.logger.debug('QVACRegistryClient closed')
   }
