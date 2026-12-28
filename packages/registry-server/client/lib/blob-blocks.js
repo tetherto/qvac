@@ -40,6 +40,15 @@ async function waitForRange(client, core, rangeDownload, blobBinding, options, s
   let onBlock = null
   let onAbort = null
 
+  if (cachedBlocks > 0) {
+    client._reportProgress(options, {
+      downloaded: downloadedBytes,
+      total: totalBytes,
+      cachedBlocks,
+      totalBlocks
+    })
+  }
+
   try {
     await new Promise((resolve, reject) => {
       // A block that fails to store leaves the range waiting; a full disk ends it here.

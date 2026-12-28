@@ -2,6 +2,7 @@
 
 const Hyperswarm = require('hyperswarm')
 const HyperDHT = require('hyperdht')
+const b4a = require('b4a')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 
 // Hyperswarm's defaults open 500+ UDP NAT mappings within seconds, enough to
@@ -134,6 +135,14 @@ function forgetQueuedPeers(swarm, shouldForget) {
 
 function noop() {}
 
+// Hyperswarm makes a topic joined again wait for its earlier leave. Offline that
+// leave rejects, and every later refresh of the new join would fail with it.
+function joinTopic(swarm, topic, opts) {
+  const left = swarm._discovery?.get(b4a.toString(topic, 'hex'))
+  if (left && left.destroying) left.destroying = left.destroying.catch(noop)
+  return swarm.join(topic, opts)
+}
+
 function isHoldingPeersBack(swarm) {
   if (swarm.suspended || swarm.maxPeers >= liftCeiling(swarm)) return false
   // Dead connections still count against the cap until they time out.
@@ -177,6 +186,7 @@ module.exports = {
   LIFTED_MAX_PEERS,
   resolveSwarmOpts,
   createSwarm,
+  joinTopic,
   liftPeerCap,
   reservePeerSlot,
   forgetQueuedPeers,

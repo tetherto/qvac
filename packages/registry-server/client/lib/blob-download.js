@@ -102,14 +102,20 @@ async function deliverBlob(client, download, blobPointer, options) {
   return { stream, totalSize }
 }
 
+// A cancel still reports as a cancel when the closing client failed a wait first.
+function cancelError(client, err) {
+  if (!client.closing || err?.message === 'Download cancelled') return err
+  return new Error('Download cancelled', { cause: err })
+}
+
 // Releases what a failed download opened and returns the error to throw.
 async function failDownload(client, download, err, options, message) {
   const { core, blobs, rangeDownload, blockStart, blockEnd, storage, seedLookup } = download
   const cancelled = Boolean(options.signal?.aborted)
   // Opening or updating the core on a full disk fails outside the watched blocks.
-  const failure = (!cancelled && storageFullError(err)) || err
-  // A cancel still reports as a cancel on a client that is closing.
-  const error = cancelled ? failure : client._closedOr(failure)
+  const error = cancelled
+    ? cancelError(client, err)
+    : client._closedOr(storageFullError(err) || err)
   client.logger.error(message, error)
   if (storage) storage.stop()
   await client._removePartialOnStorageFull(error, options, storage)
@@ -161,6 +167,11 @@ async function downloadBlobBlocks(client, blobBinding, options) {
           download.storage
         )
       )
+    } else {
+      const total = blobBinding.byteLength || 0
+      const totalBlocks = blobBinding.blockLength
+      const cachedBlocks = totalBlocks
+      client._reportProgress(options, { downloaded: total, total, cachedBlocks, totalBlocks })
     }
 
     const { core, blobs, rangeDownload, seedLookup } = download

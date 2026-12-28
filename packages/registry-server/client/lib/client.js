@@ -1004,7 +1004,8 @@ class QVACRegistryClient extends ReadyResource {
   async seedBlob(blobBinding) {
     const range = parseBlobRange(blobBinding)
     // Registered before the first await so a download release started right after waits for it.
-    await this._runBlobOp(range.id, () => this._seeding.seed(blobBinding, range))
+    const seed = await this._runBlobOp(range.id, () => this._seeding.seed(blobBinding, range))
+    await this._seeding.announced(seed, range)
   }
 
   /**
@@ -1031,21 +1032,25 @@ class QVACRegistryClient extends ReadyResource {
   async unseedBlob(blobBinding, opts = {}) {
     const range = parseBlobRange(blobBinding)
     const clearBlocks = !opts || opts.clearBlocks !== false
-    await this._runBlobOp(range.id, () => this._unseedBlobNow(range, clearBlocks))
+    const { unannounced } = await this._runBlobOp(range.id, () =>
+      this._unseedBlobNow(range, clearBlocks)
+    )
+    await unannounced
   }
 
   async _unseedBlobNow(range, clearBlocks) {
     await this.ready()
     this._assertOpen()
-    await this._seeding.unseed(range)
+    const unseeded = await this._seeding.unseed(range)
 
-    if (!clearBlocks) return
+    if (!clearBlocks) return unseeded
     this._assertOpen()
     try {
       await this._clearUnseeded(range)
     } catch (err) {
       throw this._closedOr(err)
     }
+    return unseeded
   }
 
   async _clearUnseeded({ key, start, end }) {

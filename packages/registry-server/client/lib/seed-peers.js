@@ -2,7 +2,7 @@
 
 const b4a = require('b4a')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
-const { reservePeerSlot, forgetQueuedPeers } = require('./swarm')
+const { joinTopic, reservePeerSlot, forgetQueuedPeers } = require('./swarm')
 const { seedTopic } = require('./seeding')
 
 const DEFAULT_MAX_SEED_PEERS = 32
@@ -45,7 +45,8 @@ class SeedPeers {
   lookup(core, blobBinding) {
     if (!this._lookupSeeders) return null
     const topic = seedTopic(core.discoveryKey, blobBinding.blockOffset, blobBinding.blockLength)
-    const lookup = this._client.hyperswarm.join(topic, { client: true, server: false }) || null
+    const lookup =
+      joinTopic(this._client.hyperswarm, topic, { client: true, server: false }) || null
     if (lookup) {
       this.lookups.add(lookup)
       this.topics.add(b4a.toString(topic, 'hex'))
@@ -67,7 +68,7 @@ class SeedPeers {
   // A seeder that fetches from this client over the same connection dials again.
   _keepSeeder(conn, peerInfo) {
     if (!this._isSeeder(peerInfo)) return true
-    if (!this._needsSeeder(peerInfo)) {
+    if (!this._isWanted(peerInfo)) {
       this._closeSeeder(conn, peerInfo)
       return false
     }
@@ -91,23 +92,28 @@ class SeedPeers {
     return topics.every((topic) => this.topics.has(b4a.toString(topic, 'hex')))
   }
 
-  // Seeders stay while a download runs. A seeder fetches over the connection
-  // this client dialled too, so a pause keeps only those a running download found.
-  _needsSeeder(peerInfo) {
+  _isWanted(peerInfo) {
+    return this._lookupsThatFound(peerInfo).length > 0
+  }
+
+  // A connected seeder that no running download found stays only while this
+  // client serves, as it may be fetching over the connection.
+  _keepsConnected(peerInfo) {
     if (this.lookups.size === 0) return false
-    return !this._client._seeding.paused || this._lookupsThatFound(peerInfo).length > 0
+    return this._client._seeding.serving || this._isWanted(peerInfo)
   }
 
   dropSeedersIfIdle() {
     // Before the connections close: each freed slot would go to a queued seeder.
     forgetQueuedPeers(
       this._client.hyperswarm,
-      (peerInfo) => this._isSeeder(peerInfo) && !this._needsSeeder(peerInfo)
+      (peerInfo) => this._isSeeder(peerInfo) && !this._isWanted(peerInfo)
     )
     for (const [conn, peerInfo] of this.seeders) {
-      if (this._needsSeeder(peerInfo)) continue
+      if (this._keepsConnected(peerInfo)) continue
       this.seeders.delete(conn)
-      this._closeSeeder(conn, peerInfo)
+      // Found on a core's own topic since it connected: it serves the registry and stays.
+      if (this._isSeeder(peerInfo)) this._closeSeeder(conn, peerInfo)
     }
   }
 

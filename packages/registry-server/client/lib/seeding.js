@@ -5,6 +5,7 @@ const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 const { rangesOverlap } = require('./blob-range')
+const { joinTopic } = require('./swarm')
 
 // Seeders announce a blob here and never on the core's own topic: a core holds
 // many blobs, and seeders of the others would fill a downloader's connections.
@@ -81,48 +82,60 @@ class Seeding {
     return seeded
   }
 
+  // Checks and registers the blob, and returns its seed. The announcement is
+  // awaited apart, so that whatever is queued behind this never waits for the DHT.
   async seed(blobBinding, { key, id, start, end }) {
     const client = this._client
     await client.ready()
     client._assertOpen()
     const seeded = this.seeds.get(id)
-    if (seeded) return assertSeededRange(seeded, end)
+    if (seeded) {
+      assertSeededRange(seeded, end)
+      return seeded
+    }
 
     const core = client.corestore.get({ key })
-    let seed = null
     try {
       await core.ready()
-      if (!(await this._storedOnceClearsSettle(core, key, start, end))) {
-        throw blocksMissingError(start, end)
-      }
-      client._assertOpen()
+      // A clear that began during the check may have removed blocks it reported.
+      let stored = false
+      do {
+        await Promise.all(client._overlappingClears(key, start, end))
+        stored = await core.has(start, end)
+      } while (client._overlappingClears(key, start, end).length > 0)
 
-      // No await between the block check and the registration: a download
-      // finishing in between would otherwise clear the blocks just checked.
-      seed = this._register(blobBinding, core, { key, id, start, end })
-      if (seed.discovery) await seed.discovery.flushed()
+      // No await between the last clear check and the registration, not even of a
+      // helper: a clear starting in between would remove the blocks just checked.
+      if (!stored) throw blocksMissingError(start, end)
       client._assertOpen()
+      return this._register(blobBinding, core, { key, id, start, end })
     } catch (err) {
-      // A caller told the seed failed must not be left serving it.
-      if (seed && this.seeds.get(id) === seed) {
-        this.seeds.delete(id)
-        client._seedPeers.dropInboundIfIdle()
-      }
-      if (seed) await this._unannounce(seed)
+      // Read before the cleanup: a close that starts during it did not cause this failure.
+      const error = client._closedOr(err)
       await core.close().catch(noop)
-      throw err
+      throw error
     }
   }
 
-  // A clear that began during the check may have removed blocks it reported.
-  async _storedOnceClearsSettle(core, key, start, end) {
+  async announced(seed, { id }) {
     const client = this._client
-    let stored = false
-    do {
-      await Promise.all(client._overlappingClears(key, start, end))
-      stored = await core.has(start, end)
-    } while (client._overlappingClears(key, start, end).length > 0)
-    return stored
+    try {
+      if (seed.discovery) await seed.discovery.flushed()
+      client._assertOpen()
+    } catch (err) {
+      // The teardown drops the seeds once the store closed; without its seed, a
+      // download release still running until then would clear the blob's blocks.
+      if (client.closing) throw client._closedOr(err)
+      // A caller told the seed failed must not be left serving it.
+      if (this.seeds.get(id) === seed) {
+        this.seeds.delete(id)
+        client._seedPeers.dropInboundIfIdle()
+        client._seedPeers.dropSeedersIfIdle()
+      }
+      await this._unannounce(seed)
+      await seed.core.close().catch(noop)
+      throw err
+    }
   }
 
   _register(blobBinding, core, { key, id, start, end }) {
@@ -150,7 +163,7 @@ class Seeding {
   }
 
   _announce(seed) {
-    seed.discovery = this._client.hyperswarm.join(seed.topic, { server: true, client: false })
+    seed.discovery = joinTopic(this._client.hyperswarm, seed.topic, { server: true, client: false })
   }
 
   async _unannounce(seed) {
@@ -180,9 +193,10 @@ class Seeding {
   }
 
   // Stops announcing and serving the blob; its blocks are the caller's to clear.
+  // `unannounced` settles once the DHT was told, which clearing need not wait for.
   async unseed({ id, start, end }) {
     const seed = this.seeds.get(id)
-    if (!seed) return
+    if (!seed) return { unannounced: null }
     assertSeededRange(seed, end)
     this.seeds.delete(id)
     this._client.logger.info('Stopped seeding blob', {
@@ -191,8 +205,10 @@ class Seeding {
       end
     })
     this._client._seedPeers.dropInboundIfIdle()
-    await this._unannounce(seed)
+    this._client._seedPeers.dropSeedersIfIdle()
+    const unannounced = this._unannounce(seed)
     await seed.core.close().catch(noop)
+    return { unannounced }
   }
 
   // Switches apply in call order, so the later call wins. Only the switch is
@@ -235,7 +251,11 @@ class Seeding {
   }
 
   async _announced(seeds) {
-    await Promise.all(seeds.map((seed) => (seed.discovery ? seed.discovery.flushed() : null)))
+    try {
+      await Promise.all(seeds.map((seed) => (seed.discovery ? seed.discovery.flushed() : null)))
+    } catch (err) {
+      throw this._client._closedOr(err)
+    }
     this._client._assertOpen()
   }
 

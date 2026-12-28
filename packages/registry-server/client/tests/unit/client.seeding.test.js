@@ -11,8 +11,10 @@ const createTestnet = require('hyperdht/testnet')
 const sodium = require('sodium-universal')
 const b4a = require('b4a')
 const IdEnc = require('hypercore-id-encoding')
+const crypto = require('hypercore-crypto')
 const QVACRegistryClient = require('../../lib/client')
 const { createSwarm, liftPeerCap, reservePeerSlot } = require('../../lib/swarm')
+const { seedTopic } = require('../../lib/seeding')
 const { ERR_CODES } = require('../../utils/error')
 
 const BLOB_BYTES = 5 * 64 * 1024 + 1234
@@ -135,6 +137,18 @@ async function downloadAndHash(t, client, binding, options = {}) {
   const outputFile = path.join(await tmp(t), 'blob.bin')
   await client.downloadBlob(binding, { outputFile, ...options })
   return sha256(await fs.promises.readFile(outputFile))
+}
+
+// Stands in for a download of the blob that is still running, so its seeders stay connected.
+function holdSeeders(client, { coreKey, blockOffset, blockLength }) {
+  const discoveryKey = crypto.discoveryKey(IdEnc.decode(coreKey))
+  const lookup = {
+    topic: seedTopic(discoveryKey, blockOffset, blockLength),
+    flushed: () => Promise.resolve(true),
+    refresh: () => Promise.resolve(true)
+  }
+  client._seedPeers.lookups.add(lookup)
+  return lookup
 }
 
 async function rejection(promise) {
@@ -294,6 +308,30 @@ test('pauseSeeding stops serving and keeps the blobs seeded', async (t) => {
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'served again after resume')
 })
 
+test('a resume while an offline pause is still unannouncing announces the blob again', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  // Offline, the DHT query of an unannounce rejects once its requests timed out.
+  const { dht } = seeder.hyperswarm
+  const unannounce = dht.unannounce
+  dht.unannounce = () =>
+    new Promise((resolve, reject) => {
+      setTimeout(() => reject(new Error('Too few nodes responded')), 200)
+    })
+  await Promise.all([seeder.pauseSeeding(), seeder.resumeSeeding()])
+  dht.unannounce = unannounce
+
+  const [seed] = seeder._seeding.seeds.values()
+  t.ok(await seed.discovery.discovery.refresh(), 'the topic can be announced')
+  const receiver = await createClient(t, bootstrap)
+  t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'and the blob is found')
+})
+
 test('a blob seeded while paused is announced on resume', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
@@ -389,7 +427,7 @@ test('a pause with a download running keeps only the peers that download found',
   // Both dial the client for its blob and stay connected; only the seeder holds the blob it wants.
   const receiver = await createClient(t, bootstrap)
   for (const peer of [seeder, receiver]) {
-    peer._seedPeers.lookups.add({})
+    holdSeeders(peer, own)
     t.is(await downloadAndHash(t, peer, own), own.sha256)
   }
   t.is(client._seedPeers.inbound.size, 2, 'both dialled in')
@@ -609,8 +647,14 @@ test('downloadBlobBlocks fetches the blocks of a blob whose file already exists'
     lookups++
     return lookupSeeders.apply(seeder, args)
   }
-  await seeder.downloadBlobBlocks(binding)
+  const stored = []
+  await seeder.downloadBlobBlocks(binding, { onProgress: (p) => stored.push(p) })
   seeder._lookupSeeders = lookupSeeders
+  t.alike(
+    stored.map((p) => p.downloaded),
+    [binding.byteLength],
+    'a stored blob reports its full size'
+  )
   t.is(lookups, 0, 'a second call finds the blocks without looking for peers')
 
   await seeder.seedBlob(binding)
@@ -618,6 +662,24 @@ test('downloadBlobBlocks fetches the blocks of a blob whose file already exists'
 
   const receiver = await createClient(t, bootstrap)
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'sha256 matches')
+})
+
+test('downloadBlobBlocks reports the blocks it resumes from', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  await client.downloadBlobBlocks(binding)
+  const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  await core.clear(binding.blockOffset)
+  await core.close()
+
+  const progress = []
+  await client.downloadBlobBlocks(binding, { onProgress: (p) => progress.push(p) })
+  t.is(progress[0].cachedBlocks, binding.blockLength - 1)
+  t.ok(progress[0].downloaded < binding.byteLength, 'the stored part comes first')
+  t.is(progress.length, 2, 'then the missing block')
 })
 
 test('downloadBlobBlocks times out when no peer has the blob', async (t) => {
@@ -771,6 +833,44 @@ test('close during a retry wait rejects instead of waiting for peers', async (t)
   await client.close()
   const err = await pending
   t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
+})
+
+test('a cancel followed by a close during a retry wait reports the cancel', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  await writer.close()
+  const client = await createClient(t, bootstrap)
+
+  const waitForPeers = client._waitForPeers
+  const waiting = new Promise((resolve) => {
+    client._waitForPeers = (...args) => {
+      resolve()
+      return waitForPeers.apply(client, args)
+    }
+  })
+
+  const { signal, abort } = cancellation()
+  const pending = rejection(client.downloadBlobBlocks(binding, { timeout: 300, signal }))
+  await waiting
+  abort()
+  await client.close()
+  const err = await pending
+  t.is(err && err.message, 'Download cancelled')
+})
+
+test('a cancel reports as a cancel when the closing store fails the download first', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  const { signal, abort } = cancellation()
+  client._getBlobsCore = async () => {
+    abort()
+    await client.close()
+    throw new Error('The corestore is closed')
+  }
+  const err = await rejection(client.downloadBlobBlocks(binding, { signal }))
+  t.is(err && err.message, 'Download cancelled')
 })
 
 test('close while a download waits for an earlier release reports a closed client', async (t) => {
@@ -1028,6 +1128,35 @@ test('a seed waits for a running clear of an overlapping range', async (t) => {
   t.alike(client.getSeededBlobs(), [], 'and nothing is announced')
 })
 
+test('a clear that starts right after the block check finds the blob seeded', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+
+  const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  const start = binding.blockOffset
+  let clearing = null
+  let checks = 0
+  const overlappingClears = client._overlappingClears
+  client._overlappingClears = (...args) => {
+    // The second look is the one after the blocks were checked.
+    if (++checks === 2) {
+      queueMicrotask(() => {
+        clearing = client._clearUnlessSeeded(core, start, start + binding.blockLength, false)
+      })
+    }
+    return overlappingClears.apply(client, args)
+  }
+
+  await client.seedBlob(binding)
+  await clearing
+  await core.close()
+  t.is(client.getSeededBlobs().length, 1)
+  t.is(await storedBlocks(client, binding), binding.blockLength, 'the seeded blocks stay')
+})
+
 test('a seed racing a download release never seeds cleared blocks', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -1128,6 +1257,100 @@ test('close during seedBlob settles the call and later calls report a closed cli
   t.alike(client.getSeededBlobs(), [])
 })
 
+test('close during the announcement of a seed or a resume reports a closed client', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+
+  for (const announce of ['seedBlob', 'resumeSeeding']) {
+    const client = await createClient(t, bootstrap)
+    await downloadAndHash(t, client, binding, { keepBlocks: true })
+    if (announce === 'resumeSeeding') {
+      await client.seedBlob(binding)
+      await client.pauseSeeding()
+    }
+
+    // Hyperswarm's flushed() rejects when the swarm fails to listen.
+    const join = client.hyperswarm.join.bind(client.hyperswarm)
+    client.hyperswarm.join = (...args) => {
+      const discovery = join(...args)
+      discovery.flushed = async () => {
+        await client.close()
+        throw new Error('Server is closed')
+      }
+      return discovery
+    }
+    const err = await rejection(client[announce](binding))
+    t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT, `${announce} reports the closed client`)
+    t.alike(client.getSeededBlobs(), [])
+  }
+})
+
+test('a download does not wait for a seed or an unseed to reach the DHT', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+
+  let reachDht = null
+  const dht = new Promise((resolve) => {
+    reachDht = resolve
+  })
+  const join = client.hyperswarm.join.bind(client.hyperswarm)
+  client.hyperswarm.join = (topic, opts) => {
+    const discovery = join(topic, opts)
+    if (!opts.server) return discovery
+    const destroy = discovery.destroy.bind(discovery)
+    discovery.flushed = () => dht
+    discovery.destroy = async () => {
+      await dht
+      return destroy()
+    }
+    return discovery
+  }
+
+  const settled = []
+  const seeding = client.seedBlob(binding).then(() => settled.push('seed'))
+  t.is(await downloadAndHash(t, client, binding), binding.sha256)
+  const unseeding = client.unseedBlob(binding).then(() => settled.push('unseed'))
+  t.is(await downloadAndHash(t, client, binding), binding.sha256)
+  t.alike(settled, [], 'both calls still wait for the DHT')
+
+  reachDht()
+  await Promise.all([seeding, unseeding])
+  t.alike(client.getSeededBlobs(), [])
+  t.is(await storedBlocks(client, binding), 0, 'the unseed cleared the blocks')
+})
+
+test('close during a repeated seedBlob keeps the blob seeded until the store closed', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+
+  // The store closes last, so a download release can still run after the seed call failed.
+  let seededAtStoreClose = 0
+  let err = null
+  const closeStore = client.corestore.close.bind(client.corestore)
+  const [seed] = client._seeding.seeds.values()
+  let closing = null
+  seed.discovery.flushed = () => {
+    closing = client.close()
+    return Promise.resolve(true)
+  }
+  const seeding = rejection(client.seedBlob(binding))
+  client.corestore.close = async () => {
+    err = await seeding
+    seededAtStoreClose = client.getSeededBlobs().length
+    return closeStore()
+  }
+  await seeding
+  await closing
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
+  t.is(seededAtStoreClose, 1, 'a late release still finds the seed')
+  t.alike(client.getSeededBlobs(), [])
+})
+
 test('close during unseedBlob settles the call', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
@@ -1214,8 +1437,7 @@ test('a seeder serves at most maxSeedPeers peers at once', async (t) => {
   await writer.close()
 
   const first = await createClient(t, bootstrap)
-  const running = {}
-  first._seedPeers.lookups.add(running)
+  const running = holdSeeders(first, binding)
   t.is(await downloadAndHash(t, first, binding), binding.sha256, 'the first peer is served')
   t.is(seeder._seedPeers.inbound.size, 1)
 
@@ -1247,6 +1469,30 @@ test('a finished download gives its seeder slot back', async (t) => {
 
   const second = await createClient(t, bootstrap)
   t.is(await downloadAndHash(t, second, binding), binding.sha256, 'the next peer is served')
+})
+
+test('a seeder found on the core topic after it connected stays connected', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  const client = await createClient(t, bootstrap)
+  const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  const seedLookup = client._lookupSeeders(core, binding)
+  await client.hyperswarm.flush()
+  const [[conn, peerInfo]] = client._seedPeers.seeders
+
+  await seeder.hyperswarm.join(core.discoveryKey, { server: true, client: false }).flushed()
+  await client.hyperswarm.join(core.discoveryKey, { server: false, client: true }).flushed()
+  t.is(peerInfo.topics.length, 2, 'the peer was found on both topics')
+
+  await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+  t.absent(conn.destroying, 'the connection stays open')
+  t.is(client._seedPeers.seeders.size, 0, 'and no longer counts as a seeder')
 })
 
 test('a seeder connection that opens after its download released is closed', async (t) => {
@@ -1283,6 +1529,67 @@ test('a seeder connection that opens after its download released is closed', asy
   }
   t.is(seeder._seedPeers.inbound.size, 0, 'the seeder slot is given back')
   t.is(client._seedPeers.seeders.size, 0)
+})
+
+test('a finished download gives its seeders back while another one runs', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [finished, running] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, finished, { keepBlocks: true })
+  await seeder.seedBlob(finished)
+  await writer.close()
+
+  const client = await createClient(t, bootstrap)
+  const core = client.corestore.get({ key: IdEnc.decode(running.coreKey) })
+  await core.ready()
+  const runningLookup = client._lookupSeeders(core, running)
+  const seedLookup = client._lookupSeeders(core, finished)
+  await client.hyperswarm.flush()
+  t.is(client._seedPeers.seeders.size, 1, 'the seeder is connected')
+
+  client._seedPeers.release(seedLookup)
+  t.is(client._seedPeers.seeders.size, 0, 'its slot is free for the running download')
+  client._seedPeers.release(runningLookup)
+  await core.close()
+})
+
+test('a client that serves dials no seeder of a finished download while another runs', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 3)
+  const [finished, running, own] = bindings
+  for (let i = 0; i < 3; i++) {
+    const seeder = await createClient(t, bootstrap)
+    await downloadAndHash(t, seeder, finished, { keepBlocks: true })
+    await seeder.seedBlob(finished)
+  }
+
+  const client = await createClient(t, bootstrap, null, { swarm: { maxPeers: 1 } })
+  await downloadAndHash(t, client, own, { keepBlocks: true })
+  await client.seedBlob(own)
+  await writer.close()
+  const swarm = client.hyperswarm
+  for (let i = 0; i < 50 && swarm.connections.size > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+
+  const core = client.corestore.get({ key: IdEnc.decode(running.coreKey) })
+  await core.ready()
+  const runningLookup = client._lookupSeeders(core, running)
+  const seedLookup = client._lookupSeeders(core, finished)
+  await swarm.flush()
+  for (let i = 0; i < 50 && client._seedPeers.seeders.size === 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(client._seedPeers.seeders.size, 1, 'one seeder takes the only slot')
+  t.ok(swarm._queue.length > 0, 'the others are queued')
+
+  client._seedPeers.release(seedLookup)
+  t.is(swarm._queue.length, 0, 'the queued seeders are forgotten')
+  t.is(client._seedPeers.seeders.size, 1, 'the connected one may be fetching and stays')
+
+  await client.unseedBlob(own)
+  t.is(client._seedPeers.seeders.size, 0, 'until the client serves nothing')
+  client._seedPeers.release(runningLookup)
+  await core.close()
 })
 
 test('seeders still queued when a download releases are not dialled', async (t) => {
@@ -1439,7 +1746,7 @@ test('a served peer does not use up a connection the client dials with', async (
   await seeder.seedBlob(binding)
 
   const receiver = await createClient(t, bootstrap)
-  receiver._seedPeers.lookups.add({})
+  holdSeeders(receiver, binding)
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256)
   t.is(seeder._seedPeers.inbound.size, 1, 'the receiver dialled in')
   t.is(seeder.hyperswarm.maxPeers, dialled + 1, 'the cap grows by the served peer')
@@ -1546,7 +1853,7 @@ test('the last unseed keeps inbound peers until a running download releases', as
   await seeder.seedBlob(binding)
 
   const receiver = await createClient(t, bootstrap)
-  receiver._seedPeers.lookups.add({})
+  holdSeeders(receiver, binding)
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256)
   t.is(seeder._seedPeers.inbound.size, 1, 'the receiver dialled in')
 
