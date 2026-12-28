@@ -297,13 +297,14 @@ async function imageTokens(model, image) {
 }
 
 safeTest('image-max-tokens bounds the tokens of a large image', {}, async (t) => {
+  // Below the 280 tokens Fabric allows a Gemma 4 image by default.
   const byDefault = await withModel(t, OPTIONS_DEVICE, (model) => imageTokens(model, BIG))
   const capped = await withModel(t, OPTIONS_DEVICE, (model) => imageTokens(model, BIG), {
-    'image-max-tokens': '280'
+    'image-max-tokens': '140'
   })
-  t.comment(`tokens: default ${byDefault}, image-max-tokens 280 -> ${capped}`)
+  t.comment(`tokens: default ${byDefault}, image-max-tokens 140 -> ${capped}`)
   // BOS, EOS and the image's start and end markers around the image tokens.
-  t.ok(capped <= 280 + 4, `capped image uses at most 280 tokens (${capped})`)
+  t.ok(capped <= 140 + 4, `capped image uses at most 140 tokens (${capped})`)
   t.ok(capped < byDefault, 'the cap lowers the default budget')
 })
 
