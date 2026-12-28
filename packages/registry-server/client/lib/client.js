@@ -1315,7 +1315,8 @@ class QVACRegistryClient extends ReadyResource {
 
         stream.on('data', (chunk) => {
           const ready = writeStream.write(chunk, (err) => {
-            if (err || writeStream.destroyed) return
+            // Bare calls this without an error for a write that failed.
+            if (err || writeStream.destroying || writeStream.destroyed) return
             if (!file) {
               hash.update(chunk)
               return

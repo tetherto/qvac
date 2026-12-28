@@ -16,6 +16,8 @@ const KEPT_BLOCKS = 128
  * Every `stepBytes` it flushes the file, records in the blob core how many blocks the
  * file holds, and only then deletes those blocks from the corestore. A stop at any point
  * therefore leaves each block in the file, in the corestore, or in both.
+ *
+ * Without a `sha256` a file is never continued, so all blocks stay in the corestore.
  */
 class PartialFile {
   constructor(core, pointer, filePath, opts = {}) {
@@ -148,7 +150,8 @@ class PartialFile {
     this.blocks++
     this.bytes += block.length
     if (this._range) this._range.advance()
-    if (this.bytes < this._nextSaveAt || this._saving || !this.mayDeleteBlocks()) return
+    if (!this.expectedSha256 || this.bytes < this._nextSaveAt) return
+    if (this._saving || !this.mayDeleteBlocks()) return
     this._nextSaveAt = this.bytes + this.stepBytes
     this._saving = this._save()
       .catch((err) => {
@@ -165,6 +168,9 @@ class PartialFile {
     const handle = await fs.promises.open(this.path, 'r+')
     try {
       await handle.sync()
+      // Bare's file stream does not notice a write that stored only part of its data.
+      const { size } = await handle.stat()
+      if (size < bytes) throw new Error(`The file holds ${size} of ${bytes} bytes`)
     } finally {
       await handle.close()
     }

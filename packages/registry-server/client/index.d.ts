@@ -88,7 +88,8 @@ export interface QVACDownloadOptions {
    * Whether to download blocks from the start of the file to its end (default `false`:
    * in random order). With `outputFile`, `onProgress` then counts bytes written to the
    * file instead of bytes received, and blocks are deleted from the corestore once they
-   * are in the file. Keep the partial file to resume from it.
+   * are in the file. Keep the partial file to resume from it. Both need the blob's
+   * `sha256`; without it, all blocks stay in the corestore until the download succeeds.
    */
   linear?: boolean
   /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */
@@ -110,7 +111,8 @@ export interface QVACBlobDownloadOptions {
    * Whether to download blocks from the start of the file to its end (default `false`:
    * in random order). With `outputFile`, `onProgress` then counts bytes written to the
    * file instead of bytes received, and blocks are deleted from the corestore once they
-   * are in the file. Keep the partial file to resume from it.
+   * are in the file. Keep the partial file to resume from it. Both need the blob's
+   * `sha256`; without it, all blocks stay in the corestore until the download succeeds.
    */
   linear?: boolean
   /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep both so the download can resume. */

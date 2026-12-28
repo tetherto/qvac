@@ -242,6 +242,7 @@ async function savingFile(t, opts) {
   const pointer = { blockOffset: 0, blockLength: BLOCKS, byteOffset: 0, byteLength: 1e9 }
   const file = new PartialFile(core, pointer, filePath, {
     stepBytes: STEP,
+    sha256: '0'.repeat(64),
     logger: { info() {}, warn() {} },
     ...opts
   })
@@ -279,4 +280,67 @@ test('a disk that fills during the first save leaves the file it saved', async (
   await removed
   t.ok(file.saved)
   t.ok(await exists(filePath))
+})
+
+test('bytes whose write failed are not counted, and the next download adds them', async (t) => {
+  const { data, sha256, open, binding, outputFile } = await setup(t)
+  const { client } = await open()
+  const createWriteStream = fs.createWriteStream
+  fs.createWriteStream = (...args) => {
+    const stream = createWriteStream(...args)
+    for (const name of ['_write', '_writev']) {
+      const write = stream[name]
+      if (!write) continue
+      stream[name] = function (...params) {
+        const held = fs.statSync(outputFile).size
+        if (held < data.length / 2) return write.apply(this, params)
+        params.at(-1)(Object.assign(new Error('write failed'), { code: 'EIO' }))
+      }
+    }
+    return stream
+  }
+  t.teardown(() => {
+    fs.createWriteStream = createWriteStream
+  })
+
+  let counted = 0
+  await t.exception(
+    client.downloadBlob(binding, {
+      linear: true,
+      outputFile,
+      onProgress: ({ downloaded }) => (counted = downloaded)
+    }),
+    /write failed/
+  )
+  const { size } = await fs.promises.stat(outputFile)
+  t.ok(counted > 0 && counted <= size, `counted ${counted} of the ${size} bytes in the file`)
+
+  fs.createWriteStream = createWriteStream
+  const { artifact } = await client.downloadBlob(binding, { linear: true, outputFile })
+  t.is(artifact.sha256, sha256)
+  t.alike(await fs.promises.readFile(outputFile), data)
+})
+
+test('blocks stay when the file does not hold them or cannot be continued', async (t) => {
+  const short = await savingFile(t)
+  short.finish()
+  await short.file.settled()
+  t.is(short.cleared.length, 1)
+  await fs.promises.truncate(short.filePath, STEP + 1)
+  for (let i = 0; i < STEP / BLOCK_SIZE; i++) short.file.add(Buffer.alloc(BLOCK_SIZE))
+  await short.file.settled()
+  t.is(short.cleared.length, 1, 'nothing more is deleted for a file that is too short')
+
+  const { open, binding, outputFile } = await setup(t)
+  const { client, core, received } = await open()
+  const { sha256: _, ...withoutDigest } = binding
+  let deletedDuring = 0
+  const clear = core.core.state.clear
+  core.core.state.clear = function (...args) {
+    if (received.length < BLOCKS) deletedDuring++
+    return clear.apply(this, args)
+  }
+  await client.downloadBlob(withoutDigest, { linear: true, outputFile })
+  t.is(deletedDuring, 0, 'without a digest, no block is deleted during the download')
+  t.is(await countStored(core), 0, 'and all are at the end')
 })
