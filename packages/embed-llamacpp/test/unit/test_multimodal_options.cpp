@@ -14,7 +14,7 @@
 namespace {
 using Config = std::unordered_map<std::string, std::string>;
 
-// A BMP header that declares width x height, enough for stb_image's info call.
+// A BMP header that declares width x height, enough to read its size.
 std::vector<uint8_t> bmpHeader(int32_t width, int32_t height) {
   std::vector<uint8_t> buf(54, 0);
   auto put32 = [&buf](size_t off, uint32_t v) {
@@ -112,7 +112,7 @@ TEST(ImagePixelLimitTest, AudioPasses) {
 }
 
 TEST(ImagePixelLimitTest, RejectsAnImageOfUnknownSize) {
-  // A WebP header: stb_image cannot read its size, and mtmd-helper would hand
+  // A WebP header: the image parser cannot read its size, and mtmd-helper would hand
   // it to ffmpeg unchecked.
   std::vector<uint8_t> webp = {
       'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};

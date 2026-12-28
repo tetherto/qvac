@@ -220,7 +220,7 @@ mtmd::bitmap decodeMedia(
             "encoder",
             index));
   }
-  // An image stb_image cannot size (WebP, a video) is rejected here, so mtmd
+  // An image mtmd cannot size (WebP, a video) is rejected here, so mtmd
   // never hands it to ffmpeg. mtmd then bounds the decode itself.
   if (!isAudio) {
     image_pixel_limit::checkBuffer(
@@ -247,7 +247,7 @@ mtmd::bitmap decodeMedia(
         static_cast<unsigned long long>(limits.maxImagePixels / 1'000'000)));
   }
   // A video container never gets here (the pixel check above rejects what
-  // stb_image cannot read); free one anyway rather than leak it.
+  // it cannot size); free one anyway rather than leak it.
   if (wrapper.video_ctx != nullptr) {
     mtmd_helper_video_free(wrapper.video_ctx);
     mtmd_bitmap_free(wrapper.bitmap);

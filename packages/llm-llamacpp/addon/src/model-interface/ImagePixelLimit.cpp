@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -22,14 +21,10 @@
 #endif
 
 #include <inference-addon-cpp/Errors.hpp>
+#include <llama/mtmd/mtmd-helper.h>
 
 #include "addon/LlmErrors.hpp"
 #include "utils/LoggingMacros.hpp"
-
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-// fabric's copy, so the dimension check parses headers like mtmd-helper does.
-#include <stb/stb_image.h>
 
 namespace image_pixel_limit {
 namespace {
@@ -106,6 +101,16 @@ RegularFile openRegularFile(const std::string& path) {
   return {std::move(file), static_cast<size_t>(info.st_size)};
 }
 
+std::vector<uint8_t>
+readAll(const RegularFile& opened, const std::string& path) {
+  std::vector<uint8_t> media(opened.size);
+  if (std::fread(media.data(), 1, media.size(), opened.file.get()) !=
+      media.size()) {
+    throw invalidFile(path, "Failed to read complete media file");
+  }
+  return media;
+}
+
 bool isMtmdAudio(const uint8_t* data, size_t size) {
   if (size < 12) {
     return false;
@@ -133,21 +138,57 @@ bool isMtmdAudio(const uint8_t* data, size_t size) {
       message);
 }
 
-void checkDimensions(int width, int height, uint64_t maxPixels) {
+// Rejects every input. mtmd-helper calls it for an input that is neither audio
+// nor an image it can decode, so ffprobe never sees that input.
+void* rejectVideo(
+    void* /*userData*/, const char* /*path*/, const unsigned char* /*buf*/,
+    size_t /*len*/, mtmd_helper_video_stream_info* /*info*/) {
+  return nullptr;
+}
+
+bool isWebp(const uint8_t* data, size_t size) {
+  return size >= 12 && std::memcmp(data, "RIFF", 4) == 0 &&
+         std::memcmp(data + 8, "WEBP", 4) == 0;
+}
+
+// Reads the size with the parser mtmd-helper decodes with. False for an image
+// it cannot size, and for WebP, which it would hand to ffprobe.
+bool readImageSize(
+    const uint8_t* data, size_t size, uint32_t& width, uint32_t& height) {
+  if (isWebp(data, size)) {
+    return false;
+  }
+  mtmd_helper_video_decoder decoder{};
+  decoder.open = rejectVideo;
+  decoder.read_frame = [](void*, unsigned char*, uint32_t, uint32_t) {
+    return false;
+  };
+  decoder.close = [](void*) {};
+  mtmd_helper_init_opt options = mtmd_helper_init_opt_default();
+  options.video_params.decoder = &decoder;
+  mtmd_helper_media_meta meta{};
+  if (mtmd_helper_get_media_meta(data, size, options, &meta) != 0 ||
+      meta.type != MTMD_HELPER_MEDIA_TYPE_IMAGE) {
+    return false;
+  }
+  width = meta.width;
+  height = meta.height;
+  return true;
+}
+
+void checkDimensions(uint32_t width, uint32_t height, uint64_t maxPixels) {
   if (width == 0 || height == 0) {
     rejectUnknownDimensions();
   }
-  const auto absWidth = width < 0 ? -int64_t{width} : int64_t{width};
-  const auto absHeight = height < 0 ? -int64_t{height} : int64_t{height};
   const auto pixels =
-      static_cast<uint64_t>(absWidth) * static_cast<uint64_t>(absHeight);
+      static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
   if (pixels <= maxPixels) {
     return;
   }
 
   const std::string message =
-      "[ImagePixelLimit] Image " + std::to_string(absWidth) + " x " +
-      std::to_string(absHeight) + " exceeds the " +
+      "[ImagePixelLimit] Image " + std::to_string(width) + " x " +
+      std::to_string(height) + " exceeds the " +
       std::to_string(maxPixels / PIXELS_PER_MEGAPIXEL) +
       " MP limit. Increase image-max-megapixels to allow larger images.";
   QLOG_IF(qvac_lib_inference_addon_cpp::logger::Priority::WARNING, message);
@@ -203,16 +244,12 @@ void checkBuffer(const uint8_t* data, size_t size, uint64_t maxPixels) {
   if (isMtmdAudio(data, size)) {
     return;
   }
-  int width = 0;
-  int height = 0;
-  int channels = 0;
-  const auto infoSize =
-      static_cast<int>(std::min(size, static_cast<size_t>(INT_MAX)));
-  if (stbi_info_from_memory(data, infoSize, &width, &height, &channels) != 0) {
-    checkDimensions(width, height, maxPixels);
-  } else {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  if (!readImageSize(data, size, width, height)) {
     rejectUnknownDimensions();
   }
+  checkDimensions(width, height, maxPixels);
 }
 
 void checkFile(const std::string& path, uint64_t maxPixels) {
@@ -225,24 +262,17 @@ void checkFile(const std::string& path, uint64_t maxPixels) {
   }
   std::rewind(opened.file.get());
 
-  int width = 0;
-  int height = 0;
-  int channels = 0;
-  if (stbi_info_from_file(opened.file.get(), &width, &height, &channels) != 0) {
-    checkDimensions(width, height, maxPixels);
-  } else {
+  const auto media = readAll(opened, path);
+  uint32_t width = 0;
+  uint32_t height = 0;
+  if (!readImageSize(media.data(), media.size(), width, height)) {
     rejectUnknownDimensions(path);
   }
+  checkDimensions(width, height, maxPixels);
 }
 
 std::vector<uint8_t> readRegularFile(const std::string& path) {
-  const auto opened = openRegularFile(path);
-  std::vector<uint8_t> media(opened.size);
-  if (std::fread(media.data(), 1, media.size(), opened.file.get()) !=
-      media.size()) {
-    throw invalidFile(path, "Failed to read complete media file");
-  }
-  return media;
+  return readAll(openRegularFile(path), path);
 }
 
 } // namespace image_pixel_limit

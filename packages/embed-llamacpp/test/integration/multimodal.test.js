@@ -36,7 +36,7 @@ const isLinuxArm64 = platform === 'linux' && arch === 'arm64'
 // As the other embed tests: these runners load on the CPU.
 const DEVICES = isDarwinX64 || isLinuxArm64 ? ['cpu'] : ['cpu', 'gpu']
 
-// A 32x32 24-bit BMP of one color (stb_image decodes BMP).
+// A 32x32 24-bit BMP of one color (mtmd decodes BMP).
 function solidBmp([r, g, b], size = 32) {
   const rowBytes = size * 3
   const pixelBytes = rowBytes * size
