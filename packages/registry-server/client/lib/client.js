@@ -10,6 +10,7 @@ const Hyperblobs = require('hyperblobs')
 const { resolveSwarmOpts, createSwarm, liftPeerCap, forgetSuspendedQueue } = require('./swarm')
 const { Seeding, blobSeededError, seedOverlapError } = require('./seeding')
 const { SeedPeers } = require('./seed-peers')
+const { UploadGate } = require('./upload-gate')
 const { fetchBlobBlocks } = require('./blob-blocks')
 const {
   startDownload,
@@ -73,6 +74,7 @@ class QVACRegistryClient extends ReadyResource {
     this._swarmOpts = resolveSwarmOpts(opts.swarm)
     this._liftGraceMs = LIFT_GRACE_MS
     this.corestore = new Corestore(this.storage, opts.corestoreOpts || {})
+    this._uploadGate = new UploadGate(this.corestore)
 
     this.logger.debug('Initializing QVAC Registry Client', {
       mode: 'read',
@@ -92,6 +94,7 @@ class QVACRegistryClient extends ReadyResource {
 
       this.logger.debug('Creating Hyperswarm for open')
       this.hyperswarm = this._createSwarm()
+      this.hyperswarm.shouldRedial = (peerInfo) => this._seedPeers.shouldRedial(peerInfo)
 
       this._connectionHandler = (conn, peerInfo) => {
         this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })

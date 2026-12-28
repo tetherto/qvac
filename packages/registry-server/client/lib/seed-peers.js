@@ -96,6 +96,11 @@ class SeedPeers {
     return this._lookupsThatFound(peerInfo).length > 0
   }
 
+  // False for a seeder no running download needs any more.
+  shouldRedial(peerInfo) {
+    return !this._isSeeder(peerInfo) || this._isWanted(peerInfo)
+  }
+
   // A connected seeder that no running download found stays only while this
   // client serves, as it may be fetching over the connection.
   _keepsConnected(peerInfo) {
@@ -105,10 +110,7 @@ class SeedPeers {
 
   dropSeedersIfIdle() {
     // Before the connections close: each freed slot would go to a queued seeder.
-    forgetQueuedPeers(
-      this._client.hyperswarm,
-      (peerInfo) => this._isSeeder(peerInfo) && !this._isWanted(peerInfo)
-    )
+    forgetQueuedPeers(this._client.hyperswarm, (peerInfo) => !this.shouldRedial(peerInfo))
     for (const [conn, peerInfo] of this.seeders) {
       if (this._keepsConnected(peerInfo)) continue
       this.seeders.delete(conn)

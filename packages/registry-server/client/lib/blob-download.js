@@ -4,7 +4,7 @@ const IdEnc = require('hypercore-id-encoding')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 const { withRetry } = require('../utils/retry')
 const { parseBlobRange } = require('./blob-range')
-const { readTimeout, validateSignal } = require('./download-options')
+const { readTimeout, trackProgress, validateSignal } = require('./download-options')
 const { storageFullError } = require('./storage-full')
 
 const DEFAULT_DOWNLOAD_MAX_RETRIES = 3
@@ -85,9 +85,18 @@ async function deliverBlob(client, download, blobPointer, options) {
   const release = { clearBlocks: !options.keepBlocks, seedLookup: download.seedLookup }
 
   if (options.outputFile) {
+    const progress = trackProgress(options)
     await retryDownload(client, download, blobPointer, options, () =>
-      client._streamBlobToFile(blobs, core, blobPointer, options.outputFile, options, storage)
+      client._streamBlobToFile(
+        blobs,
+        core,
+        blobPointer,
+        options.outputFile,
+        progress.options,
+        storage
+      )
     )
+    progress.finish(client, blobPointer)
     await client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, release)
     return { path: options.outputFile, totalSize }
   }
@@ -148,6 +157,7 @@ function blobBlocksOptions(options) {
 async function downloadBlobBlocks(client, blobBinding, options) {
   const { start, end } = parseBlobRange(blobBinding)
   options = blobBlocksOptions(options)
+  const progress = trackProgress(options)
   const download = {}
 
   try {
@@ -163,16 +173,12 @@ async function downloadBlobBlocks(client, blobBinding, options) {
           download.core,
           download.rangeDownload,
           blobBinding,
-          options,
+          progress.options,
           download.storage
         )
       )
-    } else {
-      const total = blobBinding.byteLength || 0
-      const totalBlocks = blobBinding.blockLength
-      const cachedBlocks = totalBlocks
-      client._reportProgress(options, { downloaded: total, total, cachedBlocks, totalBlocks })
     }
+    progress.finish(client, blobBinding)
 
     const { core, blobs, rangeDownload, seedLookup } = download
     await client._releaseDownload(core, blobs, rangeDownload, start, end, {

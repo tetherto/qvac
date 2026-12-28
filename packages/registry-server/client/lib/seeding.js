@@ -227,6 +227,8 @@ class Seeding {
     // A repeated call waits for the announcements of the one that switched.
     if (this.paused === paused) return { settled: this._settled }
     this.paused = paused
+    if (paused) client._uploadGate.close()
+    else client._uploadGate.open()
     const seeds = [...this.seeds.values()]
     client.logger.info(paused ? 'Paused seeding' : 'Resumed seeding', { blobs: seeds.length })
 

@@ -26,4 +26,32 @@ function validateSignal(options) {
   }
 }
 
-module.exports = { TIMER_MAX_DELAY_MS, readTimeout, removeAbortListener, validateSignal }
+// The stored part of a resumed download is counted at the average block size, so
+// its last report can fall short of the total. `finish` reports the total then.
+function trackProgress(options) {
+  if (!options.onProgress) return { options, finish() {} }
+  let last = null
+  function onProgress(progress) {
+    last = progress
+    options.onProgress(progress)
+  }
+  function finish(client, { blockLength, byteLength }) {
+    const total = byteLength || 0
+    if (last && (total === 0 || last.downloaded === total)) return
+    client._reportProgress(options, {
+      downloaded: total,
+      total,
+      cachedBlocks: last ? last.cachedBlocks : blockLength,
+      totalBlocks: blockLength
+    })
+  }
+  return { options: { ...options, onProgress }, finish }
+}
+
+module.exports = {
+  TIMER_MAX_DELAY_MS,
+  readTimeout,
+  removeAbortListener,
+  trackProgress,
+  validateSignal
+}

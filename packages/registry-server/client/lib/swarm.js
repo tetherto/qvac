@@ -45,8 +45,26 @@ function invalidSwarmOptions(adds) {
   return new QvacErrorRegistryClient({ code: ERR_CODES.INVALID_SWARM_OPTIONS, adds })
 }
 
+// Hyperswarm dials a peer whose retry backoff ran out even when its topics were
+// left meanwhile, so the owner is asked at that moment.
+class RegistrySwarm extends Hyperswarm {
+  _requeue(batch) {
+    if (this.suspended || !this.shouldRedial) return super._requeue(batch)
+    const redialled = []
+    for (const peerInfo of batch) {
+      if (this.shouldRedial(peerInfo)) {
+        redialled.push(peerInfo)
+        continue
+      }
+      peerInfo.waiting = false
+      this._maybeDeletePeer(peerInfo)
+    }
+    super._requeue(redialled)
+  }
+}
+
 function createSwarm({ maxPeers, maxParallel, dhtConcurrency }, dhtOpts = {}) {
-  return new Hyperswarm({
+  return new RegistrySwarm({
     maxPeers,
     maxParallel,
     dht: new HyperDHT({ ...dhtOpts, concurrency: dhtConcurrency })

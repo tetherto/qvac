@@ -332,6 +332,84 @@ test('a resume while an offline pause is still unannouncing announces the blob a
   t.is(await downloadAndHash(t, receiver, binding), binding.sha256, 'and the blob is found')
 })
 
+test('a paused client sends no blocks to a peer it dials for a download', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [paused, wanted] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, paused, { keepBlocks: true })
+  await client.seedBlob(paused)
+  const other = await createClient(t, bootstrap)
+  await downloadAndHash(t, other, wanted, { keepBlocks: true })
+  await other.seedBlob(wanted)
+  await writer.close()
+  await client.pauseSeeding()
+
+  // The stream holds the connection open for as long as nobody reads it.
+  const { artifact } = await client.downloadBlob(wanted)
+  for (let i = 0; i < 50 && other._seedPeers.inbound.size === 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(other._seedPeers.inbound.size, 1, 'the paused client dialled the other one')
+
+  const err = await rejection(downloadAndHash(t, other, paused, UNREACHABLE))
+  t.ok(err, 'the paused blob does not download over that connection')
+  t.is(await storedBlocks(other, paused), 0, 'not a single block was sent')
+  t.is(client.getSeededBlobs()[0].uploadedBytes, 0)
+
+  const chunks = []
+  for await (const chunk of artifact.stream) chunks.push(chunk)
+  t.is(sha256(b4a.concat(chunks)), wanted.sha256, 'the paused client still downloads')
+
+  await client.resumeSeeding()
+  t.is(await downloadAndHash(t, other, paused), paused.sha256, 'served again after resume')
+})
+
+test('a pause and a resume gate the uploads of a connection that stays open', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, binding, { keepBlocks: true })
+  await client.seedBlob(binding)
+  await writer.close()
+
+  const receiver = await createClient(t, bootstrap)
+  holdSeeders(receiver, binding)
+  const core = receiver.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+  await core.ready()
+  const lookup = receiver._lookupSeeders(core, binding)
+  await core.get(binding.blockOffset)
+  t.is(core.peers.length, 1)
+
+  // Keeps the connection that a pause would otherwise close.
+  client._seedPeers.dropInboundIfIdle = () => {}
+  await client.pauseSeeding()
+  const uploaded = client.getSeededBlobs()[0].uploadedBytes
+  const waiting = core.get(binding.blockOffset + 1)
+  // A peer that ignores the pause and asks anyway, more often than hypercore forgives.
+  const [peer] = core.peers
+  for (let i = 0; i < 40; i++) {
+    peer.wireRequest.send({
+      id: 1000 + i,
+      fork: 0,
+      block: { index: binding.blockOffset + 2, nodes: 0 },
+      hash: null,
+      seek: null,
+      upgrade: null,
+      manifest: false,
+      priority: 0
+    })
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  t.is(client.getSeededBlobs()[0].uploadedBytes, uploaded, 'nothing is sent while paused')
+
+  await client.resumeSeeding()
+  t.ok(await waiting, 'the pending read completes over the same connection')
+  t.is(core.peers[0], peer)
+  t.absent(peer.paused, 'which was not given up on')
+  await lookup.destroy()
+  await core.close()
+})
+
 test('a blob seeded while paused is announced on resume', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
@@ -680,6 +758,26 @@ test('downloadBlobBlocks reports the blocks it resumes from', async (t) => {
   t.is(progress[0].cachedBlocks, binding.blockLength - 1)
   t.ok(progress[0].downloaded < binding.byteLength, 'the stored part comes first')
   t.is(progress.length, 2, 'then the missing block')
+})
+
+test('a resume that only misses the short last block ends at the full size', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+  const outputFile = path.join(await tmp(t), 'blob.bin')
+
+  for (const download of ['downloadBlobBlocks', 'downloadBlob']) {
+    await client.downloadBlobBlocks(binding)
+    const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+    await core.ready()
+    await core.clear(binding.blockOffset + binding.blockLength - 1)
+    await core.close()
+
+    const progress = []
+    await client[download](binding, { outputFile, onProgress: (p) => progress.push(p.downloaded) })
+    t.is(progress[progress.length - 1], binding.byteLength, download)
+    t.is(progress.filter((bytes) => bytes === binding.byteLength).length, 1, 'reported once')
+  }
 })
 
 test('downloadBlobBlocks times out when no peer has the blob', async (t) => {
@@ -1627,6 +1725,40 @@ test('seeders still queued when a download releases are not dialled', async (t) 
     queued.some((peer) => dialled.includes(peer)),
     'the freed slot goes to none of them'
   )
+})
+
+test('a seeder in retry backoff is dialled again only while a download needs it', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t)
+  const [binding] = bindings
+  const seeder = await createClient(t, bootstrap)
+  await downloadAndHash(t, seeder, binding, { keepBlocks: true })
+  await seeder.seedBlob(binding)
+  await writer.close()
+
+  for (const needed of [false, true]) {
+    const client = await createClient(t, bootstrap)
+    const swarm = client.hyperswarm
+    const core = client.corestore.get({ key: IdEnc.decode(binding.coreKey) })
+    await core.ready()
+    const seedLookup = client._lookupSeeders(core, binding)
+    const other = needed ? client._lookupSeeders(core, binding) : null
+    await swarm.flush()
+    const [[conn, peerInfo]] = client._seedPeers.seeders
+    const closed = new Promise((resolve) => conn.once('close', resolve))
+    conn.destroy()
+    await closed
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    t.ok(peerInfo.waiting, 'the seeder waits to be dialled again')
+
+    const attempted = swarm.stats.connects.client.attempted
+    await client._releaseDownload(core, null, null, undefined, undefined, { seedLookup })
+    // Longer than hyperswarm's first retry backoff.
+    await new Promise((resolve) => setTimeout(resolve, 3500))
+    const dialled = swarm.stats.connects.client.attempted - attempted
+    if (needed) t.ok(dialled > 0, 'another download still gets it back')
+    else t.is(dialled, 0, 'no download is left to dial it for')
+    if (other) client._seedPeers.release(other)
+  }
 })
 
 test('a client that seeds also gives its seeder slot back', async (t) => {
