@@ -26,6 +26,7 @@ import {
   verifyHttpModelFile
 } from '@/handlers/load-model/http-verify'
 import { getConfig } from '@/runtime/state'
+import { REGISTRY_ERROR_CODES } from '@/schemas/errors'
 import { getLifecycleState, onResume } from '@/runtime/runtime-lifecycle'
 import {
   createHttpDownloadKey,
@@ -554,8 +555,38 @@ const LIFECYCLE_WAIT_MAX_MS = 5 * 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-// A browser reports full storage as a QuotaExceededError DOMException.
+// A browser reports full storage as a QuotaExceededError DOMException; a
+// native file write fails with an ENOSPC or EDQUOT code. RocksDB wraps its
+// status text, which has no errno code, in the cause of "Batch was not applied".
 const TERMINAL_STORAGE_ERRORS = new Set(['QuotaExceededError'])
+const TERMINAL_STORAGE_CODES = new Set<unknown>([
+  'ENOSPC',
+  'EDQUOT',
+  REGISTRY_ERROR_CODES.STORAGE_FULL
+])
+const TERMINAL_STORAGE_MESSAGE =
+  /No space left on device|Dis[ck] quota exceeded|not enough space on the disk/i
+
+export function isStorageFullError(error: unknown, depth = 0): boolean {
+  if (!error || depth > 8) return false
+  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return true
+  const { code, message, cause, errors } = error as {
+    code?: unknown
+    message?: unknown
+    cause?: unknown
+    errors?: unknown
+  }
+  if (TERMINAL_STORAGE_CODES.has(code)) return true
+  if (typeof message === 'string' && TERMINAL_STORAGE_MESSAGE.test(message)) return true
+  if (Array.isArray(errors) && errors.some((inner) => isStorageFullError(inner, depth + 1))) {
+    return true
+  }
+  return isStorageFullError(cause, depth + 1)
+}
+
+export function getHttpModelCachePath(url: string): string {
+  return `${getModelsCacheDir()}/${generateShortHash(url)}_${extractFilenameFromUrl(url)}`
+}
 
 /**
  * A mid-stream socket/body error, a connection failure (HTTP status 0, no
@@ -584,7 +615,7 @@ export function isResumableTransferError(error: unknown): boolean {
   }
   if (error instanceof HTTPError) return error.httpStatus === 0
   // Full storage stays full; a retry would only download again.
-  if (error instanceof Error && TERMINAL_STORAGE_ERRORS.has(error.name)) return false
+  if (isStorageFullError(error)) return false
   return error instanceof Error
 }
 
@@ -758,9 +789,7 @@ export async function downloadModelFromHttp(
 
   const downloadKey = createHttpDownloadKey(url)
   hooks?.onDownloadKey?.(downloadKey)
-  const cacheDir = getModelsCacheDir()
-  const sourceHash = generateShortHash(url)
-  const modelPath = `${cacheDir}/${sourceHash}_${filename}`
+  const modelPath = getHttpModelCachePath(url)
   const { requireChecksum, requireSecureTransport } = resolveDownloadSecurity(security)
 
   const result = startOrJoinDownload(

@@ -91,6 +91,26 @@ test('RTMDet uses the instance segmentation engine', (t) => {
   }
 })
 
+test('WorldGround3D uses one directory for all three files of a conversion', (t) => {
+  const rows = require('../../data/models.prod.json').filter((row) =>
+    row.source.includes('/worldground3d-2b/')
+  )
+  const checkpoint = createModelSchema(new Set(['Apache-2.0']))
+  t.is(rows.length, 3)
+  t.is(new Set(rows.map((row) => path.dirname(row.source))).size, 1)
+  t.alike(Object.fromEntries(rows.map((row) => [path.basename(row.source), row.quantization])), {
+    'worldground3d-2b-head-f16.gguf': 'f16',
+    'worldground3d-2b-text-q8_0.gguf': 'q8_0',
+    'worldground3d-2b-mmproj-f16.gguf': 'f16'
+  })
+  for (const row of rows) {
+    t.is(row.engine, 'ggml-object-pose')
+    t.alike(row.tags, ['grounding-3d', 'object-detection', 'worldground3d'])
+    t.is(engineToAddon[row.engine], 'classification')
+    t.ok(checkpoint.safeParse(row).success, row.source)
+  }
+})
+
 test('validation runs from the registry package without a sibling SDK directory', (t) => {
   const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-registry-validation-'))
   t.teardown(() => fs.rmSync(isolated, { recursive: true, force: true }))

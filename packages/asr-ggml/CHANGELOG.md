@@ -12,6 +12,32 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [0.20.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This package needed no code change for the new fabric.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added

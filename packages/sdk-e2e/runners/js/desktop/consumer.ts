@@ -59,6 +59,7 @@ import { KvCacheRestartExecutor } from '../shared/executors/node/kv-cache-restar
 import { NodeCancellationExecutor } from '../shared/executors/node/cancellation-executor.js'
 import { SessionExecutor } from '../shared/executors/session-executor.js'
 import { NodeSharedRuntimeExecutor } from '../shared/executors/node/shared-runtime-executor.js'
+import { NativePackagingExecutor } from '../shared/executors/node/native-packaging-executor.js'
 import { PluginExecutor } from '../shared/executors/plugin-executor.js'
 
 import * as MODEL_CONSTANTS from '@qvac/sdk'
@@ -213,6 +214,7 @@ export const executor = createExecutor({
     new NodeCancellationExecutor(resources),
     new SessionExecutor(resources),
     new NodeSharedRuntimeExecutor(resources),
+    new NativePackagingExecutor(),
     new PluginExecutor(resources)
   ],
   profiling: {

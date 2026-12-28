@@ -122,8 +122,9 @@ and iOS the loader also stages each model's `-coreml-encoder` and
 model shares the pair, because the addon strips the tier from the GGUF name.
 `cleanMode: true` selects TranscribePsy 2's Clean Mode (edited text without
 fillers, repeated words and false starts). It is part of the load and the fit
-request, and it needs a GGUF that carries the Clean Mode adapter: the published
-GGUFs do not, and loading them with it fails.
+request. The TranscribePsy2-0.6B `-cleanmode-` GGUFs embed the adapter and
+default to verbatim transcription. Enabling Clean Mode on a GGUF without the
+adapter fails at load time.
 
 Image diffusion (`sdcpp-generation`, `mode: 'diffusion'`) takes optional Apple
 Core ML sidecars: `coremlDiffusionModelSrc` (the denoiser: the FLUX.2 [klein] 4B

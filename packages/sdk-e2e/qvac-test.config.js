@@ -20,6 +20,18 @@ function mobileDependencies() {
   return { ...Object.fromEntries(resolved), 'expo-bare-kit': '0.4.1' }
 }
 
+/**
+ * The mobile app's Expo plugins. With expo-bare-kit the app also holds a second
+ * Bare worker, whose addons expo-bare-kit links with the SDK worker's; the
+ * SDK's own linker takes one worker. The plugin's path is absolute, since the
+ * app is built elsewhere.
+ */
+function mobileExpoPlugins() {
+  const sdk = ['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]
+  if (process.env.QVAC_E2E_EXPO_BARE_KIT !== '1') return [sdk]
+  return [sdk, path.join(configDir, 'runners/js/mobile/expo/with-second-worker.cjs')]
+}
+
 /** @type {import('@qvac/test-suite').QvacTestConfig} */
 export default {
   // All MQTT configuration under one object
@@ -189,7 +201,7 @@ export default {
       dependencies: mobileDependencies(),
       metroConfig: './metro.config.js',
       qvacConfig: './fixtures/qvac.config.e2e.mobile.json',
-      expoPlugins: [['@qvac/sdk/expo-plugin', { installMissingPrebuilds: true }]],
+      expoPlugins: mobileExpoPlugins(),
       assets: {
         patterns: [
           './assets/audio/**/*',

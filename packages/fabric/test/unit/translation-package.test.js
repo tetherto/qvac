@@ -159,7 +159,7 @@ test('translation source keeps the released tag with a newer overlay port', (t) 
       'set(QVAC_FABRIC_PORT_VERSION "999.0.0")',
       `include("${stage}")`,
       'qvac_fabric_fetch_translation_source(source)',
-      'file(WRITE "${CMAKE_BINARY_DIR}/source.txt" "${source}")'
+      `file(WRITE "\${CMAKE_BINARY_DIR}/source.txt" "\${source}")`
     ].join('\n')
   )
   const build = path.join(root, 'build')

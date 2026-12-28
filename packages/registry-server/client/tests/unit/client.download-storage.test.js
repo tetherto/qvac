@@ -25,6 +25,9 @@ function cancellation() {
     aborted: false,
     addEventListener(event, listener) {
       if (event === 'abort') onAbort = listener
+    },
+    removeEventListener(event, listener) {
+      if (event === 'abort' && onAbort === listener) onAbort = null
     }
   }
 

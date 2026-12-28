@@ -19,6 +19,7 @@ set(DECISION_GGML_SOURCES
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/utils.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/logging.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/LlamaLazyInitializeBackend.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/BackendSelection.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/DecisionContext.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/DecisionEngineModel.cpp
 )

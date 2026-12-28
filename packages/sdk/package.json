@@ -1,6 +1,6 @@
 {
   "name": "@qvac/sdk",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -263,7 +263,7 @@
     "@qvac/embed-llamacpp": "^0.66.0",
     "@qvac/error": "^0.1.1",
     "@qvac/ggml-rpc-server": "^0.17.0",
-    "@qvac/inference": "^0.27.0",
+    "@qvac/inference": "^0.28.0",
     "@qvac/langdetect-text": "^0.1.2",
     "@qvac/llm-llamacpp": "0.82.0",
     "@qvac/logging": "^0.1.0",

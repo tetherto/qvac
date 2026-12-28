@@ -1,11 +1,13 @@
 import test from 'brittle'
 import crypto from 'bare-crypto'
 import fs from 'bare-fs'
+import os from 'bare-os'
+import Buffer from 'bare-buffer'
 import path from 'bare-path'
 import { AbortController } from 'bare-abort-controller'
 import { downloadSingleFileFromRegistry } from '@/handlers/load-model/registry-download-utils'
 import { handleDeleteCache } from '@/handlers/delete-cache'
-import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
+import { downloadModelFromRegistry, reuseSidecarSetGguf } from '@/handlers/load-model/registry'
 import { getCoremlBundle, getCoremlBundleDir } from '@/handlers/load-model/coreml-bundle'
 import { stubClient } from './fixtures/registry-client-stub'
 import {
@@ -600,4 +602,33 @@ test('deleteCache({ modelSrc }): refused while a model sharing the file download
 
   finish()
   await download.promise
+})
+
+test('reuseSidecarSetGguf: a complete GGUF in the Core ML set becomes the cached GGUF', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-sidecar-gguf-'))
+  t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const bytes = Buffer.from('gguf-weights')
+  const checksum = crypto.createHash('sha-256').update(bytes).digest('hex')
+  const setGguf = path.join(dir, 'set-model.gguf')
+  fs.writeFileSync(setGguf, bytes)
+
+  const linked = path.join(dir, 'model.gguf')
+  await reuseSidecarSetGguf(setGguf, linked, 'model.gguf', bytes.length, checksum)
+  t.is(fs.statSync(linked).ino, fs.statSync(setGguf).ino, 'hard-linked, so it takes no space')
+
+  const wrongSize = path.join(dir, 'wrong-size.gguf')
+  await reuseSidecarSetGguf(setGguf, wrongSize, 'model.gguf', bytes.length + 1, checksum)
+  t.absent(fs.existsSync(wrongSize), 'an incomplete set GGUF is not reused')
+
+  const wrongHash = path.join(dir, 'wrong-hash.gguf')
+  await reuseSidecarSetGguf(setGguf, wrongHash, 'model.gguf', bytes.length, 'c'.repeat(64))
+  t.absent(fs.existsSync(wrongHash), 'a set GGUF with another hash is not reused')
+
+  const stale = path.join(dir, 'stale.gguf')
+  fs.writeFileSync(stale, 'older version')
+  await reuseSidecarSetGguf(setGguf, stale, 'model.gguf', bytes.length, checksum)
+  t.is(fs.statSync(stale).ino, fs.statSync(setGguf).ino, 'a stale cached file is replaced')
+
+  const left = fs.readdirSync(dir).filter((name) => name.endsWith('.reuse'))
+  t.alike(left, [], 'no temporary link is left behind')
 })
