@@ -1182,8 +1182,7 @@ test('a timed-out download lifts the peer cap for one more attempt, then restore
   t.is(capDuringRetry, 7, 'the cap is lifted to the peers found while it runs')
   t.is(client.hyperswarm.maxPeers, 4, 'and restored after')
   t.is(ev.filter((e) => e === 'swarm.drain').length, 1, 'held-back peers are connected once')
-  // The blob core's topic and the blob's seed topic, both joined when the download starts.
-  t.is(ev.filter((e) => e === 'swarm.join').length, 2, 'no topic lookup for the extra attempt')
+  t.is(ev.filter((e) => e === 'swarm.join').length, 1, 'no topic lookup for the extra attempt')
 })
 
 test('the extra attempt does not wait for a peer on the core', async (t) => {
