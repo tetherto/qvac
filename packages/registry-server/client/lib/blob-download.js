@@ -105,8 +105,11 @@ async function deliverBlob(client, download, blobPointer, options) {
 // Releases what a failed download opened and returns the error to throw.
 async function failDownload(client, download, err, options, message) {
   const { core, blobs, rangeDownload, blockStart, blockEnd, storage, seedLookup } = download
+  const cancelled = Boolean(options.signal?.aborted)
   // Opening or updating the core on a full disk fails outside the watched blocks.
-  const error = (!options.signal?.aborted && storageFullError(err)) || err
+  const failure = (!cancelled && storageFullError(err)) || err
+  // A cancel still reports as a cancel on a client that is closing.
+  const error = cancelled ? failure : client._closedOr(failure)
   client.logger.error(message, error)
   if (storage) storage.stop()
   await client._removePartialOnStorageFull(error, options, storage)
@@ -118,17 +121,27 @@ async function failDownload(client, download, err, options, message) {
   return error
 }
 
+function invalidOptions(adds, cause) {
+  return new QvacErrorRegistryClient({ code: ERR_CODES.INVALID_OPTIONS, adds, cause })
+}
+
+function blobBlocksOptions(options) {
+  if (options && typeof options !== 'object') {
+    throw invalidOptions(`options must be an object, got ${typeof options}`)
+  }
+  options ??= {}
+  try {
+    validateSignal(options)
+  } catch (err) {
+    throw invalidOptions('signal must be an AbortSignal', err)
+  }
+  return options
+}
+
 // Fetches a blob's blocks into the corestore and keeps them, without writing a file.
 async function downloadBlobBlocks(client, blobBinding, options) {
   const { start, end } = parseBlobRange(blobBinding)
-  if (options && typeof options !== 'object') {
-    throw new QvacErrorRegistryClient({
-      code: ERR_CODES.INVALID_OPTIONS,
-      adds: `options must be an object, got ${typeof options}`
-    })
-  }
-  options ??= {}
-  validateSignal(options)
+  options = blobBlocksOptions(options)
   const download = {}
 
   try {

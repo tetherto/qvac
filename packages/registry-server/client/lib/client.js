@@ -170,11 +170,18 @@ class QVACRegistryClient extends ReadyResource {
     })
   }
 
-  _closedError() {
+  _closedError(cause) {
     return new QvacErrorRegistryClient({
       code: ERR_CODES.FAILED_TO_CONNECT,
-      adds: 'The client is closed'
+      adds: 'The client is closed',
+      cause
     })
+  }
+
+  // A store closed under a pending call fails it with whatever the closing core reports.
+  _closedOr(err) {
+    if (!this.closing || err instanceof QvacErrorRegistryClient) return err
+    return this._closedError(err)
   }
 
   async _ensureMetadata() {
@@ -945,10 +952,14 @@ class QVACRegistryClient extends ReadyResource {
     const start = blobBinding.blockOffset
     const end = start + blobBinding.blockLength
     if (this._seeding?.overlaps(key, start, end)) throw blobSeededError()
-    const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
-    // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
-    await this._waitForInflightBlocks(core)
-    await this._doReleaseDownload(core, blobs, null, start, end, { strict: true })
+    try {
+      const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
+      // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
+      await this._waitForInflightBlocks(core)
+      await this._doReleaseDownload(core, blobs, null, start, end, { strict: true })
+    } catch (err) {
+      throw this._closedOr(err)
+    }
   }
 
   // Download cleanup is best-effort; `strict` lets an explicit clearBlob report failure.
@@ -1030,7 +1041,14 @@ class QVACRegistryClient extends ReadyResource {
 
     if (!clearBlocks) return
     this._assertOpen()
-    const { key, start, end } = range
+    try {
+      await this._clearUnseeded(range)
+    } catch (err) {
+      throw this._closedOr(err)
+    }
+  }
+
+  async _clearUnseeded({ key, start, end }) {
     if (this._seeding.overlaps(key, start, end)) throw seedOverlapError()
 
     const core = this.corestore.get({ key })

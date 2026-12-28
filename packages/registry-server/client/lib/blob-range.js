@@ -34,6 +34,10 @@ function parseBlobRange(blobBinding) {
   if (!Number.isSafeInteger(blockLength) || blockLength <= 0) {
     throw invalidBinding('blockLength must be a positive integer')
   }
+  // Past the safe integers a block index no longer increments, so a scan of the range never ends.
+  if (!Number.isSafeInteger(blockOffset + blockLength)) {
+    throw invalidBinding('blockOffset plus blockLength must be a safe integer')
+  }
 
   let key, id
   try {

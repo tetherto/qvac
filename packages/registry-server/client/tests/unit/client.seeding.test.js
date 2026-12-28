@@ -538,12 +538,16 @@ test('seedBlob and unseedBlob reject an invalid binding', async (t) => {
     { ...binding, coreKey: b4a.alloc(5) },
     { ...binding, blockOffset: -1 },
     { ...binding, blockLength: 0 },
-    { ...binding, blockLength: '4' }
+    { ...binding, blockLength: '4' },
+    // A range that ends past the safe integers.
+    { ...binding, blockOffset: Number.MAX_SAFE_INTEGER }
   ]) {
     const seedError = await rejection(client.seedBlob(invalid))
     t.is(seedError && seedError.code, ERR_CODES.INVALID_BLOB_BINDING)
     const unseedError = await rejection(client.unseedBlob(invalid))
     t.is(unseedError && unseedError.code, ERR_CODES.INVALID_BLOB_BINDING)
+    const blocksError = await rejection(client.downloadBlobBlocks(invalid))
+    t.is(blocksError && blocksError.code, ERR_CODES.INVALID_BLOB_BINDING)
   }
 })
 
@@ -811,6 +815,9 @@ test('downloadBlobBlocks treats null options as none', async (t) => {
 
   const err = await rejection(client.downloadBlobBlocks(binding, 'fast'))
   t.is(err && err.code, ERR_CODES.INVALID_OPTIONS, 'options of another type are rejected')
+
+  const signalError = await rejection(client.downloadBlobBlocks(binding, { signal: 'abort' }))
+  t.is(signalError && signalError.code, ERR_CODES.INVALID_OPTIONS, 'a signal of another type too')
 })
 
 test('clearBlob refuses a seeded blob', async (t) => {
@@ -1134,6 +1141,41 @@ test('close during unseedBlob settles the call', async (t) => {
   const err = await unseeding
   t.ok(err === null || err.code === ERR_CODES.FAILED_TO_CONNECT, 'the pending unseed settles')
   t.alike(client.getSeededBlobs(), [])
+})
+
+test('close during the clear of an unseed or a clearBlob reports a closed client', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+
+  for (const clear of ['unseedBlob', 'clearBlob']) {
+    const client = await createClient(t, bootstrap)
+    await downloadAndHash(t, client, binding, { keepBlocks: true })
+    if (clear === 'unseedBlob') await client.seedBlob(binding)
+
+    // The store closes after the call opened the core and before it clears.
+    const waitForInflightBlocks = client._waitForInflightBlocks.bind(client)
+    client._waitForInflightBlocks = async (core) => {
+      await client.close()
+      return waitForInflightBlocks(core)
+    }
+    const err = await rejection(client[clear](binding))
+    t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT, `${clear} reports the closed client`)
+  }
+})
+
+test('close during a download to a file reports a closed client', async (t) => {
+  const { bootstrap, bindings } = await setup(t)
+  const [binding] = bindings
+  const client = await createClient(t, bootstrap)
+
+  // The store closes once the download has opened the core and joined the swarm.
+  const streamBlobToFile = client._streamBlobToFile.bind(client)
+  client._streamBlobToFile = async (...args) => {
+    await client.close()
+    return streamBlobToFile(...args)
+  }
+  const err = await rejection(downloadAndHash(t, client, binding))
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT, 'not the error of the closed core')
 })
 
 test('a download release that runs during close keeps the blocks of a seeded blob', async (t) => {
