@@ -86,7 +86,7 @@ The 0.6B model also has **Clean Mode**: an adapter that writes edited text
 without fillers, repeated words and false starts. The published GGUFs
 transcribe verbatim; Clean Mode needs a GGUF that carries the adapter, made
 with the engine's converter as the
-[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/8579beb36c31a7084881cdcc72930cdb2bba5c3f/engines/speech/parakeet/docs/models.md#transcribepsy2) describes (53 MiB on top of
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/907ffdc961a997451202fb0433e3c82a7352b709/engines/speech/parakeet/docs/models.md#transcribepsy2) describes (53 MiB on top of
 any quantization). Such a GGUF still transcribes verbatim by default, and
 `parakeetConfig.cleanMode: true` selects Clean Mode when the model loads:
 
@@ -102,7 +102,7 @@ the model. Leave it off where an exact transcript matters. On macOS and iOS
 both models take Neural Engine encoder and decoder sidecars exported from
 their GGUF; a sidecar serves Clean Mode only when it was exported as a
 dual-mode bundle (macOS 15 / iOS 18 or later), otherwise that stage runs on
-ggml. See [Clean Mode on Core ML](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/8579beb36c31a7084881cdcc72930cdb2bba5c3f/engines/speech/parakeet/docs/models.md#clean-mode-on-core-ml).
+ggml. See [Clean Mode on Core ML](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/907ffdc961a997451202fb0433e3c82a7352b709/engines/speech/parakeet/docs/models.md#clean-mode-on-core-ml).
 
 ## Batch transcription
 

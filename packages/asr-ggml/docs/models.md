@@ -89,7 +89,7 @@ hf download qvac/TranscribePsy2-0.6B-ggufs transcribepsy2-0.6b-q8_0.gguf --local
 
 The published GGUFs transcribe verbatim. For Clean Mode, embed the adapter of
 the 0.6B NeMo checkpoint into a GGUF following the
-[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/8579beb36c31a7084881cdcc72930cdb2bba5c3f/engines/speech/parakeet/docs/models.md#transcribepsy2).
+[native conversion guide](https://github.com/tetherto/qvac-fabric-llm.cpp/blob/907ffdc961a997451202fb0433e3c82a7352b709/engines/speech/parakeet/docs/models.md#transcribepsy2).
 
 **Full TranscribePsy EU** requires conversion of the checkpoint, adapters and
 gate from `qvac/TranscribePsy-250M-EU` following the
