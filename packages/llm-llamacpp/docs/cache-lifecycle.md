@@ -41,7 +41,7 @@ graph TB
     SNAP -.-> HRAM
     CKPT -.-> TMPD
     CKPT -.-> HRAM
-    KV -->|saveCache(), key switch, key omitted,<br/>eviction, reload, unload| FILE
+    KV -->|"saveCache(), key switch, key omitted,<br/>eviction, reload, unload"| FILE
     FILE -->|cacheKey not resident| KV
 ```
 
