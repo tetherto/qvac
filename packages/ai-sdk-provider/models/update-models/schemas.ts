@@ -34,6 +34,7 @@ export const CANONICAL_ENGINES = [
   'ggml-classification',
   'ggml-image-embedding',
   'ggml-stereo-depth',
+  'ggml-object-pose',
   'ggml-instance-segmentation',
   'onnx-vad'
 ] as const
@@ -84,6 +85,7 @@ export const ENGINE_TO_ADDON = {
   'ggml-classification': 'classification',
   'ggml-image-embedding': 'classification',
   'ggml-stereo-depth': 'classification',
+  'ggml-object-pose': 'classification',
   'ggml-instance-segmentation': 'classification',
   'onnx-vad': 'vad'
 } as const satisfies Record<ModelRegistryEngine, ModelRegistryEntryAddon>

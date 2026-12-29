@@ -178,6 +178,7 @@ test('only engines with an AI SDK interface get an endpoint category', () => {
     'ggml-classification',
     'ggml-image-embedding',
     'ggml-stereo-depth',
+    'ggml-object-pose',
     'ggml-instance-segmentation',
     'onnx-vad'
   ] as const) {
