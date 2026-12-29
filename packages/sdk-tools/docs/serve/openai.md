@@ -1206,8 +1206,11 @@ by tokens, and there is no base rate to multiply). QVAC extension fields at the 
 level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
 `lora_modules` and `context_length`. `context_length` also sets the batch and
 micro-batch size to its value so all attention modules, including `attn_k` and
-`attn_v`, train. Memory grows with this value; keep it at or below the model's
-training context. On Adreno 800+ with Vulkan the addon caps the micro-batch at 128, so K and V do not train there above 128.
+`attn_v`, train. Memory grows with this value and there is no upper limit: how
+much a job needs depends on the model and the device, so choose a value your
+hardware can hold. On Adreno 800+ with Vulkan, keep it at 128 or below: the addon
+caps the micro-batch at 128, so above that K and V do not train, and a value that
+is not a multiple of 128 aborts the job.
 
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that

@@ -61,8 +61,11 @@ Only \`method.type: "supervised"\` is supported. \`learning_rate_multiplier\`
 and \`batch_size\` must be \`"auto"\`. QVAC extension fields: \`learning_rate\`
 (absolute), \`lora_rank\`, \`lora_alpha\`, \`lora_modules\` and \`context_length\`.
 \`context_length\` also sets the batch and micro-batch size to its value so all attention
-modules, including \`attn_k\` and \`attn_v\`, train. Memory grows with this value; keep it at
-or below the model's training context. On Adreno 800+ with Vulkan the addon caps the micro-batch at 128, so K and V do not train there above 128.
+modules, including \`attn_k\` and \`attn_v\`, train. Memory grows with this value and there is
+no upper limit: how much a job needs depends on the model and the device, so choose a value
+your hardware can hold. On Adreno 800+ with Vulkan, keep it at 128 or below: the addon caps
+the micro-batch at 128, so above that K and V do not train, and a value that is not a multiple
+of 128 aborts the job.
 
 One job per model at a time: a model with a queued, running or paused job, or
 a cancelled job whose training has not stopped yet, answers \`409 model_busy\`. Training holds the model exclusively, so chat on the
@@ -278,7 +281,7 @@ function resolveHyperparameters(body: FineTuningCreateBody): FineTuningHyperpara
     throw new HttpError(
       400,
       'unsupported_parameter',
-      'batch_size must be "auto": the trainer batches by tokens per sequence, not by examples. When context_length is set it also sets the batch size.'
+      'batch_size must be "auto": the trainer batches by tokens per sequence, not by examples.'
     )
   }
   return {
