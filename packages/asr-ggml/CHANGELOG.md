@@ -12,6 +12,55 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+
+- Parakeet Core ML options in `parakeetConfig`, as flat `coreml*` keys:
+  `coreml: true` lets the engine generate missing sidecars in the background
+  into `coremlCache` (or `QVAC_COREML_CACHE_DIR`) on macOS: the TDT 0.6B v3,
+  CTC 0.6B, Unified 0.6B and EOU encoders, and the Nemotron 3 Diarization and
+  Sortformer v2.1 diarizers. `coreml: false` keeps every call on ggml and
+  ignores shipped sidecars. `coremlUse`, `coremlGenerate`, `coremlWait`,
+  `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs` and
+  `coremlMemoryBudgetBytes` pass the engine's options. Unknown keys and
+  values, and contradictions such as `coreml: false` with
+  `coremlUse: 'require'`, throw `INVALID_CONFIG`.
+- `getCoremlStatus()` returns the live Core ML status of a loaded Parakeet
+  model and of its speaker-attribution diarizer, and `coremlPrewarm({ scope,
+  wait })` requests sidecars after `load()` on a worker thread. `unload()`,
+  `destroy()` and `reload()` stop a waiting prewarm and resolve once it has
+  stopped. Both are Parakeet only.
+- Parakeet `RuntimeStats` report `encoderBackend` (offline ASR) and
+  `diarizerBackend` (batch diarization and speaker-attributed jobs): `'ggml'`,
+  a Core ML label such as `'coreml-ane'`, or `'mixed'`. `coremlPending` is `1`
+  when a call ran on ggml only because its sidecar was still loading.
+
+### Changed
+
+- Parakeet `load()` builds the engine on a worker thread, so the event loop
+  keeps running while the model loads. `run()` and `runStreaming()` reject
+  while the load is in flight. Whisper and MOSS Transcribe still load on the
+  JS thread.
+- Parakeet no longer generates Core ML sidecars from `QVAC_COREML_CACHE_DIR`
+  alone: generation needs `coreml: true`. The variable still sets the cache
+  directory, and sidecars already there are still used unless `coreml` is
+  `false`.
+- Clean Mode with Core ML runs a stage on Core ML only from a dual-mode
+  sidecar next to the GGUF. The engine never generates a Clean Mode encoder,
+  so with `coreml: true` a Clean Mode transcription stays on ggml unless one
+  is staged; `coremlUse: 'require'` without one fails `load()`. The
+  speaker-attribution diarizer still takes the Core ML options.
+- The addon arms the speech library's Core ML exit guard when an instance is
+  created on the main thread, so a process that exits while a sidecar loads
+  waits for that load instead of crashing.
+
+### Fixed
+
+- The docs no longer say `getBackendInfo()` reports `encoderBackend:
+  'coreml'`: it reports the sidecar's label, and only when the sidecar was
+  ready when `load()` returned.
+
 ## [0.20.0] - 2026-12-22
 
 ### Changed

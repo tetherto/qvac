@@ -44,6 +44,7 @@ const PARAKEET_CONFIG_KEYS = [
     "cleanMode",
     "backendsDir",
     "openclCacheDir",
+    ...options_1.COREML_CONFIG_KEYS,
 ];
 const PARAKEET_STREAMING_OPT_KEYS = [
     "chunkMs",
@@ -125,6 +126,7 @@ class ParakeetDriver {
     validateConfig(params = this.params) {
         (0, options_1.validateParakeetBackend)(params.backend);
         (0, options_1.validateSpeakerAttribution)(params.speakerAttribution);
+        (0, options_1.validateCoremlConfig)(params);
         if (params.speakerAttribution && params.streaming) {
             throw new error_1.QvacErrorAddonASRGgml({
                 code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
@@ -189,6 +191,12 @@ class ParakeetDriver {
     getBackendInfo() {
         return this.addon?.getBackendInfo?.() ?? null;
     }
+    getCoremlStatus() {
+        return this.addon?.getCoremlStatus() ?? null;
+    }
+    async coremlPrewarm(options = {}) {
+        return await this._requireAddon().coremlPrewarm(options);
+    }
     run(audio, options = {}) {
         const { includeSpeakerProbabilities, ...other } = options ?? {};
         assertNoRunOptions(other, "parakeet");
@@ -199,6 +207,9 @@ class ParakeetDriver {
                 adds: "includeSpeakerProbabilities must be a boolean",
             });
         }
+        // Refused before the response starts or the source is read: a slow or
+        // open-ended source must not be consumed while the model loads.
+        this.addon?.assertNotLoading();
         // A replaced request (`exclusiveRun: false`) may have buffered audio
         // that never reached native; it must not ride along with this one.
         if (this.ctx.job.active)
@@ -402,6 +413,7 @@ class ParakeetDriver {
             cleanMode: this.params.cleanMode === true,
             backendsDir: this.params.backendsDir,
             openclCacheDir: this.params.openclCacheDir,
+            ...(0, options_1.pickCoremlConfig)(this.params),
         };
     }
     _createAddon(configurationParams) {

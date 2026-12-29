@@ -94,6 +94,7 @@
   },
   "excluded": {
     "runMossTranscribeTest": "Needs QVAC_TEST_MOSS_TRANSCRIBE_GGUF; MOSS-Transcribe models are not in the mobile model manifest, so on a device it could only skip.",
-    "runParakeetNemotronTest": "Needs QVAC_TEST_GGUF_NEMOTRON; Nemotron models are not in the mobile model manifest, so on a device it could only skip."
+    "runParakeetNemotronTest": "Needs QVAC_TEST_GGUF_NEMOTRON; Nemotron models are not in the mobile model manifest, so on a device it could only skip.",
+    "runParakeetAsyncLoadTest": "Desktop only for now: the Core ML case needs QVAC_TEST_NEMOTRON_DIARIZATION_GGUF, which is not in the mobile model manifest, and the load-time case has no device shard or staged model yet."
   }
 }

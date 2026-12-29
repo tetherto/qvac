@@ -1,8 +1,8 @@
 import { END_OF_INPUT } from "../../lib/constants";
-import type { BackendInfo } from "../../lib/types";
-import type { ParakeetSpeakerAttributionConfig } from "./options";
+import type { BackendInfo, CoremlPrewarmResult, CoremlReport, CoremlStatus } from "../../lib/types";
+import { type ParakeetCoremlOptions, type ParakeetSpeakerAttributionConfig } from "./options";
 export type { BackendInfo };
-export interface ParakeetConfigurationParams {
+export interface ParakeetConfigurationParams extends ParakeetCoremlOptions {
     /** Unified native `createInstance` dispatch key. */
     engineType?: string;
     modelPath?: string;
@@ -57,6 +57,17 @@ export interface ParakeetConfigurationParams {
     backendsDir?: string;
     openclCacheDir?: string;
 }
+/** Native Core ML report: the engines' JSON, parsed by the interface. */
+interface NativeCoremlReport {
+    model: string;
+    speakerAttribution?: string;
+}
+export interface CoremlPrewarmOptions {
+    /** Sidecars to request (default `"all"`). */
+    scope?: "none" | "minimal" | "predicted" | "all";
+    /** Settle only once every requested sidecar is ready or has failed. */
+    wait?: boolean;
+}
 export interface StreamingConfig {
     chunkMs?: number;
     historyMs?: number;
@@ -103,8 +114,11 @@ interface StreamingTeardown {
 export interface ParakeetBinding {
     createInstance(owner: ParakeetInterface, configurationParams: ParakeetConfigurationParams, outputCallback: NativeOutputCallback, stateCallback: ParakeetStateCallback | null): object;
     loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-    activate(handle: object | null): void;
+    /** Parakeet loads on a worker thread and returns a Promise. */
+    activate(handle: object | null): Promise<void> | void;
     getBackendInfo(handle: object): BackendInfo | null;
+    getCoremlStatus(handle: object): NativeCoremlReport | null;
+    coremlPrewarm(handle: object, options: CoremlPrewarmOptions): Promise<NativeCoremlReport>;
     runJob(handle: object | null, data: {
         type: "audio";
         input: Float32Array;
@@ -136,6 +150,10 @@ export declare class ParakeetInterface {
     private _bufferedAudio;
     private _bufferedBytes;
     private _config;
+    /** The native handle whose activate() is still running, if any. */
+    private _activatingHandle;
+    /** coremlPrewarm() calls still running; teardown waits for them. */
+    private _pendingPrewarms;
     constructor(binding: ParakeetBinding, configurationParams: ParakeetConfigurationParams, outputCallback: ParakeetOutputCallback, stateCallback?: ParakeetStateCallback | null);
     private _setState;
     private _createNativeInstance;
@@ -148,8 +166,32 @@ export declare class ParakeetInterface {
     private _addonOutputCallback;
     private _emitSyntheticError;
     loadWeights(weightsData: WeightData): Promise<boolean>;
+    /**
+     * Loads the model. The native engine is built on a worker thread, so the
+     * JS event loop keeps running; jobs and streaming sessions are refused
+     * until it settles. Rejects when the load fails, or when `destroyInstance()`
+     * or `reload()` replaced the instance before the load finished.
+     */
     activate(): Promise<void>;
+    /**
+     * Throws while `activate()` runs, so a batch `run()` is refused before it
+     * starts a response or reads any audio.
+     */
+    assertNotLoading(): void;
     getBackendInfo(): BackendInfo | null;
+    /**
+     * The engines' Core ML status, or `null` before the model has loaded
+     * (including while `activate()` runs) and after it is destroyed.
+     */
+    getCoremlStatus(): CoremlReport<CoremlStatus> | null;
+    /**
+     * Requests Core ML sidecars as a prewarm group on a worker thread and
+     * resolves with each engine's group result. Rejects with `INVALID_CONFIG`
+     * for unknown options, and with `FAILED_TO_GET_STATUS` when the model is
+     * not loaded, `destroyInstance()` or `reload()` stopped it, or the native
+     * request fails.
+     */
+    coremlPrewarm(options?: CoremlPrewarmOptions): Promise<CoremlReport<CoremlPrewarmResult>>;
     /**
      * Drops audio buffered for a job that never reached native, because its
      * source failed before end-of-input. Unlike `cancel()`, it emits nothing:

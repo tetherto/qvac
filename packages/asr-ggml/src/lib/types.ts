@@ -206,8 +206,76 @@ export interface ParakeetRuntimeStats extends RuntimeStatsCore {
   decoderUsedCoreml?: number;
   segmentPlanMs?: number;
   assembleMs?: number;
+  /**
+   * After a job with offline transcription: where its encoder ran,
+   * `"ggml"`, a Core ML label (`"coreml-ane"`, `"coreml-all"`,
+   * `"coreml-cpu-gpu"`, `"coreml-cpu"`), or `"mixed"` when calls or windows
+   * ran on both.
+   */
+  encoderBackend?: string;
+  /**
+   * After a job with batch diarization, or a speaker-attributed job: where
+   * the diarization network ran, with the same labels as `encoderBackend`.
+   */
+  diarizerBackend?: string;
+  /**
+   * With either label: 1 when a call in the job ran on ggml only because its
+   * Core ML sidecar was still loading or being generated, else 0.
+   */
+  coremlPending?: number;
   /** Sortformer only: 1 when the v2.1 AOSC speaker cache was active. */
   aoscActive?: number;
+}
+
+/**
+ * One Core ML sidecar in the engine's status, as the engine reports it
+ * (schema 1, snake_case keys).
+ */
+export interface CoremlSidecarStatus {
+  stage?: string;
+  function?: string;
+  /** `queued`, `loading`, `ready`, `failed`, `retired`, `absent`, ... */
+  state?: string;
+  /** `prebuilt`, `cached`, `generated` or `none`. */
+  route?: string;
+  compute_units?: string;
+  label?: string;
+  error?: string | null;
+  error_class?: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * The engine's Core ML status (schema 1). `{}` from builds without Core ML.
+ */
+export interface CoremlStatus {
+  schema?: number;
+  engine?: string;
+  cache_dir?: string;
+  generation?: { supported?: boolean; reason?: string | null };
+  stages?: CoremlSidecarStatus[];
+  [key: string]: unknown;
+}
+
+/** One prewarm request group: success when every sidecar reached ready. */
+export interface CoremlPrewarmResult {
+  group?: string;
+  success?: boolean;
+  /** No sidecar to prepare (no sidecar, no template, or no Core ML build). */
+  nothing_to_prepare?: boolean;
+  slots?: CoremlSidecarStatus[];
+  skipped_route_none?: CoremlSidecarStatus[];
+  [key: string]: unknown;
+}
+
+/**
+ * Core ML state of a loaded Parakeet model: `model` for the model itself,
+ * `speakerAttribution` for its speaker-attribution diarizer when one is
+ * configured.
+ */
+export interface CoremlReport<T> {
+  model: T;
+  speakerAttribution?: T;
 }
 
 /** MOSS uses its native per-transcription counts and timings. */

@@ -296,6 +296,24 @@ void ParakeetModel::validateConfig(const ParakeetConfig& cfg) {
   if (!std::isfinite(cfg.streamingEnergyVadThresholdDb)) {
     throwInvalidConfig("streamingEnergyVadThresholdDb must be finite");
   }
+  const pkt::CoremlOptions& coreml = cfg.coremlOptions;
+  if (cfg.coreml != true &&
+      coreml.generate == pkt::CoremlOptions::Generate::background) {
+    throwInvalidConfig("coremlGenerate 'background' requires coreml: true");
+  }
+  if (cfg.coreml == false && coreml.use != pkt::CoremlOptions::Use::unset &&
+      coreml.use != pkt::CoremlOptions::Use::off) {
+    const bool require = coreml.use == pkt::CoremlOptions::Use::require;
+    throwInvalidConfig(
+        std::string("coreml: false conflicts with coremlUse '") +
+        (require ? "require" : "auto") + "'");
+  }
+  if (coreml.strict_wait_ms.value_or(0) < 0) {
+    throwInvalidConfig("coremlStrictWaitMs must be non-negative");
+  }
+  if (coreml.memory_budget_bytes.value_or(0) < 0) {
+    throwInvalidConfig("coremlMemoryBudgetBytes must be non-negative");
+  }
 }
 
 float ParakeetModel::resolveDiarizationThreshold(const ParakeetConfig& cfg) {
@@ -333,8 +351,35 @@ pkt::EngineOptions ParakeetModel::buildEngineOptions(
   eopts.prewarm_audio_seconds = cfg.prewarmAudioSeconds;
   eopts.long_form_window_frames = cfg.longFormWindowFrames;
   eopts.long_form_context_frames = cfg.longFormContextFrames;
+  eopts.coreml = buildCoremlOptions(cfg);
   eopts.clean_mode = cfg.cleanMode;
   return eopts;
+}
+
+pkt::CoremlOptions
+ParakeetModel::buildCoremlOptions(const ParakeetConfig& cfg) {
+  // coreml: false is ggml only: Core ML off, nothing generated, and no cache
+  // directory to write to. The other options were validated but are not
+  // passed on: a memory budget would still make the engine run a fit.
+  if (cfg.coreml == false) {
+    pkt::CoremlOptions off;
+    off.use = pkt::CoremlOptions::Use::off;
+    off.generate = pkt::CoremlOptions::Generate::never;
+    return off;
+  }
+  pkt::CoremlOptions coreml = cfg.coremlOptions;
+  // An empty directory leaves cache_dir unset, so the engine still falls
+  // back to QVAC_COREML_CACHE_DIR.
+  if (!cfg.coremlCache.empty())
+    coreml.cache_dir = cfg.coremlCache;
+  // coreml: true is the only switch for generation: with it the engine builds
+  // missing sidecars in the background unless coremlGenerate says never;
+  // unset generates nothing, and prebuilt or cached sidecars are still used.
+  if (cfg.coreml != true)
+    coreml.generate = pkt::CoremlOptions::Generate::never;
+  else if (coreml.generate == pkt::CoremlOptions::Generate::unset)
+    coreml.generate = pkt::CoremlOptions::Generate::background;
+  return coreml;
 }
 
 pkt::SortformerStreamingOptions ParakeetModel::buildSortformerStreamingOptions(
@@ -570,28 +615,31 @@ int ParakeetModel::resolveStreamingChunkMs(
 void ParakeetModel::captureBackend() {
   if (!engine_)
     return;
-  backend_device_ = static_cast<int>(engine_->backend_device());
-  backend_name_ = engine_->backend_name();
-  backend_id_ = backendIdFromName(backend_name_);
-  if (backend_id_ == BackendHexagon)
-    backend_device_ = DeviceNpu;
-  backend_gpu_unsupported_ = engine_->gpu_unsupported() ? 1 : 0;
-  backend_description_ =
-      captureBackendDescription(backend_name_, backend_id_, backend_device_);
-  encoder_backend_ = engine_->encoder_backend();
-  encoder_on_coreml_ = engine_->encoder_on_coreml() ? 1 : 0;
-  modelTypeName_ = engine_->model_type();
-  supports_cache_aware_streaming_ = engine_->supports_cache_aware_streaming();
+  std::string message;
+  {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    backend_device_ = static_cast<int>(engine_->backend_device());
+    backend_name_ = engine_->backend_name();
+    backend_id_ = backendIdFromName(backend_name_);
+    if (backend_id_ == BackendHexagon)
+      backend_device_ = DeviceNpu;
+    backend_gpu_unsupported_ = engine_->gpu_unsupported() ? 1 : 0;
+    backend_description_ =
+        captureBackendDescription(backend_name_, backend_id_, backend_device_);
+    encoder_backend_ = engine_->encoder_backend();
+    encoder_on_coreml_ = engine_->encoder_on_coreml() ? 1 : 0;
+    modelTypeName_ = engine_->model_type();
+    supports_cache_aware_streaming_ = engine_->supports_cache_aware_streaming();
 
-  QLOG(
-      logger::Priority::INFO,
-      std::string("Parakeet engine loaded; model_type=") +
-          engine_->model_type() + " backend=" + backend_name_ + " (device=" +
-          (backend_device_ == DeviceNpu   ? "NPU"
-           : backend_device_ == DeviceGpu ? "GPU"
-                                          : "CPU") +
-          ", id=" + std::to_string(backend_id_) + ", gpu='" +
-          backend_description_ + "', encoder=" + encoder_backend_ + ")");
+    message = std::string("Parakeet engine loaded; model_type=") +
+              modelTypeName_ + " backend=" + backend_name_ + " (device=" +
+              (backend_device_ == DeviceNpu   ? "NPU"
+               : backend_device_ == DeviceGpu ? "GPU"
+                                              : "CPU") +
+              ", id=" + std::to_string(backend_id_) + ", gpu='" +
+              backend_description_ + "', encoder=" + encoder_backend_ + ")";
+  }
+  QLOG(logger::Priority::INFO, message);
 }
 
 void ParakeetModel::warnOnGpuFallback() const {
@@ -735,6 +783,9 @@ void ParakeetModel::reset() {
   jobCoremlEncoderCalls_ = 0;
   jobTranscriptionCalls_ = 0;
   jobCoremlDecoderCalls_ = 0;
+  jobEncoderBackend_.clear();
+  jobDiarizerBackend_.clear();
+  jobCoremlPending_ = false;
   cancelGeneration_.store(0, std::memory_order_relaxed);
   activeGeneration_.store(0, std::memory_order_relaxed);
 }
@@ -997,11 +1048,13 @@ ParakeetModel::runAttributedProcess(const Input& input, float offset) {
       sample_rate_,
       options,
       [&] {
-        return diarizer->diarize_samples(
+        auto result = diarizer->diarize_samples(
             input.data(),
             static_cast<int>(input.size()),
             sample_rate_,
             options.diarization);
+        recordDiarizerBackend(result);
+        return result;
       },
       [&](std::span<const float> slice) {
         auto result = asr->transcribe_samples(
@@ -1028,6 +1081,8 @@ void ParakeetModel::recordTranscriptionResult(const pkt::EngineResult& result) {
   ++jobTranscriptionCalls_;
   if (result.decoder_used_coreml)
     ++jobCoremlDecoderCalls_;
+  foldBackendLabel(jobEncoderBackend_, result.encoder_backend);
+  jobCoremlPending_ = jobCoremlPending_ || result.coreml_pending;
 }
 
 void ParakeetModel::recordDiarizationResult(
@@ -1040,6 +1095,100 @@ void ParakeetModel::recordDiarizationResult(
   ++jobEncoderCalls_;
   if (result.encoder_used_coreml)
     ++jobCoremlEncoderCalls_;
+  recordDiarizerBackend(result);
+}
+
+void ParakeetModel::recordDiarizerBackend(
+    const pkt::DiarizationResult& result) {
+  foldBackendLabel(jobDiarizerBackend_, result.encoder_backend);
+  jobCoremlPending_ = jobCoremlPending_ || result.coreml_pending;
+}
+
+void ParakeetModel::foldBackendLabel(
+    std::string& job, const std::string& call) {
+  if (job.empty())
+    job = call;
+  else if (job != call)
+    job = "mixed";
+}
+
+std::optional<ParakeetModel::CoremlReport> ParakeetModel::coremlStatus() const {
+  // try_lock: load() holds the mutex for the whole engine construction,
+  // which can wait for Core ML (coreml.wait "construct"); a status query
+  // must not block behind it.
+  std::unique_lock<std::mutex> lock(engine_mutex_, std::try_to_lock);
+  if (!lock.owns_lock() || !engine_)
+    return std::nullopt;
+  CoremlReport report;
+  report.model = engine_->coreml_status_json();
+  if (attribution_engine_)
+    report.speakerAttribution = attribution_engine_->coreml_status_json();
+  return report;
+}
+
+namespace {
+[[noreturn]] void throwCoremlPrewarmStopped() {
+  throw qvac_errors::StatusError(
+      qvac_errors::general_error::InternalError,
+      "coremlPrewarm: stopped because the model was unloaded");
+}
+} // namespace
+
+ParakeetModel::CoremlReport
+ParakeetModel::coremlPrewarm(pkt::CoremlOptions::Prewarm scope, bool wait) {
+  pkt::Engine* engine = nullptr;
+  pkt::Engine* diarizer = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(engine_mutex_);
+    engine = engine_.get();
+    diarizer = attribution_engine_.get();
+  }
+  if (engine == nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InternalError,
+        "coremlPrewarm: the Parakeet engine is not loaded");
+  }
+  {
+    std::lock_guard<std::mutex> lock(prewarm_mutex_);
+    if (prewarms_stopped_)
+      throwCoremlPrewarmStopped();
+    prewarm_engine_ = engine;
+    prewarm_diarizer_ = diarizer;
+    ++prewarms_in_flight_;
+  }
+  // Called outside the mutex, so cancel() and stopCoremlPrewarms() can still
+  // reach the engines and interrupt a waiting prewarm. The caller keeps this
+  // model (and so the engines) alive until the call returns.
+  CoremlReport report;
+  try {
+    report.model = engine->coreml_prewarm(scope, wait);
+    if (diarizer != nullptr)
+      report.speakerAttribution = diarizer->coreml_prewarm(scope, wait);
+  } catch (...) {
+    finishCoremlPrewarm();
+    throw;
+  }
+  if (finishCoremlPrewarm())
+    throwCoremlPrewarmStopped();
+  return report;
+}
+
+bool ParakeetModel::finishCoremlPrewarm() {
+  std::lock_guard<std::mutex> lock(prewarm_mutex_);
+  --prewarms_in_flight_;
+  return prewarms_stopped_;
+}
+
+void ParakeetModel::stopCoremlPrewarms() {
+  std::lock_guard<std::mutex> lock(prewarm_mutex_);
+  prewarms_stopped_ = true;
+  // The engines stay alive while a prewarm is in flight, and their cancel()
+  // only sets a flag that the prewarm's wait polls.
+  if (prewarms_in_flight_ == 0)
+    return;
+  prewarm_engine_->cancel();
+  if (prewarm_diarizer_ != nullptr)
+    prewarm_diarizer_->cancel();
 }
 
 std::string ParakeetModel::runSortformerProcess(
@@ -1520,12 +1669,15 @@ RuntimeStats ParakeetModel::runtimeStats() const {
 
   // Active backend captured at load(): backendDevice is the device class
   // (0 = CPU, 1 = GPU); backendId identifies the GPU backend family.
-  stats.emplace_back("backendDevice", static_cast<int64_t>(backend_device_));
-  stats.emplace_back("backendId", static_cast<int64_t>(backend_id_));
-  stats.emplace_back(
-      "gpuUnsupported", static_cast<int64_t>(backend_gpu_unsupported_));
-  stats.emplace_back(
-      "encoderOnCoreml", static_cast<int64_t>(encoder_on_coreml_));
+  {
+    std::lock_guard<std::mutex> lock(backend_mutex_);
+    stats.emplace_back("backendDevice", static_cast<int64_t>(backend_device_));
+    stats.emplace_back("backendId", static_cast<int64_t>(backend_id_));
+    stats.emplace_back(
+        "gpuUnsupported", static_cast<int64_t>(backend_gpu_unsupported_));
+    stats.emplace_back(
+        "encoderOnCoreml", static_cast<int64_t>(encoder_on_coreml_));
+  }
   if (jobEncoderCalls_ > 0) {
     stats.emplace_back(
         "encoderUsedCoreml",
@@ -1537,6 +1689,16 @@ RuntimeStats ParakeetModel::runtimeStats() const {
         "decoderUsedCoreml",
         static_cast<int64_t>(
             jobCoremlDecoderCalls_ == jobTranscriptionCalls_ ? 1 : 0));
+  }
+  // Per-job backend labels: "ggml", a Core ML label ("coreml-ane",
+  // "coreml-all", ...) or "mixed", present once a call of that kind ran.
+  if (!jobEncoderBackend_.empty())
+    stats.emplace_back("encoderBackend", jobEncoderBackend_);
+  if (!jobDiarizerBackend_.empty())
+    stats.emplace_back("diarizerBackend", jobDiarizerBackend_);
+  if (!jobEncoderBackend_.empty() || !jobDiarizerBackend_.empty()) {
+    stats.emplace_back(
+        "coremlPending", static_cast<int64_t>(jobCoremlPending_ ? 1 : 0));
   }
   if (isDiarization()) {
     stats.emplace_back("aoscActive", aoscActive_);
