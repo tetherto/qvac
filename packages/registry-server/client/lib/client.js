@@ -9,6 +9,7 @@ const Logger = require('./logger')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
 const { resolveSwarmOpts, createSwarm, liftPeerCap, forgetSuspendedQueue } = require('./swarm')
+const PartialFile = require('./partial-file')
 const IdEnc = require('hypercore-id-encoding')
 const path = require('#path')
 const fs = require('#fs')
@@ -333,6 +334,27 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
+  // Null unless the download is `linear` and writes a file.
+  async _openPartialFile(core, pointer, sha256, options) {
+    if (!options.linear || !options.outputFile) return null
+    const { blockOffset } = pointer
+    const files = (this._partialFiles ??= new Set())
+    const file = new PartialFile(core, { byteOffset: 0, ...pointer }, options.outputFile, {
+      sha256,
+      logger: this.logger,
+      stepBytes: this._saveStepBytes,
+      // Another download of the same blob still needs its blocks.
+      mayDeleteBlocks: () =>
+        ![...files].some(
+          (other) =>
+            other !== file && other.pointer.blockOffset === blockOffset && other.core.id === core.id
+        )
+    })
+    await file.open(options.signal)
+    files.add(file)
+    return file
+  }
+
   async _getBlobsCore(blobsCoreKey) {
     const keyBuffer = this._decodeCoreKey(blobsCoreKey)
 
@@ -543,6 +565,7 @@ class QVACRegistryClient extends ReadyResource {
     validateSignal(options)
 
     let core, blobs, blockStart, blockEnd, rangeDownload, storage
+    let file = null
 
     try {
       this.logger.info('Downloading model', { path, source })
@@ -589,16 +612,21 @@ class QVACRegistryClient extends ReadyResource {
 
       const totalSize = model.blobBinding.byteLength
 
-      rangeDownload = core.download({
-        start: model.blobBinding.blockOffset,
-        length: model.blobBinding.blockLength
-      })
+      const expected = model.blobBinding.sha256 || model.sha256
+      file = await this._openPartialFile(core, model.blobBinding, expected, options)
+      rangeDownload =
+        file ||
+        core.download({
+          start: model.blobBinding.blockOffset,
+          length: model.blobBinding.blockLength
+        })
 
       let artifact
       if (options.outputFile) {
+        let sha256
         const lift = { release: null, received: 0, checked: 0, stopCounting: null }
         try {
-          await withRetry(
+          sha256 = await withRetry(
             () =>
               this._widenOnTimeout(core, model.blobBinding, options, lift, storage, () =>
                 this._streamBlobToFile(
@@ -607,7 +635,8 @@ class QVACRegistryClient extends ReadyResource {
                   model.blobBinding,
                   options.outputFile,
                   options,
-                  storage
+                  storage,
+                  file
                 )
               ),
             {
@@ -626,9 +655,12 @@ class QVACRegistryClient extends ReadyResource {
           if (lift.stopCounting) lift.stopCounting()
           if (lift.release) lift.release()
         }
-        artifact = { path: options.outputFile, totalSize }
+        artifact = { path: options.outputFile, totalSize, ...(sha256 && { sha256 }) }
 
-        await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
+        const release = this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
+        // Compacting the store can take tens of seconds on a phone. `close()` and the next
+        // download of this blob wait for it.
+        if (!file) await release
       } else {
         const timeout = readTimeout(options)
         if (options.signal?.aborted) throw new Error('Download cancelled')
@@ -652,11 +684,11 @@ class QVACRegistryClient extends ReadyResource {
       const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading model', error)
       if (storage) storage.stop()
-      await this._removePartialOnStorageFull(error, options, storage)
+      const clearBlocks = this._shouldClearBlocksAfterError(options)
+      if (!file) await this._removePartialOnStorageFull(error, options, storage)
 
-      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
-        clearBlocks: this._shouldClearBlocksAfterError(options)
-      })
+      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
+      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
 
       throw error
     }
@@ -682,6 +714,7 @@ class QVACRegistryClient extends ReadyResource {
     validateSignal(options)
 
     let core, blobs, blockStart, blockEnd, rangeDownload, storage
+    let file = null
 
     try {
       this.logger.info('Downloading blob directly', {
@@ -726,19 +759,31 @@ class QVACRegistryClient extends ReadyResource {
       }
       const totalSize = blobBinding.byteLength
 
-      rangeDownload = core.download({
-        start: pointer.blockOffset,
-        length: pointer.blockLength
-      })
+      file = await this._openPartialFile(core, pointer, blobBinding.sha256, options)
+      rangeDownload =
+        file ||
+        core.download({
+          start: pointer.blockOffset,
+          length: pointer.blockLength
+        })
 
       let artifact
       if (options.outputFile) {
+        let sha256
         const lift = { release: null, received: 0, checked: 0, stopCounting: null }
         try {
-          await withRetry(
+          sha256 = await withRetry(
             () =>
               this._widenOnTimeout(core, pointer, options, lift, storage, () =>
-                this._streamBlobToFile(blobs, core, pointer, options.outputFile, options, storage)
+                this._streamBlobToFile(
+                  blobs,
+                  core,
+                  pointer,
+                  options.outputFile,
+                  options,
+                  storage,
+                  file
+                )
               ),
             {
               maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
@@ -754,9 +799,12 @@ class QVACRegistryClient extends ReadyResource {
           if (lift.stopCounting) lift.stopCounting()
           if (lift.release) lift.release()
         }
-        artifact = { path: options.outputFile, totalSize }
+        artifact = { path: options.outputFile, totalSize, ...(sha256 && { sha256 }) }
 
-        await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
+        const release = this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
+        // Compacting the store can take tens of seconds on a phone. `close()` and the next
+        // download of this blob wait for it.
+        if (!file) await release
       } else {
         const timeout = readTimeout(options)
         if (options.signal?.aborted) throw new Error('Download cancelled')
@@ -777,11 +825,11 @@ class QVACRegistryClient extends ReadyResource {
       const error = (!options.signal?.aborted && storageFullError(err)) || err
       this.logger.error('Error downloading blob directly', error)
       if (storage) storage.stop()
-      await this._removePartialOnStorageFull(error, options, storage)
+      const clearBlocks = this._shouldClearBlocksAfterError(options)
+      if (!file) await this._removePartialOnStorageFull(error, options, storage)
 
-      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
-        clearBlocks: this._shouldClearBlocksAfterError(options)
-      })
+      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
+      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
 
       throw error
     }
@@ -995,6 +1043,12 @@ class QVACRegistryClient extends ReadyResource {
 
     // Hypercore can commit in-flight responses after a range is destroyed.
     if (rangeDownload) rangeDownload.destroy()
+    if (this._partialFiles?.delete(rangeDownload)) {
+      await rangeDownload.saving
+      // Only `close()` waits for it.
+      const { compacting } = rangeDownload
+      if (compacting) this._trackRelease(rangeDownload, compacting)
+    }
 
     if (!clearBlocks && blockStart !== undefined) {
       this.logger.info('Keeping blob blocks for resume', { start: blockStart, end: blockEnd })
@@ -1085,6 +1139,8 @@ class QVACRegistryClient extends ReadyResource {
   async _clearBlobBlocks(core, start, end, { strict = false } = {}) {
     try {
       const cleared = await core.clear(start, end, { diff: true })
+      // Otherwise a later download takes a finished file of the same name for a partial one.
+      await core.setUserData(PartialFile.recordKey(start), null)
       await core.compact()
       this.logger.info('Cleared blob blocks from corestore', {
         start,
@@ -1097,11 +1153,12 @@ class QVACRegistryClient extends ReadyResource {
     }
   }
 
-  async _streamBlobToFile(blobs, core, blobPointer, filePath, options, storage) {
-    const { cachedBlocks, totalBlocks, totalBytes } = await this._checkBlobProgress(
-      core,
-      blobPointer
-    )
+  // With a PartialFile, adds the blocks it lacks and resolves with its SHA-256.
+  async _streamBlobToFile(blobs, core, blobPointer, filePath, options, storage, file = null) {
+    const pointer = file ? file.rest : blobPointer
+    const stored = await this._checkBlobProgress(core, pointer)
+    const { blockLength: totalBlocks, byteLength: totalBytes } = blobPointer
+    const cachedBlocks = totalBlocks - pointer.blockLength + stored.cachedBlocks
 
     this.logger.debug('Blob progress before download', {
       cachedBlocks,
@@ -1151,19 +1208,22 @@ class QVACRegistryClient extends ReadyResource {
     if (storage.error && !options.signal?.aborted) throw storage.error
     if (options.signal?.aborted) throw new Error('Download cancelled')
 
+    const writeStream = file ? await file.start() : fs.createWriteStream(filePath)
     core.on('download', progressHandler)
+    const rangeDownload =
+      file ||
+      core.download({
+        start: blobPointer.blockOffset,
+        length: blobPointer.blockLength
+      })
 
-    const rangeDownload = core.download({
-      start: blobPointer.blockOffset,
-      length: blobPointer.blockLength
-    })
-
-    const stream = blobs.createReadStream(blobPointer, {
+    const stream = blobs.createReadStream(pointer, {
       wait: true,
-      timeout: readTimeout(options)
+      timeout: readTimeout(options),
+      // The default also requests blocks far ahead of the ones read.
+      ...(file && { prefetch: false })
     })
 
-    const writeStream = fs.createWriteStream(filePath)
     storage.openedOutput = true
     const writerClosed = new Promise((resolve) => writeStream.once('close', resolve))
     let onAbort = null
@@ -1177,7 +1237,8 @@ class QVACRegistryClient extends ReadyResource {
           reject(storage.error || storageFullError(err) || err)
         }
 
-        stream.pipe(writeStream)
+        if (file) file.pipe(stream, writeStream)
+        else stream.pipe(writeStream)
         writeStream.on('finish', resolve)
         writeStream.on('error', onError)
         stream.on('error', onError)
@@ -1210,7 +1271,12 @@ class QVACRegistryClient extends ReadyResource {
       core.off('download', progressHandler)
       storage.onFull = null
     }
-    if (!failed) return
+    if (!failed) {
+      if (!file) return
+      const sha256 = await file.finish()
+      if (sha256) return sha256
+      return this._streamBlobToFile(blobs, core, blobPointer, filePath, options, storage, file)
+    }
     // A block that failed to store while the writer closed still means a full disk,
     // not a timeout worth retrying.
     throw (!options.signal?.aborted && storage.error) || failure
@@ -1264,6 +1330,8 @@ class QVACRegistryClient extends ReadyResource {
       this._metadataReady = null
     }
 
+    // A release that ends can leave a compaction to wait for.
+    while (this._pendingReleases?.size) await Promise.allSettled(this._pendingReleases.values())
     await this._teardown()
     this.logger.debug('QVACRegistryClient closed')
   }

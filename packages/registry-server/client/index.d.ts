@@ -61,6 +61,8 @@ export interface QVACDownloadedArtifactStream {
 
 export interface QVACDownloadedArtifactPath {
   path: string
+  /** With `linear`: SHA-256 of the written bytes, in lower-case hex. Compare it with the registry's. */
+  sha256?: string
 }
 
 export type QVACDownloadedArtifact = QVACDownloadedArtifactStream | QVACDownloadedArtifactPath
@@ -82,7 +84,15 @@ export interface QVACDownloadOptions {
     totalBlocks: number
   }) => void
   signal?: AbortSignal
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
+  /**
+   * With `outputFile`, whether to download blocks from the start of the file to its end
+   * (default `false`: in random order), so that it is written and hashed as they arrive.
+   * With the blob's `sha256`, blocks also leave the corestore once they are in the file,
+   * and the next download with the same file name, in any folder, continues the partial
+   * file. A cancel can then delete a different file of that name.
+   */
+  linear?: boolean
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 
@@ -97,7 +107,15 @@ export interface QVACBlobDownloadOptions {
     totalBlocks: number
   }) => void
   signal?: AbortSignal
-  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). Pass `false` to keep them so the download can resume. */
+  /**
+   * With `outputFile`, whether to download blocks from the start of the file to its end
+   * (default `false`: in random order), so that it is written and hashed as they arrive.
+   * With the blob's `sha256`, blocks also leave the corestore once they are in the file,
+   * and the next download with the same file name, in any folder, continues the partial
+   * file. A cancel can then delete a different file of that name.
+   */
+  linear?: boolean
+  /** With `outputFile`, whether to clear cached blocks when `signal` aborts (default `true`). With `linear`, also deletes the partial file. Pass `false` to keep them so the download can resume. */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 
