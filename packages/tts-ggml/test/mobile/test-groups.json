@@ -89,6 +89,7 @@
     "runMossSfxTest": "MOSS-SoundEffect (a diffusion model) is desktop-scoped.",
     "runMossSpeechTest": "MOSS-Speech (a 9B model) is desktop-scoped.",
     "runCosyvoice3CloneTest": "The s3tok/campplus add-on GGUFs for CosyVoice3 cloning ship for desktop only.",
-    "runFabricControlsTest": "Covers desktop GPU speech-token replay and local Pocket bundles; device shards already synthesize with Supertonic and CosyVoice3."
+    "runFabricControlsTest": "Covers desktop GPU speech-token replay and local Pocket bundles; device shards already synthesize with Supertonic and CosyVoice3.",
+    "runCoremlExitTest": "Spawns child processes from a re-signed copy of the Bare runtime, which only desktop macOS allows."
   }
 }

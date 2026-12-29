@@ -246,3 +246,8 @@ void syncFitResult;
 void ASRGgml.assessFit({ engine: "moss-transcribe", modelPath: "/models/moss.gguf" });
 // @ts-expect-error MOSS requires a model path.
 void ASRGgml.assessFit({ engine: "moss-transcribe", audioSeconds: 30 });
+
+const coremlDrained: Promise<boolean> = ASRGgml.coremlShutdownForExit(5000);
+// @ts-expect-error coremlShutdownForExit takes a timeout in milliseconds.
+void ASRGgml.coremlShutdownForExit();
+void coremlDrained;

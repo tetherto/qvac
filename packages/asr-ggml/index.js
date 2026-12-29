@@ -7,6 +7,7 @@ const infer_base_1 = require("@qvac/infer-base");
 const error_1 = require("./lib/error");
 const constants_1 = require("./lib/constants");
 const fit_1 = require("./lib/fit");
+const coremlExit_1 = require("./lib/coremlExit");
 const types_1 = require("./lib/types");
 const driver_1 = require("./engines/whisper/driver");
 const driver_2 = require("./engines/parakeet/driver");
@@ -403,5 +404,6 @@ class ASRGgml {
 (function (ASRGgml) {
     ASRGgml.BackendId = types_1.BackendId;
     ASRGgml.assessFit = fit_1.assessFit;
+    ASRGgml.coremlShutdownForExit = coremlExit_1.coremlShutdownForExit;
 })(ASRGgml || (ASRGgml = {}));
 module.exports = ASRGgml;

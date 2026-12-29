@@ -30,6 +30,10 @@ async function runChatterboxSpeedTest (options = {}) { // eslint-disable-line no
   return runIntegrationModule('../integration/chatterbox-speed.test.js', options)
 }
 
+async function runCoremlExitTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/coreml-exit.test.js', options)
+}
+
 async function runCosyvoice3CloneTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/cosyvoice3-clone.test.js', options)
 }
@@ -133,6 +137,7 @@ module.exports = {
   runChatterboxKvCacheGpuTest,
   runChatterboxMtlTest,
   runChatterboxSpeedTest,
+  runCoremlExitTest,
   runCosyvoice3CloneTest,
   runCosyvoice3LavasrTest,
   runCosyvoice3Test,

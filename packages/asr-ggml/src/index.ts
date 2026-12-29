@@ -22,6 +22,7 @@ import {
   type ParakeetFitRequest,
   type WhisperFitRequest,
 } from "./lib/fit";
+import { coremlShutdownForExit as coremlShutdownForExitImpl } from "./lib/coremlExit";
 import {
   BackendId as BackendIdEnum,
   type ASRRunOutput,
@@ -667,6 +668,7 @@ namespace ASRGgml {
   export import BackendId = BackendIdEnum;
 
   export const assessFit = assessFitImpl;
+  export const coremlShutdownForExit = coremlShutdownForExitImpl;
   export type ParakeetSpeakerAttributionConfig =
     ParakeetSpeakerAttributionConfigShape;
 }
