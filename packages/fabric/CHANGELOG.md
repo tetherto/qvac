@@ -1,12 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.41.1] - 2026-12-29
 
 ### Added
 
 - Package the Bergamot and IndicTrans static archives with each Fabric host and
   expose their CMake targets through the Fabric SDK without shipping their
-  private dependency headers ([#6318](https://github.com/tetherto/qvac/pull/6318)).
+  private dependency headers. The `qvac-fabric` port stays at `12429.5.0`
+  ([#6318](https://github.com/tetherto/qvac/pull/6318)).
 
 ## [0.41.0] - 2026-12-21
 
