@@ -1097,6 +1097,28 @@ describe('openaiResponsesInputToHistory', () => {
     assert.equal(h[0]!.content, 'a')
   })
 
+  it('keeps the text of assistant messages sent back as output_text', () => {
+    const h = openaiResponsesInputToHistory(
+      [
+        { role: 'user', content: 'Name my cat.' },
+        {
+          type: 'message',
+          id: 'msg_1',
+          status: 'completed',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'Mochi', annotations: [] }]
+        },
+        { role: 'user', content: 'Which name was it?' }
+      ],
+      undefined
+    )
+    assert.deepEqual(h, [
+      { role: 'user', content: 'Name my cat.' },
+      { role: 'assistant', content: 'Mochi' },
+      { role: 'user', content: 'Which name was it?' }
+    ])
+  })
+
   it('maps function_call_output to tool role', () => {
     const h = openaiResponsesInputToHistory(
       [{ type: 'function_call_output', output: '{"ok":true}' }],
@@ -1405,6 +1427,23 @@ describe('historyPrefixFromStoredResponse', () => {
     assert.deepEqual(prefix, [
       { role: 'user', content: 'u' },
       { role: 'assistant', content: 'assistant reply' }
+    ])
+  })
+
+  it('keeps output_text messages from the stored input', () => {
+    const prefix = historyPrefixFromStoredResponse({
+      inputItems: [
+        { role: 'user', content: 'Name my cat.' },
+        { role: 'assistant', content: [{ type: 'output_text', text: 'Mochi' }] },
+        { role: 'user', content: 'Which name was it?' }
+      ],
+      responseObject: { output: [], output_text: 'Mochi.' }
+    })
+    assert.deepEqual(prefix, [
+      { role: 'user', content: 'Name my cat.' },
+      { role: 'assistant', content: 'Mochi' },
+      { role: 'user', content: 'Which name was it?' },
+      { role: 'assistant', content: 'Mochi.' }
     ])
   })
 
