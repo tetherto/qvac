@@ -26,6 +26,7 @@ interface Params {
 }
 
 const STEP_TIMEOUT_MS = 20_000
+const EXIT_TIMEOUT_MS = 60_000
 /** The replacement starts and loads every model again. */
 const RESTORE_TIMEOUT_MS = 60_000
 
@@ -120,6 +121,19 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
     await session.heartbeat()
 
     process.kill(crashed, params.signal)
+    // On Linux a process can outlive a fault by over 20 s with a model loaded, probably while its
+    // core is dumped. Its connection stays open until then, so no client can report the loss.
+    const left = await waitForBareChildren(
+      process.pid,
+      (pids) => !pids.includes(crashed),
+      EXIT_TIMEOUT_MS
+    )
+    if (left.includes(crashed)) {
+      return {
+        passed: false,
+        output: `worker ${crashed} still runs ${EXIT_TIMEOUT_MS}ms after ${params.signal}`
+      }
+    }
 
     const streamError = await within(streamEnd, 'the open stream ending')
     if (!(streamError instanceof WorkerCrashedError)) {
