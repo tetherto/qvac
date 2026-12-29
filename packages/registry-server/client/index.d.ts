@@ -134,14 +134,14 @@ export interface QVACBlobBlocksDownloadOptions {
     totalBlocks: number
   }) => void
   signal?: AbortSignal
-  /** Whether to clear the fetched blocks when `signal` aborts (default `true`). */
+  /** Whether to clear the blob's blocks when `signal` aborts, also those stored earlier (default `true`). */
   clearBlocksOnCancel?: boolean | (() => boolean)
 }
 
 export type QVACBlobRange = Pick<QVACBlobBinding, 'coreKey' | 'blockOffset' | 'blockLength'>
 
 export interface QVACUnseedOptions {
-  /** Delete the blob's blocks after it stops being served (default `true`). */
+  /** Delete the blob's blocks (default `true`). Kept ones can still be fetched while another blob is seeded. */
   clearBlocks?: boolean
 }
 
