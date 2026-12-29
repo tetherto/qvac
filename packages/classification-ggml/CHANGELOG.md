@@ -7,10 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.51.0] - 2026-12-29
 
 ### Changed
 
+- `@qvac/fabric` dependency bumped `^0.41.0` -> `^0.42.0`, which carries
+  `qvac-fabric` `12429.5.0` -> `12429.6.0` ([#6496](https://github.com/tetherto/qvac/pull/6496)).
+  The runtime improves Qwen4 and DFlash2 on Metal and Vulkan, fixes BF16
+  copies and unaligned CUDA inputs, and packages Bergamot and IndicTrans.
+  The source release also updates speech and diffusion engines. Mobile
+  development and peer dependencies move to `^0.42.0` together.
+- Rebuild native addons for the changes to `common_params` and
+  `common_speculative_deferred_seq`. All addons in a process must use the
+  same Fabric minor. Update RPC clients and servers together from protocol
+  124 to 126. Mobile apps must update `@qvac/fabric` and the matching
+  Android or iOS package together.
+- This package needed no code change for the new Fabric runtime.
 - WorldGround3D now runs on the Fabric vision engine ([#6427](https://github.com/tetherto/qvac/pull/6427)).
   `infer()` drops detections with non-finite scores, reference points or 2D
   boxes. For category and referring queries, only valid 3D boxes count toward
