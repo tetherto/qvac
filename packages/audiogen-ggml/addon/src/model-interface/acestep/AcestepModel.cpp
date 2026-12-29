@@ -136,6 +136,20 @@ void AcestepModel::reload() {
 
 void AcestepModel::cancel() const { cancellation_.request(); }
 
+std::optional<std::string> AcestepModel::coremlStatus() const {
+  std::lock_guard lk(engineMu_);
+  if (!engine_)
+    return std::nullopt;
+  return engine_->coreml_status();
+}
+
+std::optional<std::string> AcestepModel::coremlConstruction() const {
+  std::lock_guard lk(engineMu_);
+  if (!engine_)
+    return std::nullopt;
+  return engine_->coreml_construction();
+}
+
 std::any AcestepModel::process(const std::any& input) {
   const auto& in = std::any_cast<const AnyInput&>(input);
   if (in.understand)
@@ -324,6 +338,8 @@ AcestepModel::Output AcestepModel::generate(const AnyInput& in) {
 
   Output out;
   out.lrc = result.metadata.lrc;
+  out.vaeBackend = result.vae_backend;
+  out.coremlPending = result.coreml_pending;
   // Text generations and edit plans both fill GenerateMetadata; an empty
   // result (an engine-side cancel) carries only defaults, so report none.
   if (!result.pcm.empty()) {

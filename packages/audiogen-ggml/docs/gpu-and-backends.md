@@ -60,7 +60,9 @@ include Hexagon.
 Apple builds enable the native Core ML sidecar support. Each engine uses it
 differently:
 
-- ACE-Step discovers a VAE sidecar next to its GGUF; see
+- ACE-Step uses a VAE decoder sidecar prebuilt next to its GGUF, or, with
+  `coreml: true`, generates one from the GGUF on macOS 15 or later
+  (`coreml: false` keeps it on ggml); see
   [Core ML VAE sidecar](ace-step.md#core-ml-vae-sidecar).
 - MiniMax-Music3 takes a compiled conditioner sidecar, or a full Core ML
   profile on macOS; see

@@ -30,6 +30,12 @@ class AudioGenInterface {
     async cancel() {
         return this._binding.cancel(this._handle);
     }
+    async coremlStatus() {
+        return this._binding.coremlStatus(this._handle);
+    }
+    async coremlConstruction() {
+        return this._binding.coremlConstruction(this._handle);
+    }
     async destroyInstance() {
         if (this._handle === null)
             return;

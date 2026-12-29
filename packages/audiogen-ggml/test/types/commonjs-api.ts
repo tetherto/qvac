@@ -17,7 +17,13 @@ import {
   type AudiogenMinimaxDevice,
   type AudiogenMinimaxCoreMLComputeUnits,
   type AudiogenOutputChunk,
-  type AudiogenStats
+  type AudiogenStats,
+  type AudiogenCoremlConfig,
+  type AudiogenCoremlGroupResult,
+  type AudiogenCoremlOptions,
+  type AudiogenCoremlStatus,
+  type AudiogenFitCoreml,
+  type AudiogenVaeBackend
 } from '../../index'
 
 type InvalidEngineIsAllowed = 'invalid-engine' extends Parameters<typeof detectEngineType>[1]
@@ -156,3 +162,48 @@ void selectedAcestep
 void selectedFit
 void conditionerMinimax
 void conditionerFit
+
+const coremlOptions: AudiogenCoremlOptions = {
+  coremlUse: 'require',
+  coremlGenerate: 'background',
+  coremlWait: 'construct',
+  coremlPrewarm: 'all',
+  coremlComputeUnits: 'cpu_and_ane',
+  coremlStrictWaitMs: 0,
+  coremlMemoryBudgetBytes: 1024,
+  coremlMemoryDegrade: false
+}
+const generatedAcestep = new AudioGen({
+  files: { modelDir: '/models/acestep' },
+  config: { coreml: true, coremlCache: '/cache/coreml', ...coremlOptions }
+})
+const ggmlOnlyAcestep = new AudioGen({
+  files: { modelDir: '/models/acestep' },
+  config: { coreml: false }
+})
+// @ts-expect-error compute units use the engine's lower-case vocabulary
+const invalidAcestepUnits: AudiogenCoremlOptions = { coremlComputeUnits: 'CPU_AND_NE' }
+// @ts-expect-error the advanced options are flat keys, not a coreml object
+const nestedCoreml: AudiogenCoremlConfig = { coreml: { coremlWait: 'call' } }
+async function coremlReport(): Promise<[AudiogenCoremlStatus | null, AudiogenCoremlGroupResult | null]> {
+  return [await generatedAcestep.getCoremlStatus(), await generatedAcestep.getCoremlConstruction()]
+}
+function vaeOf(stats: AudiogenStats): [AudiogenVaeBackend | undefined, boolean | undefined] {
+  return [stats.vaeBackend, stats.coremlPending]
+}
+async function coremlFit(): Promise<AudiogenFitCoreml | undefined> {
+  const fit = await assessFit({
+    modelsDir: '/models/acestep',
+    coreml: true,
+    coremlCache: '/cache/coreml',
+    coremlMemoryBudgetBytes: 1024
+  })
+  return fit.coreml
+}
+void generatedAcestep
+void ggmlOnlyAcestep
+void invalidAcestepUnits
+void nestedCoreml
+void coremlReport
+void vaeOf
+void coremlFit
