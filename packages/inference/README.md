@@ -84,6 +84,8 @@ shows explicit registration and cleanup with `@qvac/ggml-rpc-server`.
 
 Translating with a completion model also needs `@qvac/langdetect-text`, which
 resolves language names and detects the source language when `from` is omitted.
+Supertonic 3 uses the same peer for [automatic language selection](docs/configuration.md),
+but not for explicit language codes.
 
 ## MOSS engines and memory fit
 

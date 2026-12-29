@@ -1,5 +1,6 @@
 import type { PluginHandlerContext } from '@/schemas/plugin'
-import type { AbortSignal } from 'bare-abort-controller'
+import type { RequestContext } from '@/runtime/index'
+import { autoLanguage, selectStreamLanguage } from './supertonic-language'
 import { getModel } from '@/runtime/model-registry'
 import { textToSpeechStreamRequestSchema, type TextToSpeechStreamRequest } from '@/schemas/index'
 import Buffer from 'bare-buffer'
@@ -34,36 +35,26 @@ import {
 // model's slot until the client wrote more text, and then synthesise it.
 async function* untilAborted<T>(
   source: AsyncIterable<T>,
-  signal: AbortSignal
+  { signal, scope }: RequestContext
 ): AsyncGenerator<T, void, unknown> {
   const iterator = source[Symbol.asyncIterator]()
-  const aborted = new Promise<IteratorResult<T>>((resolve) => {
+  const stopped = new Promise<IteratorResult<T>>((resolve) => {
     const end = () => resolve({ done: true, value: undefined })
+    // A failed language switch can also leave a lookahead read pending.
+    scope.defer(end)
     if (signal.aborted) end()
     else signal.addEventListener('abort', end, { once: true })
   })
   try {
     while (true) {
-      const next = await Promise.race([iterator.next(), aborted])
+      const next = await Promise.race([iterator.next(), stopped])
       if (next.done) return
       yield next.value
     }
   } finally {
-    const returned = iterator.return?.()
-    if (returned !== undefined) {
-      // When the abort won the race above, the `iterator.next()` it raced is
-      // still pending — the client is idle inside `for await (const buf of
-      // inputStream)`. An async generator queues `return()` behind that
-      // outstanding `next()`, so awaiting here would not settle until the
-      // client sends more text or closes the stream, which is exactly what an
-      // idle cancel cannot count on. Blocking would keep this generator alive,
-      // so `runStreaming`'s text source would never end, the op would never
-      // return, and the model's single concurrency slot would stay held. Let
-      // the cleanup settle on its own in that case, and keep awaiting it on
-      // the ordinary paths, where no `next()` is outstanding.
-      if (signal.aborted) void Promise.resolve(returned).catch(() => {})
-      else await returned
-    }
+    // On cancel or teardown, return() queues behind the client's pending
+    // next(). Waiting for another write would hold the model slot forever.
+    if (iterator.return) await Promise.race([stopped, iterator.return()])
   }
 }
 
@@ -192,10 +183,19 @@ export async function* textToSpeechStream(
     )
   }
 
-  const textSource = untilAborted(buffersToUtf8Fragments(inputStream), ctx.signal)
-  const streamOpts = buildRunStreamingOptions(request, parlerJobOptions, voiceJobOptions)
+  const fragments = untilAborted(buffersToUtf8Fragments(inputStream), ctx)
+  const select = autoLanguage(model)
+  const { source, ...autoOptions } = select
+    ? await selectStreamLanguage(select, fragments, request, ctx)
+    : { source: fragments }
+  if (ctx.signal.aborted) return { ...buildStreamResult(0), cancelled: true }
+
+  const streamOpts = {
+    ...buildRunStreamingOptions(request, parlerJobOptions, voiceJobOptions),
+    ...autoOptions
+  }
   const response = await model.runStreaming(
-    textSource,
+    source,
     Object.keys(streamOpts).length > 0 ? streamOpts : undefined
   )
 

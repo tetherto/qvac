@@ -22,7 +22,7 @@ const ttsSteps = (dependency: string): Step[] => [
 ]
 
 /** Empty text is refused. */
-const ttsRefusesEmptyText = (dependency: string): Step[] => [
+const ttsRefusesEmptyText = (dependency: string, matchError = false): Step[] => [
   { useModel: { deps: [dependency], as: 'model' } },
   {
     callError: {
@@ -38,7 +38,9 @@ const ttsRefusesEmptyText = (dependency: string): Step[] => [
     }
   },
   { project: { from: '$err', path: 'message', as: 'message' } },
-  { assert: { on: '$message', named: 'nonEmptyText' } }
+  matchError
+    ? { assert: { on: '$message', use: 'expectation' } }
+    : { assert: { on: '$message', named: 'nonEmptyText' } }
 ]
 
 /** A request refused by schema validation, before any model is involved. */
@@ -60,17 +62,6 @@ const ttsRejectsRequest = (): Step[] => [
   { project: { from: '$err', path: 'message', as: 'message' } },
   { assert: { on: '$message', use: 'expectation' } }
 ]
-
-/**
- * Tests whose body compares two runs against each other -- a sample rate against another sample
- * rate, an emotion against the same emotion. One call is not what they are about, so they carry
- * their own bodies below.
- */
-const TTS_COMPARISONS = new Set([
-  'tts-supertonic-output-sample-rate',
-  'tts-parler-emotion-conditioning',
-  'tts-cosyvoice3-emotion-conditioning'
-])
 
 /** One synthesis, conditioned the way the caller asks, bound under `as`. */
 const synthesize = (model: string, as: string, extra: Record<string, unknown> = {}): Step[] => [
@@ -188,6 +179,40 @@ export const ttsSupertonicMultilingualText: TestDefinition = {
     dependency: 'tts-supertonic-multilingual',
     estimatedDurationMs: 45000
   }
+}
+
+const autoModel = 'tts-supertonic-auto'
+const russian = 'Привет, мир! Сегодня прекрасная погода.'
+
+// One handle across the switch. The public result exposes PCM, not the language
+// passed to the native engine; the inference tests check that choice directly.
+export const ttsSupertonicAutoSwitch: TestDefinition = {
+  testId: 'tts-supertonic-auto-switch',
+  params: { english: 'The quick brown fox jumps over the lazy dog.', russian },
+  steps: [
+    { useModel: { deps: [autoModel], as: 'model' } },
+    ...synthesize('$model', 'english', { text: '$params.english' }),
+    { assert: { on: '$english', named: 'producedAudio', with: { minSamples: 1 } } },
+    ...synthesize('$model', 'russian', { text: '$params.russian' }),
+    { assert: { on: '$russian', named: 'producedAudio', with: { minSamples: 1 } } }
+  ],
+  expectation: { validation: 'numeric-range', min: 1 },
+  metadata: { category: 'tts', dependency: autoModel, estimatedDurationMs: 90000 }
+}
+
+export const ttsSupertonicAutoDuplex: TestDefinition = {
+  testId: 'tts-supertonic-auto-duplex-writes',
+  params: { writes: ['1.', ` ${russian}`] },
+  expectation: { validation: 'numeric-range', min: 1 },
+  metadata: { category: 'tts', dependency: autoModel, estimatedDurationMs: 60000 }
+}
+
+export const ttsSupertonicAutoEmptyText: TestDefinition = {
+  testId: 'tts-supertonic-auto-empty-text',
+  params: { text: '   ', stream: false },
+  steps: ttsRefusesEmptyText(autoModel, true),
+  expectation: { validation: 'throws-error', errorContains: 'text must not be empty' },
+  metadata: { category: 'tts', dependency: autoModel, estimatedDurationMs: 10000 }
 }
 
 export const ttsSupertonicSentenceStream: TestDefinition = {
@@ -557,6 +582,9 @@ export const ttsTests = [
   ttsSupertonicStreaming,
   ttsSupertonicEmptyTextError,
   ttsSupertonicMultilingualText,
+  ttsSupertonicAutoSwitch,
+  ttsSupertonicAutoDuplex,
+  ttsSupertonicAutoEmptyText,
   ttsSupertonicSentenceStream,
   ttsSupertonicOutputSampleRate,
   ttsSupertonicEnhanced,
@@ -583,7 +611,8 @@ export const ttsTests = [
 
 /** Attach the declarative body to every definition that is one call. */
 for (const test of ttsTests) {
-  if (TTS_COMPARISONS.has(test.testId)) continue
+  // The JS duplex case needs separate session.write() calls, not textToSpeech.
+  if (test.steps || test === ttsSupertonicAutoDuplex) continue
   const dependency = test.metadata?.dependency ?? 'tts-chatterbox'
   if (test.expectation.validation === 'throws-error') {
     test.steps = ttsRejectsRequest()

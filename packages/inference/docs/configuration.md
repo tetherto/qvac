@@ -44,6 +44,13 @@ Decoded audio input streams consume PCM updates without retaining a second
 history in the decoder response. The decoder still buffers the encoded input,
 and downstream stream queues can retain decoded PCM.
 
+For Supertonic 3, `modelConfig: { ttsEngine: 'supertonic', language: 'auto' }`
+selects one language per speech request using the optional `@qvac/langdetect-text`
+peer. The model ID keeps the `auto` configuration. The TTS plugin loads English
+initially and reloads the same addon under the request's exclusive model slot
+only when the selected language changes. See the [Supertonic guide](../../sdk/docs/users/ai-capabilities/text-to-speech.mdx#supertonic)
+for streaming behavior and detection limits.
+
 MOSS transcription uses the `moss-transcribe` model type and plugin. It supports
 batch transcription, with optional `threads` and `useGpu` (Metal) model
 configuration. Per-request `hotwords` or `prompt` and

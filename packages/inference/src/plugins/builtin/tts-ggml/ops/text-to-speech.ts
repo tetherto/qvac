@@ -1,5 +1,6 @@
 import type { PluginHandlerContext } from '@/schemas/plugin'
 import { getMossJobOptions } from './moss-options'
+import { autoLanguage } from './supertonic-language'
 import type { AbortSignal } from 'bare-abort-controller'
 import { getModel } from '@/runtime/model-registry'
 import { ttsRequestSchema, type TtsRequest, type TtsStats } from '@/schemas/index'
@@ -130,6 +131,12 @@ export async function* textToSpeech(
   if (voiceJobOptions === null) return { ...buildStreamResult(0), cancelled: true }
 
   const modelStart = nowMs()
+
+  const select = autoLanguage(model)
+  if (select) {
+    await select(text, ctx.signal)
+    if (ctx.signal.aborted) return { ...buildStreamResult(0), cancelled: true }
+  }
 
   if (sentenceStream) {
     if (!hasRunStream(model)) {

@@ -211,7 +211,7 @@ export const TTS_LANGUAGES = [
 
 const ttsChatterboxLanguageSchema = z.enum(TTS_CHATTERBOX_LANGUAGES)
 const ttsQwen3TtsLanguageSchema = z.enum(TTS_QWEN3_TTS_LANGUAGES)
-const ttsSupertonicLanguageSchema = z.enum(TTS_SUPERTONIC_LANGUAGES)
+const ttsSupertonicLanguageSchema = z.enum([...TTS_SUPERTONIC_LANGUAGES, 'auto'])
 const ttsParlerEmotionSchema = z.enum(TTS_PARLER_EMOTIONS)
 const ttsCosyvoice3EmotionSchema = z.enum(TTS_COSYVOICE3_EMOTIONS)
 const ttsPaceSchema = z.enum(TTS_PACES)
@@ -636,7 +636,9 @@ function refineSupertonicRateControls(
 
 const ttsSupertonicRuntimeConfigShape = {
   ttsEngine: z.literal('supertonic').describe('TTS engine: Supertonic.'),
-  language: ttsSupertonicLanguageSchema.describe('Language code. Default `en`.'),
+  language: ttsSupertonicLanguageSchema.describe(
+    'Language code, or `auto` to detect the language of each request with Supertonic 3.'
+  ),
   voice: z.string().optional().describe('Supertonic baked voice id, e.g. `F1` or `M1`.'),
   ttsSpeed: z
     .number()

@@ -476,6 +476,16 @@ const RULES: Rule[] = [
     }
   },
 
+  {
+    match: ['tts-supertonic-auto-duplex-writes'],
+    skip: {
+      reason:
+        'Checks the JS TextToSpeechStreamSession.write() and end() API against its async iterator. The same-model language switch and invalid input run on every client.',
+      platforms: ['desktop-python', 'desktop-kotlin', 'kotlin-android', 'swift-macos', 'swift-ios']
+    },
+    client: true
+  },
+
   // ── the Python client ────────────────────────────────────────────────────
   // Skipped because the claim belongs to the JS client rather than to the SDK: the same
   // test id on Python would be asserting something else. This is not the place to record

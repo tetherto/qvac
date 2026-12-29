@@ -435,6 +435,15 @@ test('ttsSupertonicRuntimeConfigSchema: accepts all 31 supertonic languages', (t
   }
 })
 
+test('Supertonic accepts auto as a mode, not as another language', (t) => {
+  const config = { ttsEngine: 'supertonic', language: 'auto' }
+  t.alike(ttsConfigSchema.parse(config), config)
+  t.alike(ttsRuntimeConfigSchema.parse(config), config)
+  t.absent(
+    ttsChatterboxRuntimeConfigSchema.safeParse({ ...config, ttsEngine: 'chatterbox' }).success
+  )
+})
+
 test('ttsSupertonicRuntimeConfigSchema: rejects chatterbox-only languages', (t) => {
   // 'no' (Norwegian) is supported by chatterbox but not supertonic.
   const r = ttsSupertonicRuntimeConfigSchema.safeParse({

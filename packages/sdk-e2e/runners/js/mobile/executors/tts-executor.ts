@@ -15,6 +15,7 @@ import {
   makeCosyvoice3TtsHandler
 } from '../../shared/utils/tts-cosyvoice3-helpers.js'
 import { makeAudio8TtsHandler } from '../../shared/utils/tts-audio8-helpers.js'
+import { makeSupertonicAutoHandler } from '../../shared/utils/tts-supertonic-helpers.js'
 import { ttsTests } from '../../../../catalog/tts-tests.js'
 
 type TtsParams = { text: string; stream?: boolean; sentenceStream?: boolean }
@@ -27,6 +28,15 @@ export class MobileTtsExecutor extends ModelAssetExecutor<typeof ttsTests> {
     ttsTests.map((test) => {
       const params = test.params as TtsParams
       const dep = test.metadata?.dependency || 'tts-chatterbox'
+      if (
+        test.testId === 'tts-supertonic-auto-duplex-writes' ||
+        test.testId === 'tts-supertonic-auto-switch'
+      ) {
+        return [
+          test.testId,
+          makeSupertonicAutoHandler(() => this.resources.ensureLoaded(dep), ValidationHelpers)
+        ]
+      }
       if (test.testId === 'tts-supertonic-output-sample-rate') {
         return [test.testId, this.makeOutputSampleRateComparison()]
       }
