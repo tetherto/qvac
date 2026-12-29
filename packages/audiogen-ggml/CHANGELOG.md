@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The audio generation engines are built from `qvac-fabric` `500f177d` (was
+  `ae1496bb`).
+- With `QVAC_COREML_CACHE_DIR` set, releasing the last model that waits for
+  the ACE-Step VAE Core ML sidecar while it is being built stops the build and
+  discards it, so the next load starts over.
+
 ## [0.18.0] - 2026-12-22
 
 ### Changed
