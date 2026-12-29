@@ -57,6 +57,8 @@ class FakeWorker extends EventTarget {
       const reply = () => req.reply(JSON.stringify({ success: true }), 'utf8')
       if (message.type === '__init_config' && initGate) {
         void initGate.then(reply)
+      } else if (message.type === 'large') {
+        req.reply('a'.repeat(17 * 1024 * 1024), 'utf8')
       } else {
         reply()
       }
@@ -222,6 +224,13 @@ test('browser RPC serializes initialization, mounts files, and restarts cleanly'
     t.ok(worker.terminated)
     t.is(getWorkerLifeSignal(), null)
   }
+})
+
+test('browser RPC accepts a reply over 16 MiB', async (t) => {
+  const request = (await getRPC()).request(1)
+  request.send(JSON.stringify({ type: 'large' }), 'utf8')
+  t.is((await request.reply('utf8'))?.length, 17 * 1024 * 1024)
+  await close()
 })
 
 test('browser RPC mounts the FileList a file input gives, as well as an array', async (t) => {

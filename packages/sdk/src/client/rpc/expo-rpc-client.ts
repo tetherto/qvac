@@ -7,6 +7,7 @@ import {
   WorkerShutdownError,
   WorkerStartupError
 } from '@/utils/errors-client'
+import { WORKER_RPC_OPTIONS } from '@/utils/worker-rpc-options'
 import { initializeConfig } from '@/client/init-hooks'
 import {
   DEFAULT_WORKER_START_TIMEOUT_MS,
@@ -232,7 +233,7 @@ async function ensureRPC(): Promise<RPC> {
       dropWorker(crashed())
     })
 
-    const rpc = new RPC(ipc, () => {})
+    const rpc = new RPC(ipc, () => {}, WORKER_RPC_OPTIONS)
     const runtimeContext = await getRuntimeContext()
     const homeDir = await getHomeDir()
     const deadline = startDeadline(timeout - (Date.now() - launchedAt))

@@ -16,6 +16,7 @@ import {
   WorkerShutdownError,
   WorkerStartupError
 } from '@/utils/errors-client'
+import { WORKER_RPC_OPTIONS } from '@/utils/worker-rpc-options'
 import {
   EndpointConnectFailedError,
   type EndpointCrypto,
@@ -394,7 +395,7 @@ async function ensureRPC(): Promise<RPC> {
     workerLifeController = controller
     watchWorker(started, controller)
 
-    const rpc = new RPC(started, () => {})
+    const rpc = new RPC(started, () => {}, WORKER_RPC_OPTIONS)
 
     const runtimeContext: RuntimeContext = {
       runtime: 'node',

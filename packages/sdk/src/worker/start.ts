@@ -9,6 +9,7 @@ import { registerPlugins } from '@qvac/inference/plugins'
 import { registerRpcServerProvider } from '@qvac/inference/rpc-server-provider'
 import type { QvacPlugin, RpcServerProvider } from '@qvac/inference/surface'
 import { getServerLogger } from '@/logging'
+import { WORKER_RPC_OPTIONS } from '@/utils/worker-rpc-options'
 
 const logger = getServerLogger()
 
@@ -23,7 +24,7 @@ export function startWorker(ipc: Duplex, ready: () => void, options: WorkerOptio
   registerPlugins(options.plugins)
   if (options.rpcServerProvider) registerRpcServerProvider(options.rpcServerProvider)
 
-  createWorkerRpc(ipc, handleRequest)
+  createWorkerRpc(ipc, handleRequest, WORKER_RPC_OPTIONS)
   // iOS and Android suspend a worklet's thread with the app. A worker in a
   // process of its own never receives these events.
   const stopFollowingHost = followHostSuspension(Bare)
