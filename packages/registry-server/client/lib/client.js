@@ -76,6 +76,8 @@ class QVACRegistryClient extends ReadyResource {
     this._liftGraceMs = LIFT_GRACE_MS
     this.corestore = new Corestore(this.storage, opts.corestoreOpts || {})
     this._uploadGate = new UploadGate(this.corestore)
+    // Opens while a blob is seeded.
+    this._uploadGate.close()
 
     this.logger.debug('Initializing QVAC Registry Client', {
       mode: 'read',

@@ -64,6 +64,12 @@ class Seeding {
     return !this.paused && this.seeds.size > 0
   }
 
+  // Nothing leaves the store unless a blob is served, whichever peers are connected.
+  _updateUploadGate() {
+    if (this.serving) this._client._uploadGate.open()
+    else this._client._uploadGate.close()
+  }
+
   // By range, not by id: a binding with another offset can still reach into a seeded blob.
   overlaps(coreKey, start, end) {
     if (this.seeds.size === 0) return false
@@ -129,6 +135,7 @@ class Seeding {
       // A caller told the seed failed must not be left serving it.
       if (this.seeds.get(id) === seed) {
         this.seeds.delete(id)
+        this._updateUploadGate()
         client._seedPeers.dropInboundIfIdle()
         client._seedPeers.dropSeedersIfIdle()
       }
@@ -154,6 +161,7 @@ class Seeding {
     if (!this.paused) this._announce(seed)
     this._countUploads(seed)
     this.seeds.set(id, seed)
+    this._updateUploadGate()
     this._client.logger.info('Seeding blob', {
       discoveryKey: IdEnc.normalize(core.discoveryKey),
       start,
@@ -199,6 +207,7 @@ class Seeding {
     if (!seed) return { unannounced: null }
     assertSeededRange(seed, end)
     this.seeds.delete(id)
+    this._updateUploadGate()
     this._client.logger.info('Stopped seeding blob', {
       discoveryKey: IdEnc.normalize(seed.core.discoveryKey),
       start,
@@ -227,8 +236,7 @@ class Seeding {
     // A repeated call waits for the announcements of the one that switched.
     if (this.paused === paused) return { settled: this._settled }
     this.paused = paused
-    if (paused) client._uploadGate.close()
-    else client._uploadGate.open()
+    this._updateUploadGate()
     const seeds = [...this.seeds.values()]
     client.logger.info(paused ? 'Paused seeding' : 'Resumed seeding', { blobs: seeds.length })
 

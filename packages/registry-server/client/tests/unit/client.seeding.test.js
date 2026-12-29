@@ -364,6 +364,36 @@ test('a paused client sends no blocks to a peer it dials for a download', async 
   t.is(await downloadAndHash(t, other, paused), paused.sha256, 'served again after resume')
 })
 
+test('a client that seeds nothing sends no blocks to a peer it dials for a download', async (t) => {
+  const { bootstrap, writer, bindings } = await setup(t, 2)
+  const [kept, wanted] = bindings
+  const client = await createClient(t, bootstrap)
+  await downloadAndHash(t, client, kept, { keepBlocks: true })
+  const other = await createClient(t, bootstrap)
+  await downloadAndHash(t, other, wanted, { keepBlocks: true })
+  await other.seedBlob(wanted)
+  await writer.close()
+
+  // The stream holds the connection open for as long as nobody reads it.
+  const { artifact } = await client.downloadBlob(wanted)
+  for (let i = 0; i < 50 && other._seedPeers.inbound.size === 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  t.is(other._seedPeers.inbound.size, 1, 'the client dialled the seeder')
+
+  t.ok(await rejection(downloadAndHash(t, other, kept, UNREACHABLE)))
+  t.is(await storedBlocks(other, kept), 0, 'not a single kept block was sent')
+
+  await client.seedBlob(kept)
+  t.is(await downloadAndHash(t, other, kept), kept.sha256, 'served once seeded')
+  await client.unseedBlob(kept, { clearBlocks: false })
+  t.ok(await rejection(downloadAndHash(t, other, kept, UNREACHABLE)), 'and not after the unseed')
+
+  const chunks = []
+  for await (const chunk of artifact.stream) chunks.push(chunk)
+  t.is(sha256(b4a.concat(chunks)), wanted.sha256, 'its own download completes')
+})
+
 test('a pause and a resume gate the uploads of a connection that stays open', async (t) => {
   const { bootstrap, writer, bindings } = await setup(t)
   const [binding] = bindings
