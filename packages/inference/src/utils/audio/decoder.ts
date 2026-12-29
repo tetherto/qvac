@@ -53,10 +53,10 @@ export interface DecoderStreamOptions {
 }
 
 /**
- * Decode an audio file into a raw mono PCM stream.
+ * Decode an audio file, given as its path or its bytes, into a raw mono PCM stream.
  */
 export async function decodeAudioToStream(
-  inputPath: string,
+  input: string | Buffer,
   audioFormat: AudioFormat = 's16le',
   options: DecodeAudioOptions = {}
 ): Promise<Readable> {
@@ -77,7 +77,8 @@ export async function decodeAudioToStream(
   try {
     await decoder.load()
 
-    const audioStream = fs.createReadStream(inputPath)
+    const audioStream =
+      typeof input === 'string' ? fs.createReadStream(input) : Readable.from([input])
     // bare-fs read streams are async-iterable over Buffer at runtime; the
     // decoder types its input as AsyncIterable<Buffer>.
     const response = decoder.run(audioStream as unknown as AsyncIterable<Buffer>, {
@@ -85,7 +86,7 @@ export async function decodeAudioToStream(
     })
 
     return decoderResponseToStream(response, {
-      inputPath,
+      inputPath: typeof input === 'string' ? input : 'in-memory audio',
       inactivityTimeoutMs,
       onSettled: () => setImmediate(() => void decoder.unload())
     })
