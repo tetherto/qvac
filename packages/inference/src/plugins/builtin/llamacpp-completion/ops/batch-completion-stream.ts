@@ -23,6 +23,7 @@ import {
 import { normalizeCompletionStats } from '@/plugins/builtin/llamacpp-completion/ops/completion-stats'
 import { prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool, type DeferredResolution } from '@/utils/tools/defer'
+import { stripThinkingOpener } from '@/utils/response-format'
 import { resolveBatchMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 
 const logger = getEngineLogger()
@@ -183,11 +184,20 @@ export async function* batchCompletion(
   if (signal.aborted) cancelActive()
   const ids = response.ids
 
+  const unstartedJsonIds = new Set(
+    ids.filter((_, index) => addonPrompts[index]?.runOptions?.generationParams.json_schema)
+  )
+
   yield { type: 'ids', ids }
 
   for await (const output of response.iterate()) {
     if (!isBatchOutputChunk(output)) continue
-    yield { type: 'token', id: output.id, token: output.chunk }
+    const atJsonStart = unstartedJsonIds.delete(output.id)
+    yield {
+      type: 'token',
+      id: output.id,
+      token: atJsonStart ? stripThinkingOpener(output.chunk) : output.chunk
+    }
   }
 
   const results = await response.await()
