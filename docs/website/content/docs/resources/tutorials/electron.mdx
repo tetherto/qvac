@@ -383,7 +383,7 @@ function setupHandlers(): void {
   ipcMain.handle('infer', async (_event, history) => {
     if (!modelId) throw new Error('Model not loaded.')
 
-    const result = completion({ modelId, history, stream: true })
+    const result = completion({ modelId, history, stream: true, kvCache: true })
     for await (const token of result.tokenStream) {
       win?.webContents.send('completion-stream', token)
     }
@@ -414,7 +414,7 @@ app.on('window-all-closed', () => {
 
 </WrapCode>
 
-The main process now loads `LLAMA_3_2_1B_INST_Q4_0` via `loadModel()`, runs streaming `completion()` calls, and forwards each token to the renderer over IPC. The `no-sandbox` flag is required for QVAC on Linux.
+The main process now loads `LLAMA_3_2_1B_INST_Q4_0` via `loadModel()`, runs streaming `completion()` calls, and forwards each token to the renderer over IPC. With `kvCache: true`, each turn processes only the new message instead of the whole conversation. The SDK stores this cache on disk and removes it after 24 hours idle, see [KV cache](/sdk/ai-capabilities/text-generation#kv-cache). The `no-sandbox` flag is required for QVAC on Linux.
 </Step>
 
 <Step>

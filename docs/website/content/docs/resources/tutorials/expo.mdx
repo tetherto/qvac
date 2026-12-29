@@ -459,6 +459,7 @@ export default function App() {
         modelId,
         history,
         stream: true,
+        kvCache: true, // process only the new message on each turn
       });
 
       let acc = "";
@@ -621,6 +622,8 @@ const styles = StyleSheet.create({
 </Steps>
 
 The assistant response is streamed **token by token** as the model generates text.
+
+With `kvCache: true`, each turn processes only the new message instead of the whole conversation. The SDK stores this cache on the device and removes it after 24 hours idle, see [KV cache](/sdk/ai-capabilities/text-generation#kv-cache).
 
 ## Task completed
 

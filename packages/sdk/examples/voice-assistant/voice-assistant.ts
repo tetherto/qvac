@@ -187,7 +187,8 @@ for await (const rawText of session) {
     const llmResult = completion({
       modelId: llmModelId,
       history,
-      stream: true
+      stream: true,
+      kvCache: true // process only the new utterance on each turn
     })
     let assistantText = ''
     for await (const token of llmResult.tokenStream) {
