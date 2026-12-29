@@ -555,6 +555,50 @@ test('createQvac forwards baseURL/apiKey/headers/fetch to the underlying call', 
   assert.equal(capturedCustomHeader, 'flowed-through', 'custom headers should propagate')
 })
 
+test('a schema reaches the serve as a json_schema response format', async () => {
+  let body: Record<string, unknown> | undefined
+  const customFetch: typeof fetch = (_input, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Promise.resolve(
+      Response.json({
+        id: 'cmpl-schema',
+        object: 'chat.completion',
+        created: 0,
+        model: 'test-model',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: '{"city":"Rome"}' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+      })
+    )
+  }
+  const provider = createQvac({ baseURL: 'http://127.0.0.1:55555/v1', fetch: customFetch })
+  const { generateText, jsonSchema, Output } = await import('ai')
+  const schema = {
+    type: 'object' as const,
+    properties: { city: { type: 'string' as const } },
+    required: ['city'],
+    additionalProperties: false
+  }
+
+  const { output, warnings } = await generateText({
+    model: provider('test-model'),
+    output: Output.object({ schema: jsonSchema(schema) }),
+    prompt: 'What is the capital of Italy?'
+  })
+
+  assert.deepEqual(body?.['response_format'], {
+    type: 'json_schema',
+    json_schema: { name: 'response', schema, strict: true }
+  })
+  assert.deepEqual(output, { city: 'Rome' })
+  assert.deepEqual(warnings, [])
+})
+
 test('caller authorization headers override apiKey without duplicate casing', async () => {
   const capturedAuth: string[] = []
   const customFetch: typeof fetch = (input, init) => {
