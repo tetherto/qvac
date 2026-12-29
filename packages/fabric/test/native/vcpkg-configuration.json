@@ -5,7 +5,7 @@
     "repository": "https://github.com/tetherto/qvac-registry-vcpkg.git"
   },
   "overlay-ports": [
-    "../../vcpkg-overlays/ports"
+    "../../../../vcpkg-overlays/ports"
   ],
   "registries": [
     {
