@@ -1,7 +1,7 @@
-import type { QvacResponse } from "@qvac/infer-base";
-import { ParakeetInterface, type ParakeetConfigurationParams } from "../parakeet/parakeet";
-import type { ASRRunOutput, AudioInput, BackendInfo, MossTranscribeProgress } from "../../lib/types";
-import type { ASRGgmlFiles, ASRRunOptions, AsrDriver, DriverContext, NormalizedAudioStream, StreamingSession } from "../types";
+import type { ParakeetConfigurationParams } from "../parakeet/parakeet";
+import type { MossTranscribeProgress } from "../../lib/types";
+import type { ASRGgmlFiles, ASRRunOptions, DriverContext } from "../types";
+import { WholeRecordingDriver } from "../wholeRecordingDriver";
 export declare const ENGINE_MOSS_TRANSCRIBE: "moss-transcribe";
 /** MOSS-Transcribe-Diarize load-time configuration. */
 export interface MossTranscribeConfig {
@@ -47,49 +47,14 @@ export declare function mossTranscribeJobFields(options?: ASRRunOptions | null):
  * MOSS-Transcribe-Diarize engine driver: one pass over a whole recording
  * that returns timestamped, speaker-labelled segments. Backed by the
  * speech-cpp parakeet engine's MOSS transcriber through the shared native
- * binding; there is no streaming and no native reload.
+ * binding.
  */
-export declare class MossTranscribeDriver implements AsrDriver {
+export declare class MossTranscribeDriver extends WholeRecordingDriver {
     readonly engineType: "moss-transcribe";
-    readonly supportsReload = false;
-    addon?: ParakeetInterface;
     params: MossTranscribeConfig;
-    private progressFailed;
-    /** Native cancellation started by a throwing progress callback. */
-    private progressCancel;
-    private onProgress?;
-    private readonly ctx;
     private readonly _files;
     constructor(ctx: DriverContext, files: ASRGgmlFiles, config: MossTranscribeEngineConfig);
     validateConfig(): void;
-    normalizeAudio(input: AudioInput): NormalizedAudioStream;
-    load(): Promise<void>;
-    unload(): Promise<void>;
-    reload(): Promise<void>;
-    cancelActive(jobId?: number): Promise<void>;
-    status(): Promise<string>;
-    getBackendInfo(): BackendInfo | null;
-    run(audio: NormalizedAudioStream, options?: ASRRunOptions): Promise<QvacResponse<ASRRunOutput>>;
-    /**
-     * True while `response` is still the job this driver is serving. A
-     * caller's audio source outlives its request: once the request is
-     * cancelled, failed or replaced by a newer run, its pump must not append
-     * to, complete or fail whatever job is current now.
-     */
-    private _owns;
-    /**
-     * A batch source threw (or end-of-input was refused) before its audio
-     * reached native. Drop what it buffered, then fail it: the queue slot it
-     * releases on settle must not hand the next run a half-filled buffer. A
-     * request that was already cancelled or replaced has settled, and the
-     * current job belongs to someone else, so its late failure is ignored.
-     */
-    private _abandonBatch;
-    createStreamingSession(): Promise<StreamingSession>;
-    _pumpBatchAudio(audio: NormalizedAudioStream, response: QvacResponse<ASRRunOutput>, job: Record<string, unknown>): Promise<void>;
     _buildConfigurationParams(): ParakeetConfigurationParams;
-    _createAddon(configurationParams: ParakeetConfigurationParams): ParakeetInterface;
-    private _outputCallback;
-    private _failProgress;
-    private _requireAddon;
+    protected _jobFields(options: ASRRunOptions | null): Record<string, unknown>;
 }

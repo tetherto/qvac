@@ -186,3 +186,17 @@ native `speech-cpp` libraries and the corresponding backend in the addon build.
 Any other key throws `INVALID_CONFIG` (24015). Prompt, hotwords and the token
 bound are per call; see
 [MOSS-Transcribe-Diarize — batch `run()` with hotwords](moss-transcribe.md#batch-run-with-hotwords).
+
+## Cohere Transcribe 2.0
+
+Cohere Transcribe 2.0 reads `config.cohereTranscribeConfig`, and needs the audio
+encoder in `files.encoder`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `maxThreads` | `0` | CPU threads (0 lets the engine pick). |
+| `useGPU` | `false` | Select a GPU automatically when `backend` is `auto`. |
+| `backend` | `auto` | `cpu`, `cuda`, `vulkan`, `metal`, `opencl`, or an exact ggml device name such as `CUDA0`. Explicit selection overrides `useGPU` and fails at load if the device is unavailable or the encoder does not fit on it. |
+
+Any other key throws `INVALID_CONFIG`. Language and clean mode are per call; see
+[Cohere Transcribe 2.0 — batch `run()`](cohere-transcribe.md#batch-run).

@@ -97,6 +97,12 @@ native device names. Run these model
 tests on provisioned hardware with sufficient memory. Mocked JS forwarding
 tests and the C++ option-mapping tests do not establish GPU execution.
 
+The Cohere Transcribe 2.0 integration test (`cohere-transcribe.test.js`, also
+part of `test:integration:parakeet`) runs when `QVAC_TEST_COHERE_TRANSCRIBE_GGUF`
+and `QVAC_TEST_COHERE_TRANSCRIBE_ENCODER` point at the two model files. The C++
+suite also needs `QVAC_TEST_COHERE_TRANSCRIBE_AUDIO` (16 kHz s16le raw), and
+uses the GPU with `QVAC_TEST_COHERE_TRANSCRIBE_GPU=1`.
+
 Typical loop: `npm install && npm run build && npm run test:integration`.
 
 ## OpenMOSS native dependency validation

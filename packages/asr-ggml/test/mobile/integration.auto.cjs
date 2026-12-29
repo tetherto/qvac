@@ -14,6 +14,10 @@ async function runAudioCtxChunkingTest (options = {}) { // eslint-disable-line n
   return runIntegrationModule('../integration/audio-ctx-chunking.test.js', options)
 }
 
+async function runCohereTranscribeTest (options = {}) { // eslint-disable-line no-unused-vars
+  return runIntegrationModule('../integration/cohere-transcribe.test.js', options)
+}
+
 async function runColdStartTimingTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/cold-start-timing.test.js', options)
 }
@@ -177,6 +181,7 @@ async function runMobilePerfTinyGpuTest (options = {}) { // eslint-disable-line 
 module.exports = {
   runAccuracyMultilangTest,
   runAudioCtxChunkingTest,
+  runCohereTranscribeTest,
   runColdStartTimingTest,
   runCorruptedModelTest,
   runFitTest,

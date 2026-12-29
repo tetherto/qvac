@@ -72,7 +72,7 @@ function assertNoRunOptions(options, engine) {
         return;
     throw new error_1.QvacErrorAddonASRGgml({
         code: error_1.ERR_CODES_PARAKEET.INVALID_CONFIG,
-        adds: `${keys.join(", ")}: run options are moss-transcribe only (engine is ${engine})`,
+        adds: `${keys.join(", ")}: not a run option of this engine (engine is ${engine})`,
     });
 }
 function asError(error) {

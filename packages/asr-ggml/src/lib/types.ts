@@ -153,7 +153,7 @@ export interface BackendInfo {
   /**
    * Loaded model family: `"whisper"`, or parakeet's detected type
    * (`"ctc"`, `"tdt"`, `"rnnt"`, `"eou"`, `"nemotron"`, `"sortformer"`,
-   * `"nemotron-diarization"`).
+   * `"nemotron-diarization"`), `"moss-transcribe"` or `"cohere-transcribe"`.
    */
   modelType?: string;
   /** Whether the loaded Parakeet checkpoint supports a cache-aware ASR stream. */
@@ -229,8 +229,26 @@ export interface MossTranscribeRuntimeStats {
   encoderUsedCoreml?: number;
 }
 
+/** Cohere Transcribe native per-transcription counts and timings. */
+export interface CohereTranscribeRuntimeStats {
+  backendId: number;
+  backendDevice: number;
+  /** Wall time in seconds. */
+  totalTime: number;
+  realTimeFactor: number;
+  audioDurationMs: number;
+  segments: number;
+  audioTokens: number;
+  generatedTokens: number;
+  encodeMs: number;
+  decodeMs: number;
+}
+
 export type RuntimeStats =
-  WhisperRuntimeStats | ParakeetRuntimeStats | MossTranscribeRuntimeStats;
+  | WhisperRuntimeStats
+  | ParakeetRuntimeStats
+  | MossTranscribeRuntimeStats
+  | CohereTranscribeRuntimeStats;
 
 export interface InferenceClientState {
   configLoaded: boolean;

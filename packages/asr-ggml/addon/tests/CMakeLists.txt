@@ -12,6 +12,7 @@ add_executable(asr_ggml_tests
   ${PROJECT_SOURCE_DIR}/addon/tests/parakeet_test_fabric_options.cpp
   ${PROJECT_SOURCE_DIR}/addon/tests/ParakeetAddonCppTest.cpp
   ${PROJECT_SOURCE_DIR}/addon/tests/moss_transcribe_test.cpp
+  ${PROJECT_SOURCE_DIR}/addon/tests/cohere_transcribe_test.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/StreamingProcessor.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/ParakeetStreamingProcessor.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/whisper/WhisperConfig.cpp
@@ -20,6 +21,7 @@ add_executable(asr_ggml_tests
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetModel.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/parakeet/ParakeetConfig.cpp
   ${PROJECT_SOURCE_DIR}/addon/src/model-interface/moss/MossTranscribeModel.cpp
+  ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cohere/CohereTranscribeModel.cpp
 )
 
 target_include_directories(asr_ggml_tests PRIVATE

@@ -34,6 +34,7 @@ import {
   type ParakeetRuntimeStats,
   type MossTranscribeProgress,
   type MossTranscribeRuntimeStats,
+  type CohereTranscribeRuntimeStats,
   type SpeakerProbabilities,
   type RuntimeStats,
   type RuntimeStatsCore,
@@ -73,11 +74,22 @@ import {
   type MossTranscribeEngineConfig,
   type MossTranscribeRunOptions,
 } from "./engines/moss/driver";
+import {
+  ENGINE_COHERE_TRANSCRIBE,
+  CohereTranscribeDriver,
+  type CohereTranscribeConfig,
+  type CohereTranscribeEngineConfig,
+  type CohereTranscribeLanguage,
+  type CohereTranscribeRunOptions,
+} from "./engines/cohere/driver";
 
 const GGUF_MAGIC = [0x47, 0x47, 0x55, 0x46]; // ASCII "GGUF"
 
 type ASRGgmlConfig =
-  WhisperEngineConfig | ParakeetEngineConfig | MossTranscribeEngineConfig;
+  | WhisperEngineConfig
+  | ParakeetEngineConfig
+  | MossTranscribeEngineConfig
+  | CohereTranscribeEngineConfig;
 
 interface ASRGgmlOptions {
   files: ASRGgmlFiles;
@@ -180,7 +192,8 @@ function isKnownEngine(value: unknown): value is EngineType {
   return (
     value === "whisper" ||
     value === "parakeet" ||
-    value === ENGINE_MOSS_TRANSCRIBE
+    value === ENGINE_MOSS_TRANSCRIBE ||
+    value === ENGINE_COHERE_TRANSCRIBE
   );
 }
 
@@ -219,6 +232,7 @@ class ASRGgml {
   static readonly ENGINE_WHISPER = "whisper";
   static readonly ENGINE_PARAKEET = "parakeet";
   static readonly ENGINE_MOSS_TRANSCRIBE = ENGINE_MOSS_TRANSCRIBE;
+  static readonly ENGINE_COHERE_TRANSCRIBE = ENGINE_COHERE_TRANSCRIBE;
 
   static readonly ERR_CODES = ERR_CODES;
   /** Chunk cadences (ms) Nemotron streaming accepts; see `runStreaming()`. */
@@ -322,6 +336,14 @@ class ASRGgml {
         files,
         (config as MossTranscribeEngineConfig) || {
           engine: ENGINE_MOSS_TRANSCRIBE,
+        },
+      );
+    } else if (this._engineType === ENGINE_COHERE_TRANSCRIBE) {
+      this._driver = new CohereTranscribeDriver(
+        ctx,
+        files,
+        (config as CohereTranscribeEngineConfig) || {
+          engine: ENGINE_COHERE_TRANSCRIBE,
         },
       );
     } else if (this._engineType === "parakeet") {
@@ -522,7 +544,7 @@ class ASRGgml {
       if (!isKnownEngine(configEngine)) {
         throw new QvacErrorAddonASRGgml({
           code: ERR_CODES.INVALID_ENGINE,
-          adds: 'config.engine must be "whisper", "parakeet" or "moss-transcribe"',
+          adds: 'config.engine must be "whisper", "parakeet", "moss-transcribe" or "cohere-transcribe"',
         });
       }
       return configEngine;
@@ -583,6 +605,10 @@ type ParakeetEngineConfigShape = ParakeetEngineConfig;
 type MossTranscribeEngineConfigShape = MossTranscribeEngineConfig;
 type MossTranscribeConfigShape = MossTranscribeConfig;
 type MossTranscribeRunOptionsShape = MossTranscribeRunOptions;
+type CohereTranscribeEngineConfigShape = CohereTranscribeEngineConfig;
+type CohereTranscribeConfigShape = CohereTranscribeConfig;
+type CohereTranscribeLanguageShape = CohereTranscribeLanguage;
+type CohereTranscribeRunOptionsShape = CohereTranscribeRunOptions;
 type ASRRunOptionsShape = ASRRunOptions;
 type WhisperConfigShape = WhisperConfig;
 type ParakeetConfigShape = ParakeetConfig;
@@ -604,6 +630,7 @@ type WhisperRuntimeStatsShape = WhisperRuntimeStats;
 type ParakeetRuntimeStatsShape = ParakeetRuntimeStats;
 type MossTranscribeProgressShape = MossTranscribeProgress;
 type MossTranscribeRuntimeStatsShape = MossTranscribeRuntimeStats;
+type CohereTranscribeRuntimeStatsShape = CohereTranscribeRuntimeStats;
 type SpeakerProbabilitiesShape = SpeakerProbabilities;
 type RuntimeStatsShape = RuntimeStats;
 type InferenceClientStateShape = InferenceClientState;
@@ -630,6 +657,10 @@ namespace ASRGgml {
   export type MossTranscribeEngineConfig = MossTranscribeEngineConfigShape;
   export type MossTranscribeConfig = MossTranscribeConfigShape;
   export type MossTranscribeRunOptions = MossTranscribeRunOptionsShape;
+  export type CohereTranscribeEngineConfig = CohereTranscribeEngineConfigShape;
+  export type CohereTranscribeConfig = CohereTranscribeConfigShape;
+  export type CohereTranscribeLanguage = CohereTranscribeLanguageShape;
+  export type CohereTranscribeRunOptions = CohereTranscribeRunOptionsShape;
   export type ASRRunOptions = ASRRunOptionsShape;
   export type WhisperConfig = WhisperConfigShape;
   export type ParakeetConfig = ParakeetConfigShape;
@@ -651,6 +682,7 @@ namespace ASRGgml {
   export type ParakeetRuntimeStats = ParakeetRuntimeStatsShape;
   export type MossTranscribeProgress = MossTranscribeProgressShape;
   export type MossTranscribeRuntimeStats = MossTranscribeRuntimeStatsShape;
+  export type CohereTranscribeRuntimeStats = CohereTranscribeRuntimeStatsShape;
   export type SpeakerProbabilities = SpeakerProbabilitiesShape;
   export type RuntimeStats = RuntimeStatsShape;
   export type InferenceClientState = InferenceClientStateShape;

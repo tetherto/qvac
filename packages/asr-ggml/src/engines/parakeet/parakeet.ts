@@ -25,6 +25,8 @@ export interface ParakeetConfigurationParams {
   /** Unified native `createInstance` dispatch key. */
   engineType?: string;
   modelPath?: string;
+  /** cohere-transcribe only: the audio encoder GGUF. */
+  encoderPath?: string;
   maxThreads?: number;
   useGPU?: boolean;
   /** Native ggml backend selector. */

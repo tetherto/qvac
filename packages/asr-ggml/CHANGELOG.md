@@ -12,6 +12,18 @@ restarts at `0.1.0`; the two pre-merge histories are preserved verbatim as
 [`docs/WHISPER-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/WHISPER-CHANGELOG.md) and
 [`docs/PARAKEET-CHANGELOG.md`](https://github.com/tetherto/qvac/blob/main/packages/asr-ggml/docs/PARAKEET-CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+
+- `cohere-transcribe` engine: Cohere Transcribe 2.0 and 2.0 Nano through
+  `@qvac/fabric`'s libllama and libmtmd. It takes the decoder in `files.model`
+  and the audio encoder in the new `files.encoder`, and transcribes whole
+  recordings in 14 languages, with per-call `language` and `clean` options.
+  Segments cover audio chunks of at most 35 seconds; there are no word
+  timestamps, streaming or `assessFit()` support. See
+  [docs/cohere-transcribe.md](docs/cohere-transcribe.md).
+
 ## [0.20.0] - 2026-12-22
 
 ### Changed

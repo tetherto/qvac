@@ -2,12 +2,13 @@ import QvacLogger = require("@qvac/logging");
 import { type QvacResponse } from "@qvac/infer-base";
 import { QvacErrorAddonASRGgml } from "./lib/error";
 import { assessFit as assessFitImpl, type AsrFitDevice, type AsrFitRequest, type AsrFitResult, type AsrFitStats, type AsrFitStatus, type AsrFitUnknownReason, type MossTranscribeFitRequest, type ParakeetFitRequest, type WhisperFitRequest } from "./lib/fit";
-import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
+import { BackendId as BackendIdEnum, type ASRRunOutput, type ASRStreamOutput, type AudioChunk, type AudioInput, type BackendInfo, type EndOfTurnEvent, type InferenceClientState, type ParakeetRuntimeStats, type MossTranscribeProgress, type MossTranscribeRuntimeStats, type CohereTranscribeRuntimeStats, type SpeakerProbabilities, type RuntimeStats, type RuntimeStatsCore, type TranscriptionSegment, type VadEvent, type WhisperRuntimeStats } from "./lib/types";
 import type { ASRGgmlFiles, ASRGgmlReloadConfig, ASRRunOptions, ASRStreamingOptions, AsrNativeInterface, EngineType } from "./engines/types";
 import { type VadParams, type WhisperConfig, type WhisperEngineConfig, type WhisperStreamingOptions } from "./engines/whisper/driver";
 import { type ParakeetConfig, type ParakeetEngineConfig, type ParakeetStreamingRunConfig, type ParakeetSpeakerAttributionConfig as ParakeetSpeakerAttributionConfigShape } from "./engines/parakeet/driver";
 import { type MossTranscribeConfig, type MossTranscribeEngineConfig, type MossTranscribeRunOptions } from "./engines/moss/driver";
-type ASRGgmlConfig = WhisperEngineConfig | ParakeetEngineConfig | MossTranscribeEngineConfig;
+import { type CohereTranscribeConfig, type CohereTranscribeEngineConfig, type CohereTranscribeLanguage, type CohereTranscribeRunOptions } from "./engines/cohere/driver";
+type ASRGgmlConfig = WhisperEngineConfig | ParakeetEngineConfig | MossTranscribeEngineConfig | CohereTranscribeEngineConfig;
 interface ASRGgmlOptions {
     files: ASRGgmlFiles;
     /** Engine-scoped configuration; the discriminant is `config.engine`. */
@@ -29,6 +30,7 @@ declare class ASRGgml {
     static readonly ENGINE_WHISPER = "whisper";
     static readonly ENGINE_PARAKEET = "parakeet";
     static readonly ENGINE_MOSS_TRANSCRIBE: "moss-transcribe";
+    static readonly ENGINE_COHERE_TRANSCRIBE: "cohere-transcribe";
     static readonly ERR_CODES: Readonly<{
         FAILED_TO_LOAD_WEIGHTS: 6001;
         FAILED_TO_CANCEL: 6002;
@@ -126,6 +128,10 @@ type ParakeetEngineConfigShape = ParakeetEngineConfig;
 type MossTranscribeEngineConfigShape = MossTranscribeEngineConfig;
 type MossTranscribeConfigShape = MossTranscribeConfig;
 type MossTranscribeRunOptionsShape = MossTranscribeRunOptions;
+type CohereTranscribeEngineConfigShape = CohereTranscribeEngineConfig;
+type CohereTranscribeConfigShape = CohereTranscribeConfig;
+type CohereTranscribeLanguageShape = CohereTranscribeLanguage;
+type CohereTranscribeRunOptionsShape = CohereTranscribeRunOptions;
 type ASRRunOptionsShape = ASRRunOptions;
 type WhisperConfigShape = WhisperConfig;
 type ParakeetConfigShape = ParakeetConfig;
@@ -147,6 +153,7 @@ type WhisperRuntimeStatsShape = WhisperRuntimeStats;
 type ParakeetRuntimeStatsShape = ParakeetRuntimeStats;
 type MossTranscribeProgressShape = MossTranscribeProgress;
 type MossTranscribeRuntimeStatsShape = MossTranscribeRuntimeStats;
+type CohereTranscribeRuntimeStatsShape = CohereTranscribeRuntimeStats;
 type SpeakerProbabilitiesShape = SpeakerProbabilities;
 type RuntimeStatsShape = RuntimeStats;
 type InferenceClientStateShape = InferenceClientState;
@@ -169,6 +176,10 @@ declare namespace ASRGgml {
     type MossTranscribeEngineConfig = MossTranscribeEngineConfigShape;
     type MossTranscribeConfig = MossTranscribeConfigShape;
     type MossTranscribeRunOptions = MossTranscribeRunOptionsShape;
+    type CohereTranscribeEngineConfig = CohereTranscribeEngineConfigShape;
+    type CohereTranscribeConfig = CohereTranscribeConfigShape;
+    type CohereTranscribeLanguage = CohereTranscribeLanguageShape;
+    type CohereTranscribeRunOptions = CohereTranscribeRunOptionsShape;
     type ASRRunOptions = ASRRunOptionsShape;
     type WhisperConfig = WhisperConfigShape;
     type ParakeetConfig = ParakeetConfigShape;
@@ -190,6 +201,7 @@ declare namespace ASRGgml {
     type ParakeetRuntimeStats = ParakeetRuntimeStatsShape;
     type MossTranscribeProgress = MossTranscribeProgressShape;
     type MossTranscribeRuntimeStats = MossTranscribeRuntimeStatsShape;
+    type CohereTranscribeRuntimeStats = CohereTranscribeRuntimeStatsShape;
     type SpeakerProbabilities = SpeakerProbabilitiesShape;
     type RuntimeStats = RuntimeStatsShape;
     type InferenceClientState = InferenceClientStateShape;

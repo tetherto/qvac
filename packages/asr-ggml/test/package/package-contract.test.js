@@ -35,6 +35,7 @@ const requiredFiles = [
   'engines/types.d.ts',
   'engines/whisper/driver.d.ts',
   'engines/parakeet/driver.d.ts',
+  'engines/cohere/driver.d.ts',
   'lib/error.js',
   'lib/error.d.ts',
   'lib/fit.js',

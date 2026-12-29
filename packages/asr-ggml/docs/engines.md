@@ -85,7 +85,7 @@ is the whole seam:
 
 | Member | Responsibility |
 | --- | --- |
-| `engineType` | `"whisper"` \| `"parakeet"` |
+| `engineType` | `"whisper"` \| `"parakeet"` \| `"moss-transcribe"` \| `"cohere-transcribe"` |
 | `supportsReload` | Whether `reload()` can be honoured in place; `false` makes `reload()` reject with `NOT_SUPPORTED` (6019) |
 | `validateConfig()` | Throws on unknown/invalid engine config keys (called from the constructor) |
 | `normalizeAudio(input)` | Maps any public `AudioInput` shape onto an f32 chunk stream |
@@ -222,7 +222,9 @@ Adding engine `foo` touches these places and nothing else:
    branch. Validate the config vocabulary in `validateConfig()`; reject
    unknown keys.
 3. `src/engines/foo/foo.ts` — the interface over the native verbs, mirroring
-   `whisper.ts` / `parakeet.ts`.
+   `whisper.ts` / `parakeet.ts`. An engine that only transcribes whole
+   recordings extends `src/engines/wholeRecordingDriver.ts` instead of steps 2
+   and 3's driver plumbing, as moss-transcribe and cohere-transcribe do.
 4. `src/index.ts` — add the branch to `ASRGgmlConfig`, to `isKnownEngine`,
    to the driver construction in the constructor, and (if the checkpoint has
    a distinguishable magic) to `sniffEngine`. Add an `ENGINE_FOO` static.

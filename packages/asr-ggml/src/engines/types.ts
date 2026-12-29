@@ -16,13 +16,14 @@ import type {
   ParakeetReloadConfig,
   ParakeetStreamingRunConfig,
 } from "./parakeet/driver";
+import type { CohereTranscribeLanguage } from "./cohere/driver";
 
-export type EngineType = "whisper" | "parakeet" | "moss-transcribe";
+export type EngineType =
+  "whisper" | "parakeet" | "moss-transcribe" | "cohere-transcribe";
 
 /**
- * Per-call `run()` options. Only the moss-transcribe engine takes any
- * (`hotwords`, `prompt`, `maxNewTokens`); the other engines reject a
- * non-empty object.
+ * Per-call `run()` options, each owned by one engine; an engine rejects the
+ * options of the others.
  */
 export interface ASRRunOptions {
   hotwords?: string[];
@@ -32,6 +33,10 @@ export interface ASRRunOptions {
   onProgress?: (progress: MossTranscribeProgress) => void;
   /** Parakeet standalone batch diarization only; omitted keeps compact output. */
   includeSpeakerProbabilities?: boolean;
+  /** Cohere only: spoken language; `"auto"` (default) detects it. */
+  language?: CohereTranscribeLanguage;
+  /** Cohere only: leave out fillers and repeated words. */
+  clean?: boolean;
 }
 
 /** Files handed to the client; the engine drivers receive them verbatim. */
@@ -40,6 +45,8 @@ export interface ASRGgmlFiles {
   model: string;
   /** Whisper streaming only: absolute path to the Silero VAD model. */
   vadModel?: string;
+  /** Cohere Transcribe, required: absolute path to the audio encoder (mmproj). */
+  encoder?: string;
 }
 
 /** Per-call `runStreaming` options, engine-scoped and driver-validated. */
