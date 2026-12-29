@@ -86,6 +86,7 @@ const hfModels = await client.findModels({
     - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
+    - `linear`: With `outputFile`, `true` downloads blocks from the start of the file to its end (default: `false`, random order), so the file is written and hashed as they arrive. `artifact.sha256` is the digest of the written bytes; compare it with the registry's. If the registry has a `sha256` for the model, blocks also leave the corestore every 64 MB, and the next download with the same file name continues the partial `outputFile`, which stays after a failure or a full disk. A cancel that clears blocks deletes it. Only the file name is compared, not the folder: while a partial file is kept, do not pass an `outputFile` in another folder where a different file has that name, because a cancel can delete that file
     - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
     - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
@@ -120,6 +121,7 @@ result.artifact.stream.pipe(fs.createWriteStream('./model.ggml'))
     - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
+    - `linear`: Same as for `downloadModel`; needs `blobBinding.sha256` to continue a partial file
     - `clearBlocksOnCancel`: Same as for `downloadModel`
   - Returns: `{ artifact: { path, totalSize } | { stream, totalSize } }`
 

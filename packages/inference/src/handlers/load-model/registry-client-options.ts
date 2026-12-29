@@ -6,6 +6,7 @@ export const DEFAULT_REGISTRY_STREAM_TIMEOUT_MS = 60_000
 export interface RegistryClientDownloadOptions {
   timeout: number
   outputFile: string
+  linear: boolean
   maxRetries?: number
   onProgress?: (progress: { downloaded: number; total: number }) => void
   signal?: AbortSignal
@@ -31,6 +32,8 @@ export function buildRegistryClientOptions(params: {
   return {
     timeout,
     outputFile,
+    // The file is complete, and its digest known, as soon as the last block arrives.
+    linear: true,
     ...(maxRetries !== undefined && { maxRetries }),
     ...(onProgress && { onProgress }),
     ...(signal && { signal: signal }),
