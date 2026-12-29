@@ -79,8 +79,10 @@ await model.reload({ coremlDecoder: false })
 `coremlComputeUnits` accepts `all`, `cpu_and_ane`, `cpu_and_gpu`, or `cpu_only`;
 omitting it inherits the engine's environment/default policy. `coremlStrict`
 is a boolean: omit it to inherit strict mode, or pass `false` to explicitly
-permit fallback. These options are Parler-only load settings and are rejected
-on per-call APIs. Reload options that fail validation are rejected before
+permit fallback; it is an alias of `coremlUse: 'require'`. `coremlDecoder` and
+`coremlStrict` are Parler-only load settings; `coremlComputeUnits` is one of
+the shared [Core ML options](gpu-and-backends.md#core-ml-options-status-and-labels),
+which also cover the DAC sidecar. All of them are rejected on per-call APIs. Reload options that fail validation are rejected before
 replacing the current addon.
 `assessFit()` accepts `coremlDecoder` to match the load's decoder policy.
 
@@ -105,4 +107,7 @@ sidecar availability retains the last report. These numeric flags describe
 execution paths; they do not
 identify whether Core ML scheduled work on the CPU, GPU, or Neural Engine.
 `backendDevice` / `backendId` continue to identify the ggml backend, so a mixed
-pipeline does not report all stages as Core ML.
+pipeline does not report all stages as Core ML. `dacBackend` and
+`decoderBackend` name where each stage ran (`ggml`, a `coreml-*` label or
+`mixed`), and `coreml: true` also generates a missing DAC sidecar on the
+device; see [Core ML options, status and labels](gpu-and-backends.md#core-ml-options-status-and-labels).

@@ -62,16 +62,36 @@ export interface TTSBinding {
     loadWeights(handle: object | null, weightsData: TTSWeightData): void;
     cancel(handle: object | null): Promise<void>;
     destroyInstance(handle: object): Promise<void> | void;
+    /** The engine's Core ML status JSON, or null (see getCoremlStatus()). */
+    getCoremlStatus(handle: object | null): Promise<string | null>;
+    /** The prewarm group's result JSON, or null (see coremlPrewarm()). */
+    coremlPrewarm(handle: object | null, scope: string, wait: boolean): Promise<string | null>;
 }
 /** An interface between the Bare addon in C++ and the JS runtime. */
 export declare class TTSInterface {
     private readonly _binding;
     private _handle;
+    private _state;
+    /** coremlPrewarm() calls still running; destroyInstance() waits for them. */
+    private readonly _prewarms;
     constructor(binding: TTSBinding, configuration?: TTSConfigurationParams, outputCallback?: TTSOutputCallback | null);
     activate(): Promise<void>;
     runJob(data: TTSJobData): Promise<void>;
     loadWeights(weightsData: TTSWeightData): Promise<void>;
     cancel(): Promise<void>;
+    /** Null until the model has loaded and once the instance is released. */
+    getCoremlStatus(): Promise<string | null>;
+    /**
+     * Rejects with FAILED_TO_GET_STATUS until the model has loaded, once the
+     * instance is released, when destroyInstance() stops a waiting prewarm,
+     * and when the native request fails.
+     */
+    coremlPrewarm(scope: string, wait: boolean): Promise<string | null>;
+    /**
+     * Releases the native instance. The native destroy stops a waiting
+     * coremlPrewarm(), whose worker owns the model until it returns, so this
+     * resolves once every prewarm has settled and the model is gone.
+     */
     destroyInstance(): Promise<void>;
     unload(): Promise<void>;
 }

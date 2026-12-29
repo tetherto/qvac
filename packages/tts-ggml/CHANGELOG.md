@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Core ML options on the engines whose Core ML stages run on tts-cpp's shared
+  Core ML runtime (Supertonic, Parler, Chatterbox, Audio8, CosyVoice3,
+  MOSS-Speech and MOSS-SoundEffect), as flat keys named like the LLM addon's:
+  `coreml`, `coremlCache` and the advanced `coremlUse`, `coremlGenerate`,
+  `coremlWait`, `coremlComputeUnits`, `coremlPrewarm`, `coremlStrictWaitMs`
+  and `coremlMemoryBudgetBytes`, set in the constructor or `reload()`.
+  `coreml: true` uses a prebuilt sidecar, or one generated earlier into
+  `coremlCache` (or `QVAC_COREML_CACHE_DIR`), and generates a missing one
+  there in the background; `coreml: false` keeps those stages on ggml,
+  ignoring their prebuilt sidecars and writing nothing to the cache; unset
+  uses only a prebuilt sidecar and generates nothing. Pocket, MOSS and
+  Qwen3-TTS reject the keys.
+- `getCoremlStatus()` and `coremlPrewarm(scope, wait)` instance methods.
+  `unload()`, `reload()` and `destroy()` stop a prewarm that is still
+  waiting and resolve once it has stopped, so its model is released first.
+- Per-stage backend labels in the stats (`dacBackend`, `decoderBackend`,
+  `s3genBackend`, `vocoderBackend`, `codecBackend`, `frontendBackend`,
+  `f0Backend`, `hiftBackend`, `tokenizerBackend`, `ditBackend`, `vaeBackend`,
+  `flowLmBackend`, `mimiBackend`: `ggml`, `coreml-*` or `mixed`) and
+  `coremlPending`. Sentence streams merge differing labels into `mixed`.
+- `assessFit()` takes the Core ML options and returns `coreml`: the route,
+  and for a load it sized, the envelope, the verdicts and the memory reason
+  for dropping Core ML. A prebuilt sidecar leaves the fit `unknown` with the
+  route alone.
+
+### Changed
+
+- `coremlComputeUnits`, formerly Parler-only, applies to every engine that
+  takes the Core ML options, and Parler's `coremlStrict` becomes an alias of
+  `coremlUse: 'require'`.
+- The engines that take the Core ML options no longer generate a sidecar
+  because `QVAC_COREML_CACHE_DIR` is set: generation needs `coreml: true` (or
+  `coremlGenerate: 'background'`). The variable still supplies the cache
+  directory, and the warm-load hints kept there, when `coremlCache` is unset.
+
 ## [0.23.0] - 2026-12-22
 
 ### Changed

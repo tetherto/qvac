@@ -8,13 +8,13 @@ const ENGINE_OPTION_KEYS = {
         "maxNewTokens", "textTemperature", "textTopP", "textTopK",
         "audioTemperature", "audioTopP", "audioTopK", "audioRepetitionPenalty",
     ],
-    parler: ["coremlDecoder", "coremlComputeUnits", "coremlStrict"],
+    parler: ["coremlDecoder", "coremlStrict"],
     supertonic: [
         "precision", "f16Attn", "f16Weights", "f16WeightsDenyList", "kvAttnType",
         "vulkanEnvOverrides", "voiceStyleTtl", "voiceStyleDp",
     ],
     cosyvoice3: ["forceSpeechTokens"],
-    // Qwen3-TTS's Core ML code predictor; the other two keys are Parler's decoder.
+    // Qwen3-TTS's Core ML code predictor; coremlDecoder stays Parler's.
     "qwen3-tts": ["coremlStrict"],
 };
 /** Each option and the engines that read it, in first-listed order. */
@@ -38,12 +38,6 @@ function validateOptionValue(key, value) {
     if (BOOLEAN_KEYS.has(key)) {
         if (typeof value !== "boolean")
             throw new Error(`${key} must be a boolean`);
-        return;
-    }
-    if (key === "coremlComputeUnits") {
-        if (!["all", "cpu_and_ane", "cpu_and_gpu", "cpu_only"].includes(value)) {
-            throw new Error("coremlComputeUnits must be all, cpu_and_ane, cpu_and_gpu or cpu_only");
-        }
         return;
     }
     if (key === "precision") {

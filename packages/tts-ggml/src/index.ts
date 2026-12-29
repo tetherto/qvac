@@ -25,6 +25,14 @@ import {
   type TTSOutputCallback,
 } from "./tts";
 import { AddonEventRouter } from "./lib/addonEvents";
+import {
+  assertCoremlPrewarmArgs,
+  assertNoPerCallCoreml,
+  parseCoremlJson,
+  type CoremlPrewarmResult,
+  type CoremlPrewarmScope,
+  type CoremlStatus,
+} from "./lib/coreml";
 import * as errorModule from "./lib/error";
 import type * as Fit from "./lib/fit";
 import { assessFit as assessFitImpl } from "./lib/fit";
@@ -290,6 +298,7 @@ class TTSGgml {
     const normalized =
       options == null || typeof options !== "object" ? {} : options;
     assertNoPerCallParlerCoreml(normalized, "runStream");
+    assertNoPerCallCoreml(normalized, "runStream");
     if (this._setup.engineType === ENGINE_POCKET) {
       return this._startExclusive(() =>
         this._runStreamOrchestrator(
@@ -667,6 +676,48 @@ class TTSGgml {
     this.state.weightsLoaded = true;
   }
 
+  /**
+   * The engine's Core ML status: tts-cpp's schema-1 JSON with the cache
+   * directory, whether this host can generate sidecars, and per stage
+   * function its state, route, compute units and label. Null while no model
+   * is loaded, in builds without Core ML, and for the engines that are not on
+   * the shared Core ML runtime (Pocket, MOSS and Qwen3-TTS).
+   */
+  async getCoremlStatus(): Promise<CoremlStatus | null> {
+    if (this._pocket) return null;
+    const addon = this._optionalAddon();
+    if (!addon) return null;
+    return parseCoremlJson<CoremlStatus>(await addon.getCoremlStatus());
+  }
+
+  /**
+   * Requests another group of Core ML sidecars (`minimal` / `predicted`: the
+   * engine's minimal set; `all`: every function; `none`: nothing) and, with
+   * `wait`, resolves once every one of them is ready or failed. Null for
+   * Parler, which has no prewarm entry point (its `coremlPrewarm` /
+   * `coremlWait` construction options still apply), and for Pocket, MOSS and
+   * Qwen3-TTS. Rejects while no model is loaded, while it loads, and while a
+   * synthesis is running. unload(), reload() and destroy() stop a prewarm
+   * that is still waiting: it rejects with FAILED_TO_GET_STATUS, and the
+   * teardown resolves once it has, so its model is released first.
+   */
+  async coremlPrewarm(
+    scope: CoremlPrewarmScope = "minimal",
+    wait = false,
+  ): Promise<CoremlPrewarmResult | null> {
+    assertCoremlPrewarmArgs(scope, wait);
+    if (this._pocket) return null;
+    if (this._job.active) {
+      throw new Error(
+        "tts-ggml: coremlPrewarm: a synthesis is running; call it between syntheses",
+      );
+    }
+    const addon = this._requireAddon();
+    return parseCoremlJson<CoremlPrewarmResult>(
+      await addon.coremlPrewarm(scope, wait),
+    );
+  }
+
   static getModelKey(_params?: unknown): string {
     void _params;
     return "tts-ggml";
@@ -721,6 +772,16 @@ namespace TTSGgml {
   export type InferenceState = PublicTypes.InferenceState;
   export type CosyvoiceInstruct = PublicTypes.CosyvoiceInstruct;
   export type VoiceControlsCatalog = PublicTypes.VoiceControlsCatalog;
+  export type CoremlFields = PublicTypes.CoremlFields;
+  export type CoremlRuntimeOptions = PublicTypes.CoremlRuntimeOptions;
+  export type CoremlUse = PublicTypes.CoremlUse;
+  export type CoremlGenerate = PublicTypes.CoremlGenerate;
+  export type CoremlWait = PublicTypes.CoremlWait;
+  export type CoremlPrewarmScope = PublicTypes.CoremlPrewarmScope;
+  export type CoremlComputeUnits = PublicTypes.CoremlComputeUnits;
+  export type CoremlStatus = PublicTypes.CoremlStatus;
+  export type CoremlStageStatus = PublicTypes.CoremlStageStatus;
+  export type CoremlPrewarmResult = PublicTypes.CoremlPrewarmResult;
 
   export type TtsFitEngine = Fit.TtsFitEngine;
   export type TtsFitRequest = Fit.TtsFitRequest;
@@ -730,6 +791,7 @@ namespace TTSGgml {
   export type TtsFitDevice = Fit.TtsFitDevice;
   export type TtsFitStats = Fit.TtsFitStats;
   export type TtsFitUnknownReason = Fit.TtsFitUnknownReason;
+  export type TtsFitCoreml = Fit.TtsFitCoreml;
   export type SupertonicFitRequest = Fit.SupertonicFitRequest;
   export type ParlerFitRequest = Fit.ParlerFitRequest;
   export type ChatterboxFitRequest = Fit.ChatterboxFitRequest;

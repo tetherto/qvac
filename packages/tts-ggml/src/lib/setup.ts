@@ -7,6 +7,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Bare modules expose CommonJS export shapes. */
 import bareOs = require("bare-os");
 /* eslint-enable @typescript-eslint/no-require-imports */
+import { pickCoremlFields, rejectUnknownCoremlKeys } from "./coreml";
 import { detectEngineType, resolveModelPaths } from "./engineDetection";
 import { ENGINE_POCKET, ENGINE_QWEN3_TTS } from "./engineIds";
 import type {
@@ -187,6 +188,7 @@ function settingsFromOptions(options: TTSGgmlOptions): SynthesisSettings {
     coremlStrict: options.coremlStrict,
     interleaveText: options.interleaveText,
     maxReferenceSeconds: options.maxReferenceSeconds,
+    ...pickCoremlFields(options),
     ...mossVoiceSettings(options),
   };
 }
@@ -236,6 +238,7 @@ function resolvePocketSetup(
 
 /** Resolve and validate everything the constructor derives from `options`. */
 export function resolveEngineSetup(options: TTSGgmlOptions): EngineSetup {
+  rejectUnknownCoremlKeys(options, "constructor");
   const files = normalizeGgmlFiles(options.files || {});
   const config: TTSGgmlRuntimeConfig = { ...(options.config || {}) };
   const outputSampleRate = validateOutputSampleRate(config.outputSampleRate);

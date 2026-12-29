@@ -1,4 +1,5 @@
 import { QvacResponse } from "@qvac/infer-base";
+import { type CoremlPrewarmResult, type CoremlPrewarmScope, type CoremlStatus } from "./lib/coreml";
 import * as errorModule from "./lib/error";
 import type * as Fit from "./lib/fit";
 import { type EngineType } from "./lib/engineIds";
@@ -124,6 +125,26 @@ declare class TTSGgml {
     cancel(): Promise<void>;
     reload(newConfig?: Record<string, unknown>): Promise<void>;
     private _reloadModel;
+    /**
+     * The engine's Core ML status: tts-cpp's schema-1 JSON with the cache
+     * directory, whether this host can generate sidecars, and per stage
+     * function its state, route, compute units and label. Null while no model
+     * is loaded, in builds without Core ML, and for the engines that are not on
+     * the shared Core ML runtime (Pocket, MOSS and Qwen3-TTS).
+     */
+    getCoremlStatus(): Promise<CoremlStatus | null>;
+    /**
+     * Requests another group of Core ML sidecars (`minimal` / `predicted`: the
+     * engine's minimal set; `all`: every function; `none`: nothing) and, with
+     * `wait`, resolves once every one of them is ready or failed. Null for
+     * Parler, which has no prewarm entry point (its `coremlPrewarm` /
+     * `coremlWait` construction options still apply), and for Pocket, MOSS and
+     * Qwen3-TTS. Rejects while no model is loaded, while it loads, and while a
+     * synthesis is running. unload(), reload() and destroy() stop a prewarm
+     * that is still waiting: it rejects with FAILED_TO_GET_STATUS, and the
+     * teardown resolves once it has, so its model is released first.
+     */
+    coremlPrewarm(scope?: CoremlPrewarmScope, wait?: boolean): Promise<CoremlPrewarmResult | null>;
     static getModelKey(_params?: unknown): string;
     /**
      * tts-cpp's canonical emotion / pace vocabulary and each engine's supported
@@ -156,6 +177,16 @@ declare namespace TTSGgml {
     type InferenceState = PublicTypes.InferenceState;
     type CosyvoiceInstruct = PublicTypes.CosyvoiceInstruct;
     type VoiceControlsCatalog = PublicTypes.VoiceControlsCatalog;
+    type CoremlFields = PublicTypes.CoremlFields;
+    type CoremlRuntimeOptions = PublicTypes.CoremlRuntimeOptions;
+    type CoremlUse = PublicTypes.CoremlUse;
+    type CoremlGenerate = PublicTypes.CoremlGenerate;
+    type CoremlWait = PublicTypes.CoremlWait;
+    type CoremlPrewarmScope = PublicTypes.CoremlPrewarmScope;
+    type CoremlComputeUnits = PublicTypes.CoremlComputeUnits;
+    type CoremlStatus = PublicTypes.CoremlStatus;
+    type CoremlStageStatus = PublicTypes.CoremlStageStatus;
+    type CoremlPrewarmResult = PublicTypes.CoremlPrewarmResult;
     type TtsFitEngine = Fit.TtsFitEngine;
     type TtsFitRequest = Fit.TtsFitRequest;
     type PocketFitRequest = Fit.PocketFitRequest;
@@ -164,6 +195,7 @@ declare namespace TTSGgml {
     type TtsFitDevice = Fit.TtsFitDevice;
     type TtsFitStats = Fit.TtsFitStats;
     type TtsFitUnknownReason = Fit.TtsFitUnknownReason;
+    type TtsFitCoreml = Fit.TtsFitCoreml;
     type SupertonicFitRequest = Fit.SupertonicFitRequest;
     type ParlerFitRequest = Fit.ParlerFitRequest;
     type ChatterboxFitRequest = Fit.ChatterboxFitRequest;

@@ -117,6 +117,8 @@ std::any PocketModel::process(const std::any& input) {
   int index = 0;
   int64_t samples = 0;
   double firstAudioMs = 0;
+  std::string flowLmBackend = "ggml";
+  std::string mimiBackend = "ggml";
   const auto begin = std::chrono::steady_clock::now();
   const auto elapsed = [&] {
     return std::chrono::duration<double>(
@@ -148,6 +150,8 @@ std::any PocketModel::process(const std::any& input) {
         });
     if (result.cancelled || cancelEpoch_.load() != epoch)
       throw std::runtime_error("synthesis cancelled");
+    flowLmBackend = result.flow_lm_backend;
+    mimiBackend = result.mimi_backend;
     if (request->chunkCallback)
       request->chunkCallback({}, index, true);
   } catch (const std::exception& e) {
@@ -171,6 +175,8 @@ std::any PocketModel::process(const std::any& input) {
         "backendDevice", int64_t(backendDeviceFromName(backend)));
     stats_.emplace_back("backendId", int64_t(backendIdFromName(backend)));
     stats_.emplace_back("gpuUnsupported", int64_t(0));
+    stats_.emplace_back("flowLmBackend", flowLmBackend);
+    stats_.emplace_back("mimiBackend", mimiBackend);
   }
   return request->chunkCallback ? std::any{} : std::any(std::move(output));
 }

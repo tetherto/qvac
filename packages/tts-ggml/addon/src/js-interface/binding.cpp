@@ -30,11 +30,13 @@ auto qvac_tts_ggml_exports(js_env_t* env, js_value_t* exports) -> js_value_t* {
   V("activate", qvac::ttsggml::addon_js::activate)
   V("getVoiceControls", qvac::ttsggml::addon_js::getVoiceControls)
   V("assessFit", qvac::ttsggml::addon_js::assessFit)
+  V("getCoremlStatus", qvac::ttsggml::addon_js::getCoremlStatus)
+  V("coremlPrewarm", qvac::ttsggml::addon_js::coremlPrewarm)
 
   V("loadWeights", qvac_lib_inference_addon_cpp::JsInterface::loadWeights)
   V("cancel", qvac_lib_inference_addon_cpp::JsInterface::cancel)
-  V("destroyInstance",
-    qvac_lib_inference_addon_cpp::JsInterface::destroyInstance)
+  // Stops a waiting coremlPrewarm() before the framework's teardown.
+  V("destroyInstance", qvac::ttsggml::addon_js::destroyInstance)
   V("setLogger", qvac_lib_inference_addon_cpp::JsInterface::setLogger)
   V("releaseLogger", qvac_lib_inference_addon_cpp::JsInterface::releaseLogger)
 

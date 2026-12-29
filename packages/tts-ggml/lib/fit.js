@@ -1,7 +1,26 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.nativeFitRequest = nativeFitRequest;
 exports.assessFit = assessFit;
+const coreml_1 = require("./coreml");
 const fabricOptions_1 = require("./fabricOptions");
+/**
+ * The request the native fitter reads: the `coreml` switch and the `coreml*`
+ * keys (plus Parler's `coremlStrict`) resolved into the keys a load passes,
+ * the same mapping a load applies.
+ */
+function nativeFitRequest(request) {
+    const native = { ...request };
+    // Rejects any Core ML key a caller sends Pocket or MOSS despite the types.
+    const coreml = (0, coreml_1.resolveNativeCoreml)(request.engineType, native, 'assessFit');
+    if (!(0, coreml_1.takesCoremlOptions)(request.engineType))
+        return native;
+    for (const key of coreml_1.COREML_KEYS)
+        delete native[key];
+    if (coreml !== undefined)
+        Object.assign(native, coreml);
+    return native;
+}
 /**
  * Projects one voice against the memory free right now, reading GGUF metadata
  * and never weight data. The registry's weightless copy of each file answers
@@ -21,5 +40,5 @@ async function assessFit(request) {
     (0, fabricOptions_1.validateBackendOption)(request.engineType, request.backend);
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the native binding loads on first use.
     const binding = require('../binding.js');
-    return await binding.assessFit(request);
+    return await binding.assessFit(nativeFitRequest(request));
 }

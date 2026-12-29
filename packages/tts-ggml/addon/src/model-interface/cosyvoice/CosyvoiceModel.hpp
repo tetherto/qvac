@@ -8,11 +8,13 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "inference-addon-cpp/ModelInterfaces.hpp"
 #include "inference-addon-cpp/RuntimeStats.hpp"
+#include "model-interface/CoremlSupport.hpp"
 #include "model-interface/cosyvoice/CosyvoiceConfig.hpp"
 
 // Included rather than forward-declared: AnyInput holds a VoiceControls by
@@ -34,7 +36,8 @@ struct CosyvoiceReply {
 class CosyvoiceModel
     : public qvac_lib_inference_addon_cpp::model::IModel,
       public qvac_lib_inference_addon_cpp::model::IModelCancel,
-      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad {
+      public qvac_lib_inference_addon_cpp::model::IModelAsyncLoad,
+      public ICoremlModel {
 public:
   using Output = std::vector<int16_t>;
 
@@ -62,6 +65,10 @@ public:
   qvac_lib_inference_addon_cpp::RuntimeStats runtimeStats() const override;
 
   void cancel() const override;
+
+  std::optional<std::string> coremlStatusJson() const override;
+  std::optional<std::string>
+  coremlPrewarmJson(tts_cpp::CoremlOptions::Prewarm scope, bool wait) override;
 
   void load();
   void unload();
@@ -143,6 +150,14 @@ private:
 
   // Engine per-stage timings and work counters of the last synthesis.
   tts_cpp::cosyvoice::StageTimings timings_{};
+
+  // Where the last synthesis ran the flow front-end, the HiFT F0 predictor
+  // and the HiFT decoder: "ggml" or a Core ML label
+  // (SynthesisResult::frontend_backend / f0_backend / hift_backend).
+  std::string frontendBackend_ = "ggml";
+  std::string f0Backend_ = "ggml";
+  std::string hiftBackend_ = "ggml";
+  bool coremlPending_ = false;
 };
 
 // Streaming is requested when the config asks for chunked output and the job

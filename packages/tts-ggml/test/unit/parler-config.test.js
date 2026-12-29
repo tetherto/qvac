@@ -151,7 +151,7 @@ test('parler Core ML: invalid values reject at construction and reload rolls bac
   t.alike(buildParlerParams(setup), before, 'later validation also rolls back Core ML changes')
 })
 
-test('parler Core ML: other engines reject constructor and reload options including false', (t) => {
+test('parler Core ML: other engines reject the Parler-only options including false', (t) => {
   for (const engine of [
     'chatterbox',
     'supertonic',
@@ -162,11 +162,11 @@ test('parler Core ML: other engines reject constructor and reload options includ
     'moss-speech',
     'pocket'
   ]) {
-    // coremlStrict is Qwen3-TTS's too, for its Core ML code predictor.
+    // coremlStrict is Qwen3-TTS's too, for its Core ML code predictor;
+    // coremlComputeUnits is a shared Core ML option (coreml-options.test.js).
     for (const [fields, owners] of [
       [{ coremlDecoder: false }, /parler-only/],
-      [{ coremlStrict: false }, /parler\/qwen3-tts-only/],
-      [{ coremlComputeUnits: 'cpu_only' }, /parler-only/]
+      [{ coremlStrict: false }, /parler\/qwen3-tts-only/]
     ]) {
       t.exception(
         () => resolveEngineSetup({ engine, ...fields }),

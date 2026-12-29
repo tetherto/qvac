@@ -43,6 +43,7 @@ const QvacLogger = typeof loggingExport === "function" ? loggingExport : logging
 const infer_base_1 = require("@qvac/infer-base");
 const tts_1 = require("./tts");
 const addonEvents_1 = require("./lib/addonEvents");
+const coreml_1 = require("./lib/coreml");
 const errorModule = __importStar(require("./lib/error"));
 const fit_1 = require("./lib/fit");
 const textStreamAccumulator_1 = require("./lib/textStreamAccumulator");
@@ -216,6 +217,7 @@ class TTSGgml {
         this._pocket?.checkReload();
         const normalized = options == null || typeof options !== "object" ? {} : options;
         (0, parler_1.assertNoPerCallParlerCoreml)(normalized, "runStream");
+        (0, coreml_1.assertNoPerCallCoreml)(normalized, "runStream");
         if (this._setup.engineType === engineIds_1.ENGINE_POCKET) {
             return this._startExclusive(() => this._runStreamOrchestrator(text, normalized, (0, jobFields_1.resolveJobFields)(this._setup, normalized, "runStream")));
         }
@@ -537,6 +539,42 @@ class TTSGgml {
         }
         this.state.configLoaded = true;
         this.state.weightsLoaded = true;
+    }
+    /**
+     * The engine's Core ML status: tts-cpp's schema-1 JSON with the cache
+     * directory, whether this host can generate sidecars, and per stage
+     * function its state, route, compute units and label. Null while no model
+     * is loaded, in builds without Core ML, and for the engines that are not on
+     * the shared Core ML runtime (Pocket, MOSS and Qwen3-TTS).
+     */
+    async getCoremlStatus() {
+        if (this._pocket)
+            return null;
+        const addon = this._optionalAddon();
+        if (!addon)
+            return null;
+        return (0, coreml_1.parseCoremlJson)(await addon.getCoremlStatus());
+    }
+    /**
+     * Requests another group of Core ML sidecars (`minimal` / `predicted`: the
+     * engine's minimal set; `all`: every function; `none`: nothing) and, with
+     * `wait`, resolves once every one of them is ready or failed. Null for
+     * Parler, which has no prewarm entry point (its `coremlPrewarm` /
+     * `coremlWait` construction options still apply), and for Pocket, MOSS and
+     * Qwen3-TTS. Rejects while no model is loaded, while it loads, and while a
+     * synthesis is running. unload(), reload() and destroy() stop a prewarm
+     * that is still waiting: it rejects with FAILED_TO_GET_STATUS, and the
+     * teardown resolves once it has, so its model is released first.
+     */
+    async coremlPrewarm(scope = "minimal", wait = false) {
+        (0, coreml_1.assertCoremlPrewarmArgs)(scope, wait);
+        if (this._pocket)
+            return null;
+        if (this._job.active) {
+            throw new Error("tts-ggml: coremlPrewarm: a synthesis is running; call it between syntheses");
+        }
+        const addon = this._requireAddon();
+        return (0, coreml_1.parseCoremlJson)(await addon.coremlPrewarm(scope, wait));
     }
     static getModelKey(_params) {
         void _params;

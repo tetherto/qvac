@@ -112,6 +112,19 @@ class MockedBinding {
     return this._state
   }
 
+  // A build without Core ML reports an empty object for both queries.
+  getCoremlStatus(handle) {
+    if (handle !== this._handle) throw new Error('Invalid handle')
+    this.coremlCalls = (this.coremlCalls || []).concat([['status']])
+    return Promise.resolve(this.coremlStatusJson === undefined ? '{}' : this.coremlStatusJson)
+  }
+
+  coremlPrewarm(handle, scope, wait) {
+    if (handle !== this._handle) throw new Error('Invalid handle')
+    this.coremlCalls = (this.coremlCalls || []).concat([['prewarm', scope, wait]])
+    return Promise.resolve(this.coremlPrewarmJson === undefined ? '{}' : this.coremlPrewarmJson)
+  }
+
   pause() {
     throw new Error('pause() is not supported in addon-cpp 1.x')
   }

@@ -3,6 +3,8 @@
 #include <optional>
 #include <string>
 
+#include <tts-cpp/coreml_options.h>
+
 namespace qvac::ttsggml::moss {
 
 struct MossSoundEffectConfig {
@@ -13,6 +15,10 @@ struct MossSoundEffectConfig {
   std::optional<bool> useGpu;
   std::string backend;
   std::string backendsDir;
+
+  // Core ML runtime options (tts-cpp/coreml_options.h) from the JS coreml*
+  // keys.
+  tts_cpp::CoremlOptions coreml;
 };
 
 struct MossSoundEffectCall {
