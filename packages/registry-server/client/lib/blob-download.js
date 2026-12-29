@@ -1,5 +1,6 @@
 'use strict'
 
+const fs = require('#fs')
 const IdEnc = require('hypercore-id-encoding')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 const { withRetry } = require('../utils/retry')
@@ -10,12 +11,22 @@ const { storageFullError } = require('./storage-full')
 const DEFAULT_DOWNLOAD_MAX_RETRIES = 3
 const RETRIABLE_DOWNLOAD_CODES = ['REQUEST_TIMEOUT']
 
+function noop() {}
+
 // The steps every download of a blob shares. `download` holds what a step
 // opened, so a failure part-way still releases it.
 
-async function startDownload(client, download, blobBinding, signal) {
+async function startDownload(client, download, blobBinding, options, registrySha256) {
   await openDownloadCore(client, download, blobBinding)
-  await fetchRange(client, download, blobBinding, signal)
+  await findBlobPeers(client, download, blobBinding, options.signal)
+
+  const { core } = download
+  const sha256 = blobBinding.sha256 || registrySha256
+  download.file = await client._openPartialFile(core, blobBinding, sha256, options)
+  // A partial file requests its own blocks, in order.
+  download.rangeDownload = download.file || requestRange(core, blobBinding)
+  // Hashing a partial file takes long enough for close() to run.
+  client._assertNotClosing()
 }
 
 async function openDownloadCore(client, download, blobBinding) {
@@ -28,7 +39,7 @@ async function openDownloadCore(client, download, blobBinding) {
   client._assertNotClosing()
 }
 
-async function fetchRange(client, download, blobBinding, signal) {
+async function findBlobPeers(client, download, blobBinding, signal) {
   const { core } = download
   client.logger.debug('Joining swarm for blobs core', {
     discoveryKey: IdEnc.normalize(core.discoveryKey)
@@ -47,11 +58,10 @@ async function fetchRange(client, download, blobBinding, signal) {
   await client._updateCore(core, download.storage, signal)
   client._assertNotClosing()
   client.logger.debug('Blobs core updated')
+}
 
-  download.rangeDownload = core.download({
-    start: blobBinding.blockOffset,
-    length: blobBinding.blockLength
-  })
+function requestRange(core, { blockOffset, blockLength }) {
+  return core.download({ start: blockOffset, length: blockLength })
 }
 
 // Before a retry, waits for the swarm to resume and for peers to reconnect,
@@ -61,7 +71,7 @@ async function retryDownload(client, download, blobPointer, options, attempt) {
   const { core, storage, seedLookup } = download
   const lift = { release: null, received: 0, checked: 0, stopCounting: null }
   try {
-    await withRetry(
+    const result = await withRetry(
       () => client._widenOnTimeout(core, blobPointer, options, lift, storage, attempt),
       {
         maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
@@ -72,6 +82,7 @@ async function retryDownload(client, download, blobPointer, options, attempt) {
       }
     )
     storage.stop()
+    return result
   } finally {
     if (lift.stopCounting) lift.stopCounting()
     if (lift.release) lift.release()
@@ -80,25 +91,32 @@ async function retryDownload(client, download, blobPointer, options, attempt) {
 
 // Writes the blob to `outputFile`, or hands back a stream of it.
 async function deliverBlob(client, download, blobPointer, options) {
-  const { core, blobs, rangeDownload, blockStart, blockEnd, storage } = download
+  const { core, blobs, rangeDownload, blockStart, blockEnd, storage, file } = download
   const totalSize = blobPointer.byteLength
   const release = { clearBlocks: !options.keepBlocks, seedLookup: download.seedLookup }
 
   if (options.outputFile) {
     const progress = trackProgress(options)
-    await retryDownload(client, download, blobPointer, options, () =>
+    const sha256 = await retryDownload(client, download, blobPointer, options, () =>
       client._streamBlobToFile(
         blobs,
         core,
         blobPointer,
         options.outputFile,
         progress.options,
-        storage
+        storage,
+        file
       )
     )
     progress.finish(client, blobPointer)
-    await client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, release)
-    return { path: options.outputFile, totalSize }
+    const released = client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
+      ...release,
+      finished: true
+    })
+    // Compacting the store can take tens of seconds on a phone. `close()` and the next
+    // download of this blob wait for it.
+    if (!file) await released
+    return { path: options.outputFile, totalSize, ...(sha256 && { sha256 }) }
   }
 
   const timeout = readTimeout(options)
@@ -119,7 +137,7 @@ function cancelError(client, err) {
 
 // Releases what a failed download opened and returns the error to throw.
 async function failDownload(client, download, err, options, message) {
-  const { core, blobs, rangeDownload, blockStart, blockEnd, storage, seedLookup } = download
+  const { core, blobs, rangeDownload, blockStart, blockEnd, storage, seedLookup, file } = download
   const cancelled = Boolean(options.signal?.aborted)
   // Opening or updating the core on a full disk fails outside the watched blocks.
   const error = cancelled
@@ -127,12 +145,14 @@ async function failDownload(client, download, err, options, message) {
     : client._closedOr(storageFullError(err) || err)
   client.logger.error(message, error)
   if (storage) storage.stop()
-  await client._removePartialOnStorageFull(error, options, storage)
+  const clearBlocks = client._shouldClearBlocksAfterError(options)
+  if (!file) await client._removePartialOnStorageFull(error, options, storage)
 
   await client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
-    clearBlocks: client._shouldClearBlocksAfterError(options),
+    clearBlocks,
     seedLookup
   })
+  if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
   return error
 }
 
@@ -167,7 +187,8 @@ async function downloadBlobBlocks(client, blobBinding, options) {
 
     // A stored blob needs no peer, and the lookups hold an offline call for seconds.
     if (!(await download.core.has(start, end))) {
-      await fetchRange(client, download, blobBinding, options.signal)
+      await findBlobPeers(client, download, blobBinding, options.signal)
+      download.rangeDownload = requestRange(download.core, blobBinding)
       await retryDownload(client, download, blobBinding, options, () =>
         client._fetchBlobBlocks(
           download.core,
