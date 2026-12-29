@@ -298,6 +298,19 @@ for (const keepBlocks of [false, true]) {
   })
 }
 
+test('linear: a cancelled downloadBlobBlocks leaves a partial file to be continued', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { client, received, download } = await open()
+  client._assertOpen = () => {}
+  await pauseHalfway(t, { download })
+  const before = received.length
+  await t.exception(client.downloadBlobBlocks(binding, { signal: cancelled }), /Download cancelled/)
+
+  await download()
+  t.ok(data.equals(await fs.promises.readFile(outputFile)))
+  t.ok(received.length - before < BLOCKS, 'the file was continued')
+})
+
 test('linear: a binding without a byte offset downloads', async (t) => {
   const { data, binding, outputFile, open } = await setup(t)
   const { download } = await open()

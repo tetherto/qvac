@@ -875,10 +875,11 @@ class QVACRegistryClient extends ReadyResource {
 
   // Returns a failed clear instead of throwing it: the release still has to close the core.
   async _clearReleased(core, rangeDownload, start, end, opts) {
-    const { clearBlocks = true, strict = false, finished = false } = opts
+    const { clearBlocks = true, strict = false, finished = false, forgetFile = true } = opts
     if (this._isSeeded(core, start, end)) {
       this.logger.info('Keeping blocks of a seeded blob', { start, end })
-      if (!strict && (clearBlocks || finished)) await this._forgetPartialFile(core, start)
+      const forget = !strict && forgetFile && (clearBlocks || finished)
+      if (forget) await this._forgetPartialFile(core, start)
       // An explicit clear must not report blocks cleared that a seed now holds.
       return strict ? blobSeededError() : null
     }
@@ -890,7 +891,7 @@ class QVACRegistryClient extends ReadyResource {
     if (!core) return null
     if (rangeDownload) await this._waitForInflightBlocks(core)
     try {
-      await this._clearUnlessSeeded(core, start, end, strict)
+      await this._clearUnlessSeeded(core, start, end, { strict, forgetFile })
     } catch (err) {
       return err
     }
@@ -908,13 +909,14 @@ class QVACRegistryClient extends ReadyResource {
 
   // A seed of an overlapping range can register while the caller waited, and
   // seedBlob waits for the clears listed here before it checks its blocks.
-  async _clearUnlessSeeded(core, start, end, strict) {
+  async _clearUnlessSeeded(core, start, end, { strict, forgetFile }) {
     if (this._isSeeded(core, start, end)) {
       this.logger.info('Keeping blocks of a seeded blob', { start, end })
       if (strict) throw blobSeededError()
-      return this._forgetPartialFile(core, start)
+      if (forgetFile) await this._forgetPartialFile(core, start)
+      return
     }
-    const done = this._clearBlobBlocks(core, start, end, { strict })
+    const done = this._clearBlobBlocks(core, start, end, { strict, forgetFile })
     if (!core.key) return done
     await this._trackClear(core, start, end, done)
   }
@@ -1014,11 +1016,11 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   // Download cleanup is best-effort; `strict` lets an explicit clearBlob report failure.
-  async _clearBlobBlocks(core, start, end, { strict = false } = {}) {
+  async _clearBlobBlocks(core, start, end, { strict = false, forgetFile = true } = {}) {
     try {
       const cleared = await core.clear(start, end, { diff: true })
       // Otherwise a later download takes a finished file of the same name for a partial one.
-      await core.setUserData(PartialFile.recordKey(start), null)
+      if (forgetFile) await core.setUserData(PartialFile.recordKey(start), null)
       await core.compact()
       this.logger.info('Cleared blob blocks from corestore', {
         start,

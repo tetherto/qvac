@@ -93,7 +93,12 @@ async function retryDownload(client, download, blobPointer, options, attempt) {
 async function deliverBlob(client, download, blobPointer, options) {
   const { core, blobs, rangeDownload, blockStart, blockEnd, storage, file } = download
   const totalSize = blobPointer.byteLength
-  const release = { clearBlocks: !options.keepBlocks, seedLookup: download.seedLookup }
+  const release = {
+    clearBlocks: !options.keepBlocks,
+    seedLookup: download.seedLookup,
+    // Without a file of its own, a download leaves an earlier one's to be continued.
+    forgetFile: Boolean(options.outputFile)
+  }
 
   if (options.outputFile) {
     const progress = trackProgress(options)
@@ -151,7 +156,8 @@ async function failDownload(client, download, err, options, message) {
 
   await client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
     clearBlocks,
-    seedLookup
+    seedLookup,
+    forgetFile: Boolean(options.outputFile)
   })
   if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
   return error
