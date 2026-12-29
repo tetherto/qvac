@@ -316,6 +316,42 @@ TEST_F(BertModelTest, DefaultContextSizeMatchesTrainedContext) {
       llama_model_n_ctx_train(model.getModel()));
 }
 
+TEST_F(BertModelTest, DefaultContextHoldsOneBatch) {
+  if (!fs::exists(getValidModelPath())) {
+    FAIL() << "Test model not found at: " << getValidModelPath();
+  }
+
+  std::unordered_map<std::string, std::string> config = {
+      {"device", "cpu"}, {"batch_size", "256"}};
+  BertModel model(getValidModelPath(), config);
+  model.initializeBackend(test_backends_dir);
+  model.waitForLoadInitialization();
+
+  ASSERT_TRUE(model.isLoaded());
+  const int trainedCtx = llama_model_n_ctx_train(model.getModel());
+  ASSERT_GT(trainedCtx, 256);
+  EXPECT_EQ(static_cast<int>(llama_n_ctx(model.getCtx())), 256);
+
+  // The limits an input is checked against, and their errors, stay the same.
+  const auto errorFor = [&model](int words) -> std::string {
+    std::string text;
+    for (int i = 0; i < words; ++i) {
+      text += "hello ";
+    }
+    try {
+      model.encodeHostF32(text);
+    } catch (const qvac_errors::StatusError& error) {
+      return error.what();
+    }
+    return "";
+  };
+  EXPECT_EQ(errorFor(200), "");
+  EXPECT_NE(errorFor(300).find("exceeds batch size"), std::string::npos);
+  EXPECT_NE(
+      errorFor(trainedCtx + 100).find("exceeds effective context size"),
+      std::string::npos);
+}
+
 TEST_F(BertModelTest, ContextSizeAboveTrainingContextIsCapped) {
   if (!fs::exists(getValidModelPath())) {
     FAIL() << "Test model not found at: " << getValidModelPath();

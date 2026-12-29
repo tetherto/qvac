@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Without `ctx_size`, the context holds one batch instead of the model's whole
+  trained context. The memory is cleared before every batch, so the rest was
+  allocated and never used: the KV cache of Qwen3-Embedding 0.6B (32,768
+  tokens) took 3.5 GiB. `context_size` in the stats reports the new size.
+  Results, input limits and their errors do not change, and a configured
+  `ctx_size` is used as before.
+
 ## [0.67.0] - 2026-12-22
 
 ### Changed
