@@ -996,10 +996,12 @@ test('close while a download waits for an earlier release reports a closed clien
 
   const pending = rejection(client.downloadBlob(binding, { outputFile }))
   await waiting
-  await client.close()
+  // close() waits for the release too.
+  const closing = client.close()
   release()
   const err = await pending
   t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT)
+  await closing
 })
 
 test('downloadBlobBlocks treats null options as none', async (t) => {
@@ -1464,23 +1466,30 @@ test('close during unseedBlob settles the call', async (t) => {
   t.alike(client.getSeededBlobs(), [])
 })
 
-test('close during the clear of an unseed or a clearBlob reports a closed client', async (t) => {
+test('close during the clear of an unseed or a clearBlob lets the clear finish', async (t) => {
   const { bootstrap, bindings } = await setup(t)
   const [binding] = bindings
 
   for (const clear of ['unseedBlob', 'clearBlob']) {
-    const client = await createClient(t, bootstrap)
+    const storage = await tmp(t)
+    const client = await createClient(t, bootstrap, storage)
     await downloadAndHash(t, client, binding, { keepBlocks: true })
     if (clear === 'unseedBlob') await client.seedBlob(binding)
 
-    // The store closes after the call opened the core and before it clears.
+    // The close starts after the call opened the core and before it clears.
     const waitForInflightBlocks = client._waitForInflightBlocks.bind(client)
+    let closing = null
     client._waitForInflightBlocks = async (core) => {
-      await client.close()
+      closing ??= client.close()
+      await new Promise((resolve) => setTimeout(resolve, 50))
       return waitForInflightBlocks(core)
     }
-    const err = await rejection(client[clear](binding))
-    t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT, `${clear} reports the closed client`)
+    t.is(await rejection(client[clear](binding)), null, `${clear} succeeds`)
+    await closing
+
+    const reopened = await createClient(t, bootstrap, storage)
+    t.is(await storedBlocks(reopened, binding), 0, 'the blocks are gone')
+    await reopened.close()
   }
 })
 

@@ -264,6 +264,47 @@ test('linear: keepBlocks keeps every block, also after a paused download', async
   t.ok(data.equals(await fs.promises.readFile(outputFile)), 'a later cancel keeps the file')
 })
 
+test('linear: a cancel with keepBlocks deletes the partial file of an earlier download', async (t) => {
+  const { outputFile, open } = await setup(t)
+  const reader = await open()
+  await pauseHalfway(t, reader)
+  await t.exception(reader.download({ keepBlocks: true, signal: cancelled }), /Download cancelled/)
+  await t.exception(fs.promises.stat(outputFile), /ENOENT/)
+})
+
+for (const keepBlocks of [false, true]) {
+  const outcome = keepBlocks ? 'deletes a file it cannot continue' : 'keeps a file it can continue'
+  test(`linear: a full disk ${outcome}`, async (t) => {
+    const { outputFile, open } = await setup(t)
+    const { client, download } = await open()
+    const getBlobsCore = client._getBlobsCore
+    let core = null
+    client._getBlobsCore = async (key) => {
+      const opened = await getBlobsCore.call(client, key)
+      core = opened.core
+      return opened
+    }
+    function onProgress({ downloaded, total }) {
+      if (downloaded < total / 2) return
+      core.emit('verification-error', Object.assign(new Error('full'), { code: 'ENOSPC' }))
+    }
+
+    await t.exception(download({ keepBlocks, onProgress }), /full/)
+    const kept = await fs.promises.stat(outputFile).then(
+      () => true,
+      () => false
+    )
+    t.is(kept, !keepBlocks)
+  })
+}
+
+test('linear: a binding without a byte offset downloads', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { download } = await open()
+  await download({}, { ...binding, byteOffset: undefined })
+  t.ok(data.equals(await fs.promises.readFile(outputFile)))
+})
+
 test('linear: a download of a seeded blob deletes none of its blocks', async (t) => {
   const { data, binding, outputFile, open } = await setup(t)
   const { client, core, download } = await open()

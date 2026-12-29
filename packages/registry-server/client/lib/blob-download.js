@@ -146,7 +146,8 @@ async function failDownload(client, download, err, options, message) {
   client.logger.error(message, error)
   if (storage) storage.stop()
   const clearBlocks = client._shouldClearBlocksAfterError(options)
-  if (!file) await client._removePartialOnStorageFull(error, options, storage)
+  // Only a file with a digest to compare can be continued.
+  if (!file?.expectedSha256) await client._removePartialOnStorageFull(error, options, storage)
 
   await client._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
     clearBlocks,

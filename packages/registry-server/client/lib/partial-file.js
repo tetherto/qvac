@@ -67,12 +67,12 @@ class PartialFile {
 
   /** Continues the file an earlier download left, if there is one. */
   async open(signal) {
-    if (!this.expectedSha256) return
     const value = await this.core.getUserData(this._recordKey)
     const record = value && JSON.parse(value.toString())
     // Compares the name only: on iOS the folders above it change when the app is updated.
     if (!record || record.name !== path.basename(this.path)) return
     this.owned = true
+    if (!this.expectedSha256) return
     const hash = await this._hashFile(record.bytes, signal)
     if (hash) this._startAt(record, hash)
   }

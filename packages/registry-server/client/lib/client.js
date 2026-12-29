@@ -313,7 +313,8 @@ class QVACRegistryClient extends ReadyResource {
     if (!options.linear || !options.outputFile) return null
     const { blockOffset } = pointer
     const files = (this._partialFiles ??= new Set())
-    const file = new PartialFile(core, { byteOffset: 0, ...pointer }, options.outputFile, {
+    const range = { ...pointer, byteOffset: pointer.byteOffset || 0 }
+    const file = new PartialFile(core, range, options.outputFile, {
       // Without a digest the file is never continued and no block leaves the store early.
       sha256: options.keepBlocks ? null : sha256,
       logger: this.logger,

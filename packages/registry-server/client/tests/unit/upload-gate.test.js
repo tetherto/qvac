@@ -87,3 +87,16 @@ test('a gate that opens while a sync is being handled still tells the peer', asy
   await until(() => core.peers[0].remoteUploading)
   t.ok(core.peers[0].remoteUploading)
 })
+
+test('a block request during a repair does not throw', async (t) => {
+  const { writable } = await setup(t, { closed: false })
+  await until(() => writable.peers.length > 0)
+
+  const [peer] = writable.peers
+  const msg = { id: 1000, block: { index: 0, nodes: 0 } }
+  peer.remoteRequests.set(msg.id, msg)
+  writable.core._repairMode = true
+  t.teardown(() => (writable.core._repairMode = false), { order: -1 })
+  const fulfill = () => Promise.reject(new Error('a tree node is missing'))
+  await t.execution(peer._fulfillRequest({ msg, fulfill }, false))
+})

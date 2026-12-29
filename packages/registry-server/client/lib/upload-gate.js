@@ -51,7 +51,8 @@ class UploadGate {
     // Requests already on their way, and peers that ignore the sync.
     const fulfillRequest = peer._fulfillRequest
     peer._fulfillRequest = async (req, pushing) => {
-      if (req.msg.block) {
+      // Hypercore sends nothing while it repairs a core, and reading a block can then throw.
+      if (req.msg.block && !peer.core._repairMode) {
         // Reading the block takes a moment, in which the gate can close.
         const proof = await req.fulfill()
         if (this.closed) return refuse(peer, req.msg, pushing)
