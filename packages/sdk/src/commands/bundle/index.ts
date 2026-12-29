@@ -64,7 +64,7 @@ import {
   desktopRuntimeFor,
   formatVerifyBundleResult,
   hasErrors,
-  verifyBundle,
+  verifyBundleWrittenBy,
   type VerifyBundleResult
 } from '@/commands/verify/index'
 import { formatRuntimeSource } from '@/commands/verify/abi'
@@ -273,16 +273,19 @@ async function verifyOutput(options: VerifyOutputOptions): Promise<VerifyBundleR
   } = options
 
   logger.info('\n🔎 Verifying the bundle...')
-  const result = await verifyBundle({
-    projectRoot,
-    addonsSource: bundlePath,
-    hosts,
-    bareStowDir,
-    desktopRuntime: desktopRuntimeFor(target, language),
-    ...(network !== undefined ? { network } : {}),
-    ...(iosEngine !== undefined ? { iosEngine } : {}),
-    onProgress: (message) => logger.info(`   ${message}`)
-  })
+  const result = await verifyBundleWrittenBy(
+    {
+      projectRoot,
+      addonsSource: bundlePath,
+      hosts,
+      bareStowDir,
+      desktopRuntime: desktopRuntimeFor(target, language),
+      ...(network !== undefined ? { network } : {}),
+      ...(iosEngine !== undefined ? { iosEngine } : {}),
+      onProgress: (message) => logger.info(`   ${message}`)
+    },
+    bundlerBareStowDir()
+  )
 
   if (hasErrors(result)) {
     throw new BundleVerificationFailedError(bundlePath, new Error(formatVerifyBundleResult(result)))
@@ -775,7 +778,10 @@ export async function bundleSdkWithBareStow(
     if (otherWorkers.length > 0) {
       const packages = await collectLinkedPackages(
         projectRoot,
-        [{ name: sdkName, bundlePath: scratchBundlePath }, ...otherWorkers],
+        [
+          { name: sdkName, bundlePath: scratchBundlePath, bareStowDir: bundlerBareStowDir() },
+          ...otherWorkers
+        ],
         hosts
       )
       const conflicts = await findNativeConflicts(packages, hosts)

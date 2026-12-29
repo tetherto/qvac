@@ -10,6 +10,6 @@
     "declaration": false,
     "esModuleInterop": true
   },
-  "include": ["index.d.ts"],
+  "include": ["index.d.ts", "utils/error.d.ts"],
   "exclude": ["node_modules"]
 }

@@ -100,7 +100,7 @@ export function isAddonLibrary(file: string, pkg: LinkedPackage, host: string) {
  */
 export async function collectLinkedPackages(
   projectRoot: string,
-  bundles: WorkerBundle[],
+  bundles: (WorkerBundle & { bareStowDir?: string })[],
   hosts: string[]
 ): Promise<LinkedPackage[]> {
   const byRoot = new Map<string, LinkedPackage>()
@@ -111,6 +111,7 @@ export async function collectLinkedPackages(
       bundlePath: path.resolve(projectRoot, bundle.bundlePath),
       projectRoot: root,
       hosts,
+      bareStowDir: bundle.bareStowDir,
       diagnostics
     })
     // Read from the wrong folder, a bundle finds no addon and would pass every check unread.

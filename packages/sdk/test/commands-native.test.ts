@@ -286,6 +286,86 @@ test('checkWorkerAddons: refuses a worker whose bundle names a package missing u
   )
 })
 
+test('checkWorkerAddons: reads the addons bare-stow brings into a bundle from where bare-stow is installed', async (t) => {
+  const projectRoot = createProject(t)
+  const fabric = installFabric(projectRoot)
+  // bare-stow names its runtime under `.bare-stow`, which is not on disk.
+  writeFile(
+    join(projectRoot, 'node_modules/@qvac/sdk/package.json'),
+    JSON.stringify({ name: '@qvac/sdk', version: '0.27.0' })
+  )
+  writeFile(
+    join(projectRoot, 'node_modules/bare-stow/package.json'),
+    JSON.stringify({
+      name: 'bare-stow',
+      version: '0.4.4',
+      exports: { './package': './package.json' }
+    })
+  )
+  const runtime = 'node_modules/bare-stow-runtime'
+  const signals = 'node_modules/bare-signals'
+  writeFile(join(projectRoot, runtime, 'process.js'), '')
+  writeFile(
+    join(projectRoot, runtime, 'package.json'),
+    JSON.stringify({ name: 'bare-stow-runtime', version: '0.1.2' })
+  )
+  writeFile(join(projectRoot, signals, 'binding.js'), '')
+  writeFile(
+    join(projectRoot, signals, 'package.json'),
+    JSON.stringify({ name: 'bare-signals', version: '5.0.1', addon: true })
+  )
+  writeFile(join(projectRoot, signals, `prebuilds/${HOST}/bare-signals.bare`), 'signals')
+
+  const main = '/app/qvac.js'
+  const vendor = '/app/node_modules/.bare-stow'
+  const bundlePath = join(projectRoot, 'bundles', 'qvac.bundle.cjs')
+  writeBundleFile(bundlePath, {
+    main,
+    files: {
+      [`${vendor}/${signals}/package.json`]: JSON.stringify({
+        name: 'bare-signals',
+        version: '5.0.1'
+      })
+    },
+    resolutions: {
+      [main]: {
+        fabric: `/${fabric.dir}/index.js`,
+        'bare-stow-runtime/process': `${vendor}/${runtime}/process.js`
+      },
+      [`/${fabric.dir}/index.js`]: {
+        '#package': `/${fabric.dir}/package.json`,
+        '.': `linked:lib${MODULE}.${fabric.version}.so`
+      },
+      [`/${fabric.dir}/package.json`]: {},
+      [`${vendor}/${runtime}/process.js`]: {
+        '#package': `${vendor}/${runtime}/package.json`,
+        'bare-signals': `${vendor}/${signals}/binding.js`
+      },
+      [`${vendor}/${runtime}/package.json`]: {},
+      [`${vendor}/${signals}/binding.js`]: {
+        '#package': `${vendor}/${signals}/package.json`,
+        '.': 'linked:libbare-signals.5.0.1.so'
+      },
+      [`${vendor}/${signals}/package.json`]: {}
+    }
+  })
+
+  const { packages, conflicts } = await checkWorkerAddons({
+    projectRoot,
+    bundles: [{ name: 'qvac', bundlePath }],
+    hosts: [HOST]
+  })
+
+  t.alike(conflicts, [])
+  t.alike(
+    packages.map((pkg) => [pkg.name, pkg.packageRoot, pkg.hosts]),
+    [
+      [FABRIC, join(projectRoot, fabric.dir), [HOST]],
+      ['bare-signals', join(projectRoot, signals), [HOST]]
+    ]
+  )
+})
+
 test('checkWorkerAddons: refuses a worker whose bundle was built against another version than the one under its root', async (t) => {
   const projectRoot = createProject(t)
   const fabric = installFabric(projectRoot, { version: '0.39.0' })

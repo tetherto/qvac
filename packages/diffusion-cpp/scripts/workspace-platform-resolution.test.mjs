@@ -67,6 +67,17 @@ for (const consumer of ['inference', 'sdk']) {
   })
 }
 
+test('the desktop binary pins match the addon version', () => {
+  assert.ok(desktopPackages.length > 0, 'the addon pins its desktop binaries')
+  for (const name of desktopPackages) {
+    assert.equal(
+      manifest.optionalDependencies[name],
+      manifest.version,
+      `${name} must be pinned to ${manifest.version}`
+    )
+  }
+})
+
 test('the workspace diffusion addon keeps its locally staged desktop binaries', () => {
   const importer = entries(importers.get('packages/diffusion-cpp').block, 4)
   const optional = entries(importer.get('optionalDependencies')?.block ?? '', 6)

@@ -82,11 +82,7 @@ export function createQvacTranscriptionModel(
       const qvacOptions = providerOptions?.['qvac'] ?? {}
       const form = new FormData()
       const bytes = bytesFor(audio)
-      form.append(
-        'file',
-        new Blob([bytes.slice().buffer as ArrayBuffer], { type: mediaType }),
-        'audio-input'
-      )
+      form.append('file', new Blob([bytes], { type: mediaType }), 'audio-input')
       form.append('model', modelId)
       form.append('response_format', 'json')
 

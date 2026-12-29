@@ -1,6 +1,6 @@
 {
   "name": "@qvac/registry-client",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "QVAC Registry client library for read-only queries via Hyperswarm",
   "license": "Apache-2.0",
   "repository": {
@@ -20,7 +20,8 @@
   },
   "exports": {
     ".": "./index.js",
-    "./types": "./index.d.ts"
+    "./types": "./index.d.ts",
+    "./utils/error": "./utils/error.js"
   },
   "imports": {
     "#os": {

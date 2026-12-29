@@ -73,7 +73,7 @@ export interface QVACDownloadResult {
 export interface QVACDownloadOptions {
   timeout?: number
   peerTimeout?: number
-  maxRetries?: number
+  maxRetries?: number | null
   outputFile?: string
   onProgress?: (progress: {
     downloaded: number
@@ -88,7 +88,7 @@ export interface QVACDownloadOptions {
 
 export interface QVACBlobDownloadOptions {
   timeout?: number
-  maxRetries?: number
+  maxRetries?: number | null
   outputFile?: string
   onProgress?: (progress: {
     downloaded: number
