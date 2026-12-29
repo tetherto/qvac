@@ -11,7 +11,7 @@ const { TEST_MODELS } = require('../generate-mobile-model-manifest')
 const { WHISPER_TEST_MODEL_NAMES } = require('../generate-prestage-block')
 
 const integrationAutoPath = path.resolve(__dirname, '../../test/mobile/integration.auto.cjs')
-const EXPECTED_GROUPS = ['whisper-perf', 'parakeet-perf']
+const EXPECTED_GROUPS = ['whisper-perf', 'parakeet-perf', 'conversation']
 const EXPECTED_WHISPER_RUNNER_COUNT = 14
 const EXPECTED_PARAKEET_RUNNER_COUNT = 26
 // MOSS-Transcribe runs through the Parakeet interface, so its runners share
@@ -38,7 +38,7 @@ function duplicateRunners(runners) {
   return runners.filter((runner, index) => runners.indexOf(runner) !== index)
 }
 
-test('ASR mobile groups split runners into Whisper and Parakeet shards', () => {
+test('ASR mobile groups split runners into Whisper, Parakeet and conversation shards', () => {
   for (const platform of ['ios', 'android']) {
     assert.deepEqual(Object.keys(groups[platform]), EXPECTED_GROUPS)
     assert.equal(groups[platform]['whisper-perf'].length, EXPECTED_WHISPER_RUNNER_COUNT)
@@ -78,6 +78,9 @@ test('every shard runner has an explicit model or model-free manifest entry', ()
       sorted(Object.keys(WHISPER_TEST_MODEL_NAMES)),
       sorted(groups[platform]['whisper-perf'])
     )
-    assert.deepEqual(sorted(Object.keys(TEST_MODELS)), sorted(groups[platform]['parakeet-perf']))
+    assert.deepEqual(
+      sorted(Object.keys(TEST_MODELS)),
+      sorted([...groups[platform]['parakeet-perf'], ...groups[platform].conversation])
+    )
   }
 })

@@ -27,15 +27,7 @@ qvac_addon_fuzz_only_return()
 
 qvac_addon_use_fabric()
 
-# Desktop prebuilds ship the conversation binding. Mobile hosts have no
-# validated audio device path yet.
-if(ANDROID OR IOS)
-  set(asr_conversation_default OFF)
-else()
-  set(asr_conversation_default ON)
-endif()
-option(ASR_BUILD_CONVERSATION "Build the native conversation binding"
-  ${asr_conversation_default})
+option(ASR_BUILD_CONVERSATION "Build the native conversation binding" ON)
 if(ASR_BUILD_CONVERSATION)
   qvac_addon_speech_engines(whisper parakeet tts conversation)
 else()
@@ -101,6 +93,25 @@ if(ASR_BUILD_CONVERSATION)
     "${conversation_source}/app/startup.cpp"
   )
   target_compile_definitions(${asr-ggml} PRIVATE QVAC_ASR_CONVERSATION)
+  if(IOS)
+    # miniaudio's iOS device path uses AVAudioSession, so it only compiles as
+    # Objective-C++. Fabric builds it as C++, which is enough on macOS.
+    set_source_files_properties("${conversation_source}/app/miniaudio_impl.cpp"
+      TARGET_DIRECTORY qvac-conversation-audio
+      PROPERTIES LANGUAGE OBJCXX)
+    target_link_libraries(qvac-conversation-audio PRIVATE
+      "-framework AVFoundation" "-framework Foundation")
+  elseif(ANDROID)
+    # Keeps a zero-GPU-layer language model off the phone's Vulkan device.
+    set(conversation_cpu_header
+      "${PROJECT_SOURCE_DIR}/addon/src/model-interface/ConversationCpuModel.hpp")
+    set_property(SOURCE "${conversation_source}/src/adapters_llm.cpp"
+      TARGET_DIRECTORY qvac-conversation-adapters
+      APPEND PROPERTY COMPILE_OPTIONS "-include;${conversation_cpu_header}")
+    set_property(SOURCE "${conversation_source}/src/adapters_llm.cpp"
+      TARGET_DIRECTORY qvac-conversation-adapters
+      APPEND PROPERTY OBJECT_DEPENDS "${conversation_cpu_header}")
+  endif()
   option(ASR_CONVERSATION_TEST_HOOKS "Build deterministic conversation test fixtures" OFF)
   if(ASR_CONVERSATION_TEST_HOOKS)
     target_sources(${asr-ggml} PRIVATE addon/tests/LiveConversationFixture.cpp)
