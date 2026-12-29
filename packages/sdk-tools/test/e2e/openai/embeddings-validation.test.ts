@@ -33,6 +33,15 @@ describe('serve: embeddings validation', () => {
     assertStatusAndError(res, 400, 'missing_input')
   })
 
+  it('unknown encoding_format returns 400', async () => {
+    const res = await server().inject({
+      method: 'POST',
+      url: '/v1/embeddings',
+      payload: { model: 'test', input: 'hello', encoding_format: 'int8' }
+    })
+    assertStatusAndError(res, 400, 'invalid_request')
+  })
+
   it('unknown model returns 404', async () => {
     const res = await server().inject({
       method: 'POST',

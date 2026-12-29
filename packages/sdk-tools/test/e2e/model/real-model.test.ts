@@ -485,6 +485,24 @@ describe('embeddings', () => {
     assert.ok(body.data[0].embedding.length > 0)
     assert.equal(body.data[0].embedding.length, body.data[1].embedding.length)
   })
+
+  it('base64 encoding returns the same vectors as float32 bytes', async () => {
+    const payload = { model: E2E.embed, input: ['Hello', 'World'] }
+    const float = (await post('/v1/embeddings', payload)).json() as any
+    const res = await post('/v1/embeddings', { ...payload, encoding_format: 'base64' })
+    const body = res.json() as any
+    assert.equal(body.data.length, 2)
+    for (const [i, { index, embedding }] of body.data.entries()) {
+      assert.equal(index, i)
+      assert.equal(typeof embedding, 'string')
+      const expected = float.data[i].embedding as number[]
+      const bytes = Buffer.from(embedding, 'base64')
+      assert.equal(bytes.length, expected.length * 4)
+      expected.forEach((value, j) => {
+        assert.ok(Math.abs(bytes.readFloatLE(j * 4) - value) < 1e-3)
+      })
+    }
+  })
 })
 
 describe('decisions', () => {
