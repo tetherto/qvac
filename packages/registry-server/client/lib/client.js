@@ -1139,6 +1139,8 @@ class QVACRegistryClient extends ReadyResource {
   async _clearBlobBlocks(core, start, end, { strict = false } = {}) {
     try {
       const cleared = await core.clear(start, end, { diff: true })
+      // Otherwise a later download takes a finished file of the same name for a partial one.
+      await core.setUserData(PartialFile.recordKey(start), null)
       await core.compact()
       this.logger.info('Cleared blob blocks from corestore', {
         start,

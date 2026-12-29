@@ -2075,7 +2075,7 @@ importers:
         specifier: ^1.15.3
         version: 1.16.1(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)(bare-events@2.9.1(bare-abort-controller@1.1.2))
       bare-fs:
-        specifier: ^4.5.2
+        specifier: ^4.7.0
         version: 4.8.4(bare-abort-controller@1.1.2)(bare-buffer@3.6.2)
       bare-os:
         specifier: ^3.6.2

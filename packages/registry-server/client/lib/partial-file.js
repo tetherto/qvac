@@ -55,8 +55,12 @@ class PartialFile {
     }
   }
 
+  static recordKey(blockOffset) {
+    return `partial-file:${blockOffset}`
+  }
+
   get _recordKey() {
-    return `partial-file:${this.pointer.blockOffset}`
+    return PartialFile.recordKey(this.pointer.blockOffset)
   }
 
   /** Continues the file an earlier download left, if there is one. */

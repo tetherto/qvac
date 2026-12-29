@@ -66,7 +66,7 @@
     "@qvac/registry-schema": "^0.4.0",
     "b4a": "^1.6.7",
     "bare-crypto": "^1.15.3",
-    "bare-fs": "^4.5.2",
+    "bare-fs": "^4.7.0",
     "bare-os": "^3.6.2",
     "bare-path": "^3.0.0",
     "bare-process": "^4.2.2",

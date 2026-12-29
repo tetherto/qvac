@@ -226,6 +226,15 @@ test('linear: a cancel before the download starts keeps an existing file', async
   t.is((await fs.promises.readFile(outputFile)).toString(), 'existing')
 })
 
+test('linear: a cancel before a repeated download starts keeps the finished file', async (t) => {
+  const { data, outputFile, open } = await setup(t)
+  const { download } = await open()
+  await download()
+  const signal = { aborted: true, addEventListener() {}, removeEventListener() {} }
+  await t.exception(download({ signal }), /Download cancelled/)
+  t.ok(data.equals(await fs.promises.readFile(outputFile)))
+})
+
 test('linear: two downloads of the same blob both complete', async (t) => {
   const { data, outputFile, open } = await setup(t)
   const { download } = await open()
