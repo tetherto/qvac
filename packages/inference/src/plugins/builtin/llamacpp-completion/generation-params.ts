@@ -21,6 +21,10 @@ export function toNativeGenerationParams(
     ...(params?.reasoningBudget !== undefined && { reasoning_budget: params.reasoningBudget }),
     ...(params?.reasoningEffort !== undefined && { reasoning_effort: params.reasoningEffort }),
     ...(params?.toolChoice !== undefined && { tool_choice: params.toolChoice }),
+    ...(params?.continueFinalMessage !== undefined && {
+      continue_final_message: params.continueFinalMessage
+    }),
+    ...(params?.topLogprobs !== undefined && { top_logprobs: params.topLogprobs }),
     ...(jsonSchema !== undefined && { json_schema: jsonSchema }),
     parallel_tool_calls: params?.parallelToolCalls ?? true
   }

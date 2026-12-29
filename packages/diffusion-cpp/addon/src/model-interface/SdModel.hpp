@@ -122,8 +122,8 @@ public:
    * model metadata and never weight data. Runs without load().
    *
    * Choosing the placement is the point, and the engine can only choose it
-   * from an unpinned configuration. A `mainGpu` pin, a `device` of cpu or a
-   * module-specific `paramsBackend` is `unknown`. A model the engine cannot
+   * from an unpinned configuration. A `mainGpu` pin, a non-Core ML CPU load or
+   * a module-specific `paramsBackend` is `unknown`. A model the engine cannot
    * read, or an ESRGAN output above the pixel limit, throws.
    */
   [[nodiscard]] FitOutcome assessFit(const FitWorkload& workload) const;

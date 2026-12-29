@@ -38,6 +38,7 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "mintSessionToken",
         "openSession",
         "resume",
+        "setHuggingFaceToken",
         "state",
         "stopRpcServer",
         "suspend",

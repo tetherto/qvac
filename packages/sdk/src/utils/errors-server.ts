@@ -1225,7 +1225,9 @@ export class ModelRegistryModelNotFoundError extends QvacErrorBase {
 export {
   RpcServerOperationError,
   ModelRegistryBusyError,
-  CleanupStorageFailedError
+  CleanupStorageFailedError,
+  HuggingFaceTokenRequiredError,
+  HuggingFaceTokenRejectedError
 } from '@qvac/inference/surface'
 
 // The runtime endpoint's errors. The handshake of `connectSession` raises the

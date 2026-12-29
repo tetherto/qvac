@@ -34,8 +34,12 @@ export class ParakeetExecutor extends AbstractModelExecutor<typeof parakeetTests
       const text = await operation
       const trimmedText = text.trim()
 
-      // The full TranscribePsy EU constant stages its Core ML bundles on macOS.
-      if (testId.startsWith('parakeet-transcribepsy-eu-coreml-')) {
+      // The full TranscribePsy EU and TranscribePsy 2 constants stage their Core
+      // ML bundles on macOS.
+      if (
+        testId.startsWith('parakeet-transcribepsy-eu-coreml-') ||
+        testId.startsWith('parakeet-transcribepsy2-coreml-')
+      ) {
         const stats = await operation.stats
         if (stats?.encoderUsedCoreml !== 1) {
           return {
@@ -68,6 +72,8 @@ export class ParakeetExecutor extends AbstractModelExecutor<typeof parakeetTests
     if (testId === 'parakeet-transcribepsy-eu-en-wav') return 'parakeet-transcribepsy-eu-en'
     if (testId.startsWith('parakeet-transcribepsy-eu-')) return 'parakeet-transcribepsy-eu'
     if (testId.startsWith('parakeet-transcribepsy-')) return 'parakeet-transcribepsy'
+    if (testId.startsWith('parakeet-transcribepsy2-0-6b-')) return 'parakeet-transcribepsy2-0-6b'
+    if (testId.startsWith('parakeet-transcribepsy2-')) return 'parakeet-transcribepsy2'
     return 'parakeet-tdt'
   }
 }

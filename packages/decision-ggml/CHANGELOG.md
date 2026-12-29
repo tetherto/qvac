@@ -1,5 +1,95 @@
 # Changelog
 
+## [0.5.1] - 2026-12-23
+
+### Changed
+
+- `device: 'gpu'` now chooses one GPU device as `@qvac/embed-llamacpp` does
+  (`@qvac/llm-llamacpp` also accepts WebGPU, for its browser build), instead of
+  giving llama.cpp every registered GPU: OpenCL on an Adreno GPU, else CUDA,
+  else a discrete GPU (Vulkan, Metal), else an integrated one, in registry
+  order within each. OpenCL on a non-Adreno GPU and RPC devices are not chosen.
+  With no eligible GPU the load runs on the CPU, with a warning naming the
+  rejected devices. On a multi-GPU host the model now runs on one card instead
+  of splitting its layers across all of them; with `gpu_layers` set, a model
+  larger than that card no longer spills onto the others, and there is no key
+  to pick another card.
+- The projector (`mmproj`) runs on the model's device rather than llama.cpp's
+  first GPU. On Android it runs on the GPU only when an Adreno 800-series or
+  newer GPU is detected (the highest tier across the GPU devices, as llm reads
+  it), as llm's and embed's projector default; otherwise it runs on the CPU.
+  Unlike llm and embed, decision has no `mmproj_use_gpu` key to override this.
+
+## [0.5.0] - 2026-12-22
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.40.0` -> `^0.41.0`, which carries
+  `qvac-fabric` `12429.4.0` -> `12429.5.0`
+  ([#6445](https://github.com/tetherto/qvac/pull/6445)): Qwen4-35B-A3B with a
+  DFlash2 draft on Apple GPUs and on Strix Halo (RADV GFX11) Vulkan, with the
+  deferred gated delta net commit and ragged ubatches; DFlash2 taps, graph
+  slots and per-sequence width rules, and ngram-copy and prompt-copy drafts;
+  Cohere Transcribe 2.0 and Core ML parts of Qwen3-TTS in mtmd; the Core ML
+  FFN sidecar for the Qwen3.5-0.8B and 9B vision encoders and Qwen3.5 batched
+  decode; `mtmd_get_memory_usage()` keeps the application's log callback; and
+  CPU `GET_ROWS` uses all threads for large inputs. The mobile dev and peer
+  dependencies `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to
+  `^0.41.0` with it.
+- `@qvac/fabric` 0.41 changes the `common_speculative_*` signatures and the
+  `common_params_speculative*`, `common_speculative_draft_params` and
+  `mtmd_context_params` structs, so native code built against its headers
+  needs the 0.41 runtime. Every addon loaded in one process must resolve the
+  same `@qvac/fabric` minor. The RPC protocol moves from 123 to 124, so
+  `ggml-rpc-server` and its clients must come from the same release. Mobile
+  apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.41.0` together.
+- This addon builds `server-context` from `qvac-fabric` `12429.5.0`
+  (`qvac["qvac-fabric"]`), so 0.5.0 loads only with an `@qvac/fabric` built
+  from `12429.5.0`, 0.41.0 today, while 0.4.x stays on 0.40.0.
+- This package needed no code change for the new fabric.
+
+## [0.4.1] - 2026-12-18
+
+### Fixed
+
+- `device: 'cpu'` now gives llama.cpp no GPU device, as `@qvac/llm-llamacpp`
+  and `@qvac/embed-llamacpp` do with `--device none`. It used to keep only the
+  layers and the projector off the GPU: llama.cpp still took every registered
+  GPU device and offloaded large batches (an encoder's input, image
+  embeddings) to it, so a CPU load still ran the GPU backend. On a Pixel 10 Pro
+  that aborted the app with the Vulkan
+  `GGML_ASSERT(result.block_cols % result.subgroup_size == 0)` even with
+  `device: 'cpu'`.
+
+## [0.4.0] - 2026-12-17
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.39.0` -> `^0.40.0`, which carries
+  `qvac-fabric` `12429.3.0` -> `12429.4.0`
+  ([#6386](https://github.com/tetherto/qvac/pull/6386)): dense Qwen3.5 GGUFs
+  with merged `attn_qkv_gate` weights no longer abort on the ragged ubatch
+  path; two equal-sized images in one Qwen-VL encoder batch no longer assert;
+  fit measurements match the allocated context and cover Qwen-VL's real
+  encode; the Adreno OpenCL Q8_0 mat-vec kernel honours view offsets and `SUM`
+  runs as `SUM_ROWS`; the CPU backend accepts grouped FP16 outer products;
+  mtmd gains Qwen3-TTS; `LLAMA_MMAP_NORMAL=1` on Android maps models without
+  startup prefetch; and the `gemma4` and `qwen3-coder` chat parsers report
+  their tool markers. The mobile dev and peer dependencies
+  `@qvac/fabric-android-arm64` / `@qvac/fabric-ios` move to `^0.40.0` with it.
+- `@qvac/fabric` 0.40 adds fields to `common_chat_params`,
+  `common_chat_parser_params`, `common_chat_session_params`, `common_params`
+  and `mtmd_context_params`, and adds ggml tensor flags, so native code built
+  against its headers needs the 0.40 runtime. Every addon loaded in one process
+  must resolve the same `@qvac/fabric` minor. The RPC protocol is unchanged.
+  Mobile apps must move `@qvac/fabric` and `@qvac/fabric-android-arm64` or
+  `@qvac/fabric-ios` to `0.40.0` together.
+- This addon builds `server-context` from `qvac-fabric` `12429.4.0`
+  (`qvac["qvac-fabric"]`), so 0.4.0 loads only with an `@qvac/fabric` built
+  from `12429.4.0`, 0.40.0 today, while 0.3.0 stays on 0.39.0.
+- This package needed no code change for the new fabric.
+
 ## [0.3.0] - 2026-12-11
 
 ### Changed

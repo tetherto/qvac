@@ -213,6 +213,7 @@ private func endpointKind(_ error: Error) -> (QvacErrorKind?, [String: JSONValue
 
         #expect(session.id == runtime.sessionId)
         #expect(session.grant == runtime.grant)
+        #expect(session.runtimeId == "r-1")
         let reply: [String: JSONValue] = try await session.client.raw.call(["type": "embed", "modelId": "m1"])
         #expect(reply["sessionId"] == .string(runtime.sessionId))
 
@@ -278,6 +279,24 @@ private func endpointKind(_ error: Error) -> (QvacErrorKind?, [String: JSONValue
         await #expect {
             let _: [String: JSONValue] = try await session.client.raw.call(["type": "embed"])
         } throws: { ($0 as? QvacSessionClosedError)?.reason == "disconnected" }
+        await runtime.stop()
+    }
+
+    @Test func endsAReadinessWatchWithTheLostRuntime() async throws {
+        let runtime = try FakeRuntime(.admit)
+        let session = try await QvacSession.connect(runtime.descriptor)
+        await #expect(throws: (any Error).self) {
+            let _: [String: JSONValue] = try await session.client.raw.call(["type": "drop"])
+        }
+
+        var states: [WatchReadinessResponseReadiness] = []
+        for try await state in session.watchReadiness() { states.append(state) }
+
+        #expect(states.count == 1)
+        #expect(states.first?.runtime.runtimeId == "r-1")
+        #expect(states.first?.runtime.state == .stopped)
+        #expect(states.first?.runtime.reason == .runtimeDisconnected)
+        #expect(states.first?.runtime.recoverable == false)
         await runtime.stop()
     }
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // sdk-kotlin's PR checks, against this commit's @qvac/sdk and @qvac/inference, on every change that reaches this
 // package. typecheck generates the client, compiles it and the examples for the JVM, and checks each example has a
-// launchable main. unit runs the generator and wire-literal checks, the release gate test, and the client's and the JVM
-// worker host's unit tests. Generating exports the SDK contract, which needs the SDK installed and @qvac/inference built.
+// launchable main. unit runs the generator and wire-literal checks, the release gate test, and the client's, the JVM
+// worker host's and the Android transports' unit tests. Generating exports the SDK contract, which needs the SDK
+// installed and @qvac/inference built.
 
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -20,5 +21,12 @@ if (step === 'typecheck') {
   gradle(['-p', 'examples', 'verifyEntryPoints'])
 } else if (step === 'unit') {
   prepareSdk()
-  gradle(['testContractGenerator', 'checkWireLiterals', 'testReleaseGate', 'jvmTest', ':jvm-barekit:test'])
+  gradle([
+    'testContractGenerator',
+    'checkWireLiterals',
+    'testReleaseGate',
+    'jvmTest',
+    ':jvm-barekit:test',
+    ':android-barekit:testAioDebugUnitTest'
+  ])
 } else throw new Error('usage: checks.mjs typecheck | unit')

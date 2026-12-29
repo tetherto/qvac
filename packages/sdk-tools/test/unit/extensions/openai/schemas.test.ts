@@ -142,6 +142,21 @@ describe('openaiMessagesToHistory', () => {
     ])
   })
 
+  it('passes reasoning_content on assistant turns through as reasoning', () => {
+    const messages: OpenAIMessage[] = [
+      { role: 'user', content: 'Capital of France?', reasoning_content: 'ignored' },
+      { role: 'assistant', content: 'Paris.', reasoning_content: 'France, capital.' },
+      { role: 'assistant', content: 'Berlin.', reasoning_content: null },
+      { role: 'assistant', content: 'Rome.', reasoning_content: '' }
+    ]
+    assert.deepEqual(openaiMessagesToHistory(messages), [
+      { role: 'user', content: 'Capital of France?' },
+      { role: 'assistant', content: 'Paris.', reasoning: 'France, capital.' },
+      { role: 'assistant', content: 'Berlin.' },
+      { role: 'assistant', content: 'Rome.' }
+    ])
+  })
+
   it('handles null content gracefully', () => {
     const messages: OpenAIMessage[] = [{ role: 'assistant', content: null }]
     const history = openaiMessagesToHistory(messages)

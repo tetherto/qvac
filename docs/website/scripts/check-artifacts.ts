@@ -23,13 +23,10 @@
  *     URLs are resolved here instead — in the pass that is already reading
  *     them line by line.
  *   - **Agreement** — the metadata a page publishes matches where the page is
- *     served from, in both places it appears: the front matter of its
- *     Markdown, and the `inkeep:` meta tags the search index reads. It is
+ *     served from: the canonical link of its HTML, and the front matter of
+ *     its Markdown, which is what an agent reads to tell lines apart. It is
  *     derived at build time, so a mismatch means the derivation is wrong, not
- *     that a page is stale. The meta tags are worth checking on their own,
- *     because retrieval is filtered on them: a page whose line is wrong there
- *     is answered to readers of another release, and nothing on the page
- *     shows it.
+ *     that a page is stale.
  *
  * A line the manifest declares but whose content was never cut is skipped,
  * with a note: `tests/line-structure.test.ts` is what fails on that, and
@@ -221,28 +218,14 @@ function frontMatter(text: string): Record<string, string> {
   return fields;
 }
 
-/**
- * The same claims as they appear in a built page: the canonical link and the
- * `inkeep:` meta tags, read into the field names the Markdown uses so one
- * comparison serves both surfaces. Attributes are matched individually rather
- * than as a fixed pattern, since their order in the tag is not ours to fix.
- */
-function publishedAttributes(html: string): Record<string, string> {
-  const fields: Record<string, string> = {};
-
+/** The canonical link of a built page, the one claim its HTML makes. */
+function canonicalOf(html: string): string | undefined {
   for (const [tag] of html.matchAll(/<link\b[^>]*>/g)) {
     if (!/\brel="canonical"/.test(tag)) continue;
     const href = /\bhref="([^"]*)"/.exec(tag);
-    if (href) fields.canonical = href[1];
+    if (href) return href[1];
   }
-
-  for (const [tag] of html.matchAll(/<meta\b[^>]*>/g)) {
-    const name = /\bname="inkeep:([^"]+)"/.exec(tag);
-    const content = /\bcontent="([^"]*)"/.exec(tag);
-    if (name && content) fields[name[1]] = content[1];
-  }
-
-  return fields;
+  return undefined;
 }
 
 /** What a page's Markdown must state, given only where the page is served. */
@@ -380,13 +363,14 @@ async function main() {
     }
   }
 
-  // Every page: that it publishes the right line to the search index, that
-  // its Markdown twin exists, and that what the twin states about where it
-  // comes from matches where it is served.
+  // Every page: that its HTML names its own canonical URL, that its Markdown
+  // twin exists, and that what the twin states about where it comes from
+  // matches where it is served.
   for (const url of pages) {
     const html = await fs.readFile(path.join(OUT_DIR, url, 'index.html'), 'utf-8');
-    for (const problem of metadataProblems(url, publishedAttributes(html), collections)) {
-      problems.push(`${url} meta ${problem}`);
+    const canonical = canonicalOf(html);
+    if (canonical !== `${SITE_ORIGIN}${url}/`) {
+      problems.push(`${url} canonical is ${canonical ?? 'absent'}, expected ${SITE_ORIGIN}${url}/`);
     }
 
     const file = path.join(OUT_DIR, `${url}.md`);

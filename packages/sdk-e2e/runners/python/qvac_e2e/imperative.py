@@ -446,6 +446,132 @@ async def shared_runtime_two_callers(
             await caller.stop()
 
 
+def _end_own_worker(resources: Any) -> None:
+    """Kills the worker process this client started, without warning, as a
+    crash does."""
+    ipc = resources.transport.ipc
+    if ipc is None:
+        raise RuntimeError("the client has no running worker to end")
+    # The IPC holds the only handle on the worker process: bare-stow-host
+    # starts it and keeps the sidecar's kill as `_kill`.
+    ipc._kill()
+
+
+async def _loss_reported(caller: _Caller, runtime_id: str) -> StepResult | None:
+    """None when the caller's watch and its next call both report the loss of
+    `runtime_id`."""
+    stopped = await caller.next("stopped")
+    if (
+        stopped.get("reason") != "runtime-disconnected"
+        or stopped.get("recoverable") is not False
+        or stopped.get("runtimeId") != runtime_id
+    ):
+        return StepResult.fail(
+            f"the caller's readiness watch ended with {json.dumps(stopped)}, expected "
+            f"a runtime {runtime_id} that stopped with reason runtime-disconnected "
+            "and is not recoverable"
+        )
+    await caller.send(json.dumps({"heartbeat": True}))
+    lost = (await caller.next("heartbeat")).get("error") or {}
+    if (
+        lost.get("className") != "SessionInvalidatedError"
+        or lost.get("reason") != "disconnected"
+    ):
+        return StepResult.fail(
+            f"a call on the lost session was not refused as disconnected: {json.dumps(lost)}"
+        )
+    return None
+
+
+async def shared_runtime_replaced(
+    resources: Any, _params: dict[str, Any], _expectation: dict[str, Any]
+) -> StepResult:
+    """A caller is connected when the owner's worker ends. Its watch and its next
+    call report the loss. The owner starts a replacement, which refuses a
+    descriptor of the first runtime and accepts one minted on itself, from the same
+    caller process."""
+    callers: list[_Caller] = []
+    try:
+        first = await mint_session_token(
+            resources.transport, grant=[], name="e2e-first-runtime"
+        )
+        unused = await mint_session_token(
+            resources.transport, grant=[], name="e2e-first-runtime-unused"
+        )
+
+        caller = await _Caller.start("none", first["descriptor"])
+        callers.append(caller)
+        connected = await caller.next("connected")
+        if connected.get("runtimeId") != first["runtimeId"]:
+            return StepResult.fail(
+                f"the caller's session names runtime {connected.get('runtimeId')}, "
+                f"the owner's token {first['runtimeId']}"
+            )
+        await caller.send(json.dumps({"watch": True}))
+        await caller.next("watching")
+
+        _end_own_worker(resources)
+        try:
+            loss_failure = await _loss_reported(caller, first["runtimeId"])
+        except Exception as error:  # noqa: BLE001 - reported after the restart
+            loss_failure = StepResult.fail(str(error))
+        # The replacement starts after a failed check too, so later tests get a
+        # live worker. Every model the owner had loaded went with the first one.
+        await resources.restart()
+        if loss_failure is not None:
+            return loss_failure
+
+        second = await mint_session_token(
+            resources.transport, grant=[], name="e2e-second-runtime"
+        )
+        if second["runtimeId"] == first["runtimeId"]:
+            return StepResult.fail(
+                f"the replacement kept runtime id {first['runtimeId']}"
+            )
+
+        await caller.send(json.dumps({"connect": unused["descriptor"]}))
+        stale = (await caller.next("connectFailed")).get("error") or {}
+        stale_class = stale.get("className")
+        if stale_class not in (
+            "EndpointConnectFailedError",
+            "SessionTokenRejectedError",
+        ):
+            return StepResult.fail(
+                "an unused descriptor of the first runtime was not refused: "
+                f"{json.dumps(stale)}"
+            )
+
+        await caller.send(json.dumps({"connect": second["descriptor"]}))
+        reconnected = await caller.next("connected")
+        if (
+            reconnected.get("runtimeId") != second["runtimeId"]
+            or reconnected.get("sessionId") != second["sessionId"]
+        ):
+            return StepResult.fail(
+                "the caller did not get the session of the replacement's token: "
+                f"{json.dumps(reconnected)}"
+            )
+        await caller.send(json.dumps({"heartbeat": True}))
+        answered = await caller.next("heartbeat")
+        if "error" in answered:
+            return StepResult.fail(
+                f"a call on the replacement failed: {json.dumps(answered['error'])}"
+            )
+
+        await caller.send("CLOSE")
+        await caller.next("closed")
+
+        return StepResult.ok(
+            f"the caller lost runtime {first['runtimeId']} with reason "
+            f"runtime-disconnected, was refused with {stale_class} for a descriptor "
+            f"of that runtime, and connected to its replacement {second['runtimeId']} "
+            "with a new one"
+        )
+    finally:
+        for caller in callers:
+            await caller.stop()
+
+
 #: testId -> the body that runs it on this client.
 IMPERATIVE: dict[str, Body] = {
     "completion-concurrent-overlap": completion_concurrent_overlap,
@@ -455,4 +581,5 @@ IMPERATIVE: dict[str, Body] = {
     "rpc-server-unsafe-advertisement": rpc_server_unsafe_advertisement,
     "rpc-server-cancel-discovery": rpc_server_cancel_discovery,
     "shared-runtime-two-callers": shared_runtime_two_callers,
+    "shared-runtime-replaced": shared_runtime_replaced,
 }

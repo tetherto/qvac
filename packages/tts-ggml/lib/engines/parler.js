@@ -71,11 +71,16 @@ function assertParlerCoremlOptions(engine, source, where) {
     if (!source)
         return;
     const values = source;
-    const keys = exports.PARLER_COREML_KEYS.filter((key) => values[key] !== undefined);
+    // Qwen3-TTS reads coremlStrict for its own Core ML code predictor.
+    const keys = exports.PARLER_COREML_KEYS.filter((key) => values[key] !== undefined &&
+        !(engine === engineIds_1.ENGINE_QWEN3_TTS && key === "coremlStrict"));
     if (keys.length === 0)
         return;
     if (engine !== engineIds_1.ENGINE_PARLER) {
-        throw new Error(`tts-ggml: ${where}: ${keys.join(", ")} are parler-only options ` +
+        const owners = keys.every((key) => key === "coremlStrict")
+            ? "parler/qwen3-tts"
+            : "parler";
+        throw new Error(`tts-ggml: ${where}: ${keys.join(", ")} are ${owners}-only options ` +
             `(engine is ${engine})`);
     }
     for (const key of ["coremlDecoder", "coremlStrict"]) {

@@ -22,6 +22,7 @@ import {
   tearDownFineTuningJob,
   type FineTuningOperations
 } from '@/serve/extensions/openai/fine-tuning-runtime'
+import { sdkCommand } from '@/cli/command-name'
 
 export interface OpenAIState {
   responsesStore: ResponsesStore
@@ -85,7 +86,7 @@ export async function createOpenAIState(
   const ffmpegAvailable = await probeFfmpegAvailable()
   if (!ffmpegAvailable) {
     logger.warn(
-      'ffmpeg not on PATH — /v1/videos/{id}/content defaults to video/avi and /v1/audio/speech rejects mp3/opus/aac/flac. Install ffmpeg to serve those. See: qvac-sdk doctor'
+      `ffmpeg not on PATH — /v1/videos/{id}/content defaults to video/avi and /v1/audio/speech rejects mp3/opus/aac/flac. Install ffmpeg to serve those. See: ${sdkCommand('doctor')}`
     )
   }
 

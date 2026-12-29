@@ -51,6 +51,26 @@ KV-cache behavior is owned by the llama.cpp completion plugin under
 
 Implementation and focused tests are authoritative for the current cache format.
 
+## Send past reasoning back
+
+Push each finished turn with its cacheable content and its reasoning:
+
+```ts
+history.push({
+  role: 'assistant',
+  content: final.cacheableAssistantContent,
+  reasoning: final.assistantReasoning
+})
+```
+
+`assistantReasoning` is filled with or without `captureThinking`. The addon
+receives it as `reasoning_content`, so templates that render past thinking
+(Qwen 4) see it. The auto-cache key never includes `reasoning`: a conversation
+hits the same cache whether or not it sends reasoning back. Content that still
+carries its reasoning inline (a leading `<think>`, Inkling, Gemma 4 or Harmony
+frame) is sent without `reasoning_content`, so the reasoning is not rendered
+twice.
+
 ## Prime a prompt before the question arrives
 
 Pass `prefill: true` to `completion()` with `kvCache: true` or a nonempty named

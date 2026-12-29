@@ -10,6 +10,7 @@ import { trackedRequestSchema } from '@/schemas/request-base'
 import {
   completionParamsSchema,
   generationParamsSchema,
+  refineContinueFinalMessage,
   refineReservedToolNames,
   refineToolChoiceMatchesTools,
   responseFormatSchema,
@@ -58,6 +59,19 @@ function refineNoToolsWithStructuredOutput(
   }
 }
 
+function refineNoTopLogprobs(
+  data: { generationParams?: { topLogprobs?: number | undefined } | undefined },
+  ctx: z.RefinementCtx
+): void {
+  if (data.generationParams?.topLogprobs !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'generationParams.topLogprobs is not supported in batchCompletion.',
+      path: ['generationParams', 'topLogprobs']
+    })
+  }
+}
+
 export const batchPromptSchema = batchPromptBaseSchema
   .extend({
     tools: z.array(toolSchema).optional().describe('Optional per-prompt tools the model can call.'),
@@ -70,6 +84,8 @@ export const batchPromptSchema = batchPromptBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
+  .superRefine(refineNoTopLogprobs)
 
 const batchPromptStreamSchema = batchPromptBaseSchema
   .extend({
@@ -79,6 +95,8 @@ const batchPromptStreamSchema = batchPromptBaseSchema
   .superRefine(refineNoToolsWithStructuredOutput)
   .superRefine(refineToolChoiceMatchesTools)
   .superRefine(refineReservedToolNames)
+  .superRefine(refineContinueFinalMessage)
+  .superRefine(refineNoTopLogprobs)
 
 const batchCompletionClientParamsBaseSchema = z
   .object({

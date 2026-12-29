@@ -75,6 +75,20 @@ import os
         for (raw, expected) in cases { #expect(cacheableContent(raw) == expected) }
     }
 
+    @Test func readsReasoningFromRawText() {
+        #expect(assistantReasoning("<think>\nplan\n</think>\n\nParis.") == "plan")
+        #expect(assistantReasoning("<think>a</think>\n<THINK> b </THINK>y") == "a\n\nb")
+        #expect(assistantReasoning("<think>a</think>Wrap it in <think>b</think>.") == "a")
+        #expect(assistantReasoning("<think>cut off") == "cut off")
+        #expect(assistantReasoning("<think>cut off", closedOnly: true) == "")
+        #expect(assistantReasoning("Paris.") == "")
+        #expect(assistantReasoning(
+            "<|message_model|><|content_thinking|>Recall.<|end_message|><|message_model|><|content_text|>Paris<|end_message|>")
+            == "Recall.")
+        #expect(QvacMessage.assistant("Paris.", reasoning: "plan").wire.reasoning == "plan")
+        #expect(QvacMessage.assistant("Paris.").wire.reasoning == nil)
+    }
+
     @Test func sendsAPromptAsTheOnlyUserTurn() async throws {
         let frames = [
             #"{"type":"completionStream","done":true,"events":[{"type":"contentDelta","seq":0,"text":"Hi"},{"type":"completionDone","seq":1,"stopReason":"eos"}]}"#

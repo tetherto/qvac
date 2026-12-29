@@ -1,6 +1,7 @@
 import type { Command } from 'commander'
 import { handleError } from '@/errors'
 import type { RunStorageOptions } from '@/storage/index'
+import { sdkCommand } from '@/cli/command-name'
 
 export function registerStorageCommand(program: Command): void {
   const storage = program
@@ -16,10 +17,10 @@ Model files are shared by every app. Each app links the models it uses, and a
 model leaves the disk only once no app links it.
 
 Examples:
-  qvac-sdk storage
-  qvac-sdk storage remove-app my-old-app
-  qvac-sdk storage remove-model 5b8aae816570a09d_Qwen3-0.6B-Q4_0.gguf
-  qvac-sdk storage remove-partials`
+  ${sdkCommand('storage')}
+  ${sdkCommand('storage remove-app my-old-app')}
+  ${sdkCommand('storage remove-model 5b8aae816570a09d_Qwen3-0.6B-Q4_0.gguf')}
+  ${sdkCommand('storage remove-partials')}`
     )
     .action(async (options: { json?: boolean }) => {
       await run({ params: { action: 'list' }, json: options.json })

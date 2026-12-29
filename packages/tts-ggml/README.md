@@ -30,13 +30,15 @@ Use this package directly when you build against the addon-level Bare API.
   streaming within one utterance for sub-second first audio. See
   [Streaming](docs/streaming.md).
 - **Voice cloning:** clone a speaker from a reference recording on Chatterbox,
-  CosyVoice3, Audio8 and MOSS. See [Chatterbox](docs/chatterbox.md#voice-cloning),
+  CosyVoice3, Audio8, MOSS and Qwen3-TTS. See [Chatterbox](docs/chatterbox.md#voice-cloning),
   [CosyVoice3](docs/cosyvoice3.md#voice-cloning),
-  [Audio8](docs/audio8.md#voice-cloning) and [MOSS](docs/moss.md#voice-cloning).
+  [Audio8](docs/audio8.md#voice-cloning), [MOSS](docs/moss.md#voice-cloning)
+  and [Qwen3-TTS](docs/qwen3-tts.md#voices).
 - **Voice control:** set `emotion` and `pace` the same way on every engine that
-  supports them, describe a Parler voice in words, or pick a CosyVoice3 dialect.
-  See [Emotion and pace](docs/configuration.md#emotion-and-pace),
-  [Parler](docs/parler.md#descriptions-and-emotions) and
+  supports them, describe a Parler or Qwen3-TTS voice in words, or pick a
+  CosyVoice3 dialect. See [Emotion and pace](docs/configuration.md#emotion-and-pace),
+  [Parler](docs/parler.md#descriptions-and-emotions),
+  [Qwen3-TTS](docs/qwen3-tts.md#voices) and
   [CosyVoice3](docs/cosyvoice3.md#instruct).
 - **Sound effects and spoken replies:** MOSS-SoundEffect generates a sound
   effect from a description, and MOSS-Speech answers a spoken question with
@@ -70,6 +72,7 @@ Use this package directly when you build against the addon-level Bare API.
 | MOSS-SoundEffect | MOSS-SoundEffect-v2 | Text to sound effects | [MOSS-SoundEffect](docs/moss-soundeffect.md) |
 | MOSS-Speech | MOSS-Speech | Speech to speech | [MOSS-Speech](docs/moss-speech.md) |
 | Pocket TTS | Kyutai English | English text to speech | [Pocket TTS](docs/pocket-tts.md) |
+| Qwen3-TTS | 0.6B and 1.7B Base, CustomVoice, VoiceDesign | Multilingual text to speech, voice cloning, preset and described voices | [Qwen3-TTS](docs/qwen3-tts.md) |
 | LavaSR | Denoiser, enhancer | Post-processing: denoise, 48 kHz bandwidth extension | [LavaSR](docs/lavasr.md) |
 
 The addon only opens local model files: `npm run download-models:registry`
@@ -170,7 +173,8 @@ See the [API reference](docs/api.md) for methods and the response shape, and
   [Parler](docs/parler.md),
   [CosyVoice3](docs/cosyvoice3.md), [Audio8](docs/audio8.md),
   [MOSS](docs/moss.md), [MOSS-SoundEffect](docs/moss-soundeffect.md),
-  [MOSS-Speech](docs/moss-speech.md), [Pocket TTS](docs/pocket-tts.md)
+  [MOSS-Speech](docs/moss-speech.md), [Pocket TTS](docs/pocket-tts.md),
+  [Qwen3-TTS](docs/qwen3-tts.md)
 - **Reference:** [API](docs/api.md), [Configuration](docs/configuration.md),
   [Assessing fit](docs/assessing-fit.md), [Error codes](docs/error-codes.md)
 - **Development:** [Building, testing, fuzzing, MOSS GPU validation and troubleshooting](docs/development.md),

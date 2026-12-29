@@ -21,6 +21,7 @@ enum class QvacCapability {
     CLASSIFICATION,
     STEREO_DEPTH,
     OBJECT_POSE,
+    INSTANCE_SEGMENTATION,
     AUDIO_GENERATION,
     IMAGE_GENERATION,
     VIDEO_GENERATION,
@@ -62,6 +63,7 @@ internal fun QvacRuntimeProfile.requirePayload(payload: JsonObject) {
         "classify" -> QvacCapability.CLASSIFICATION
         "estimateDisparity" -> QvacCapability.STEREO_DEPTH
         "estimateObjectPose" -> QvacCapability.OBJECT_POSE
+        "segmentImage" -> QvacCapability.INSTANCE_SEGMENTATION
         "audioGenStream" -> QvacCapability.AUDIO_GENERATION
         "diffusionStream" -> QvacCapability.IMAGE_GENERATION
         "videoStream" -> QvacCapability.VIDEO_GENERATION
@@ -102,6 +104,7 @@ private fun String.toCapability(): QvacCapability? = when (this) {
     "ggml-image-embedding" -> QvacCapability.IMAGE_EMBEDDINGS
     "ggml-stereo-depth" -> QvacCapability.STEREO_DEPTH
     "ggml-object-pose" -> QvacCapability.OBJECT_POSE
+    "ggml-instance-segmentation" -> QvacCapability.INSTANCE_SEGMENTATION
     "llamacpp-decision" -> QvacCapability.DECISION
     "llamacpp-rerank" -> QvacCapability.RERANK
     "whisper", "whispercpp-transcription", "parakeet", "parakeet-transcription",

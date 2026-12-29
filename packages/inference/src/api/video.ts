@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import { videoStreamResponseSchema, type VideoClientParams, type VideoStats } from '@/schemas/index'
 import { createVideoStreamRequest } from '@/api/video-request'
 import { stream as streamRpc } from '@/dispatch'
@@ -111,7 +112,7 @@ export interface VideoResult {
  * await cancel(requestId);
  * ```
  */
-export function video(params: VideoClientParams): VideoResult {
+export function video(params: VideoClientParams, options?: RPCOptions): VideoResult {
   const requestId = generateRequestId()
   const request = createVideoStreamRequest(params, requestId)
 
@@ -139,7 +140,7 @@ export function video(params: VideoClientParams): VideoResult {
 
   async function processResponses() {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

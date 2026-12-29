@@ -19,4 +19,19 @@ export const sharedRuntimeTwoCallers: TestDefinition = {
   }
 }
 
-export const sharedRuntimeTests = [sharedRuntimeTwoCallers] as const
+// The owner's runtime ends while a caller is connected, and the owner's next call starts a
+// replacement. The caller's session ends, and it reaches the replacement only with a descriptor
+// minted on it.
+export const sharedRuntimeReplaced: TestDefinition = {
+  testId: 'shared-runtime-replaced',
+  params: {},
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'none',
+    estimatedDurationMs: 30000
+  }
+}
+
+export const sharedRuntimeTests = [sharedRuntimeTwoCallers, sharedRuntimeReplaced] as const

@@ -35,6 +35,7 @@ export { diffusion, type DiffusionProgressTick } from './diffusion'
 export { classify } from './classify'
 export { estimateDisparity } from './estimate-disparity'
 export { estimateObjectPose } from './estimate-object-pose'
+export { segmentImage } from './segment-image'
 export { video, type VideoProgressTick } from './video'
 export { upscale } from './upscale'
 export { worldCreateScene, worldStep } from './world'
@@ -59,6 +60,7 @@ export {
   type SessionAccess
 } from './mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from './get-session-usage'
+export { setHuggingFaceToken } from './set-hugging-face-token'
 export { vla, vlaHparams, vlaSetEmbodiment } from './vla'
 export {
   vlaPreprocessImage,

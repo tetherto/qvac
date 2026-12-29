@@ -351,6 +351,7 @@ test('browser RPC close stops calls in flight and holds new ones for a new worke
     const closing = close()
     t.ok(life.aborted, 'calls in flight fail as soon as close starts')
     t.ok(life.reason instanceof WorkerShutdownError)
+    t.is((life.reason as WorkerShutdownError).recoverable, true)
     t.is(getWorkerLifeSignal(), null, 'no call reaches the closing worker')
     const next = getRPC()
     await closing
@@ -412,6 +413,11 @@ test('browser RPC worker failure aborts callers and allows a fresh start', async
     const life = getWorkerLifeSignal()!
     failed.crash()
     t.ok(life.aborted)
+    t.is(
+      (life.reason as { recoverable?: boolean }).recoverable,
+      true,
+      'the next call can start a worker'
+    )
     t.ok(failed.terminated)
 
     await getRPC()
@@ -543,6 +549,7 @@ test('browser RPC reports a worker that fails before it is ready as a startup fa
     )
     t.ok(error instanceof WorkerStartupError, `iteration ${iteration}: a startup failure`)
     t.ok(/worker crashed/.test((error as Error).message), 'with the reason the worker gave')
+    t.is((error as WorkerStartupError).recoverable, true, 'the same call made again can start one')
     t.ok(worker.terminated)
     t.is(getWorkerLifeSignal(), null)
   }

@@ -8,13 +8,15 @@ const cosyvoice_1 = require("./engines/cosyvoice");
 const mossSoundEffect_1 = require("./engines/mossSoundEffect");
 const mossSpeech_1 = require("./engines/mossSpeech");
 const parler_1 = require("./engines/parler");
+const qwen3tts_1 = require("./engines/qwen3tts");
 const options_1 = require("./options");
 /**
  * The per-call surface of a non-Parler engine: only the cross-engine
  * emotion/pace it declares support for, never Parler's template fields.
  */
 function resolveConditioningJobFields(setup, source, where, instruct) {
-    const parlerOnly = (0, options_1.keysPresent)(source, parler_1.PARLER_ONLY_KEYS);
+    // Qwen3-TTS reads `voice` too, as a preset speaker.
+    const parlerOnly = (0, options_1.keysPresent)(source, parler_1.PARLER_ONLY_KEYS).filter((key) => !(setup.engineType === engineIds_1.ENGINE_QWEN3_TTS && key === "voice"));
     if (parlerOnly.length > 0) {
         throw new Error(`tts-ggml: ${where}: per-call description/voice-template options ` +
             `are parler-only (engine is ${setup.engineType}; got ` +
@@ -45,15 +47,33 @@ function assertNoOtherEngineFields(setup, source, where) {
     (0, mossSoundEffect_1.resolveSoundEffectJobFields)(setup, source, where);
 }
 /**
+ * Qwen3-TTS takes its voice fields (`voice`, `instruct`, `referenceAudio`,
+ * `referenceText`) and no conditioning, so the other engines' rules would
+ * reject what it reads.
+ */
+function resolveQwen3TtsEngineJobFields(setup, source, where) {
+    const conditioning = resolveConditioningJobFields(setup, source, where, undefined);
+    (0, mossSoundEffect_1.resolveSoundEffectJobFields)(setup, source, where);
+    assertNoSpeechFields(setup, source, where);
+    const voice = (0, qwen3tts_1.resolveQwen3TtsJobFields)(setup, source, where);
+    if (!conditioning && !voice)
+        return undefined;
+    return { ...(conditioning ?? {}), ...(voice ?? {}) };
+}
+/**
  * The per-call fields of whichever engine is loaded, if any are set. Parler
- * takes the full description/template surface, Audio8 its voice override,
- * and every engine the cross-engine conditioning it supports.
+ * takes the full description/template surface, Audio8 and Qwen3-TTS their
+ * voice overrides, and every engine the cross-engine conditioning it
+ * supports.
  */
 function resolveJobFields(setup, source, where) {
     (0, parler_1.assertNoPerCallParlerCoreml)(source, where);
     if (setup.engineType === engineIds_1.ENGINE_MOSS_SPEECH) {
         assertNoOtherEngineFields(setup, source, where);
         return (0, mossSpeech_1.resolveSpeechJobFields)(source, where);
+    }
+    if (setup.engineType === engineIds_1.ENGINE_QWEN3_TTS) {
+        return resolveQwen3TtsEngineJobFields(setup, source, where);
     }
     const instruct = (0, cosyvoice_1.resolveJobInstruct)(setup, source, where);
     const engineFields = setup.engineType === engineIds_1.ENGINE_PARLER

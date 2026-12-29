@@ -15,6 +15,8 @@ const files = [
   'cleanpose.d.ts',
   'rtmdet-ins.js',
   'rtmdet-ins.d.ts',
+  'worldground3d.js',
+  'worldground3d.d.ts',
   'ggml-model.js',
   'ggml-model.d.ts',
   'fit.js',

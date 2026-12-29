@@ -45,6 +45,10 @@ let generation = 0
 // handles into its isolate, which crash the next worklet on first use.
 let uncleanStop = false
 const exitReported = new WeakSet<WorkerIPC>()
+// Worklets being stopped by close() or after a channel loss; the caller that
+// stops one ends its open calls.
+const stopping = new WeakSet<WorkerIPC>()
+const crashReports = new WeakMap<WorkerIPC, () => WorkerCrashedError>()
 let cachedRuntimeContext: RuntimeContext | undefined
 
 logger.debug('EXPO RPC Client bundle')
@@ -110,10 +114,9 @@ async function startWorker(timeout: number): Promise<WorkerIPC> {
   } catch (error) {
     // A start that fails hands back no IPC to watch, so its error code is the
     // only sign of whether the worklet reported its exit.
-    if (UNREPORTED_EXIT_CODES.has((error as { code?: string } | undefined)?.code ?? '')) {
-      uncleanStop = true
-    }
-    throw workerStartupFailed(error)
+    const unclean = UNREPORTED_EXIT_CODES.has((error as { code?: string } | undefined)?.code ?? '')
+    if (unclean) uncleanStop = true
+    throw workerStartupFailed(error, undefined, !unclean)
   }
 }
 
@@ -133,22 +136,45 @@ function dropWorker(reason: Error): WorkerIPC | null {
 
 /** Stops `ipc` in the background; a start that follows waits for it. */
 function stopInBackground(ipc: WorkerIPC) {
-  const stopping: Promise<void> = ipc
+  const termination: Promise<void> = ipc
     .terminate()
     .then(
       () => {},
       () => {}
     )
     .finally(() => {
-      if (closePromise === stopping) closePromise = null
+      if (closePromise === termination) closePromise = null
     })
-  closePromise = stopping
+  closePromise = termination
 }
 
 export function notifyChannelClosed(): void {
   if (!workerLifeController || workerLifeController.signal.aborted) return
-  const closed = dropWorker(new WorkerCrashedError(null, null))
-  if (closed) stopInBackground(closed)
+  const ipc = workerIpc
+  if (!ipc) {
+    dropWorker(new WorkerCrashedError(null, null))
+    return
+  }
+  if (stopping.has(ipc)) return
+  // Open calls end once the worklet has stopped, because only then is it
+  // known whether it reported its exit and another worklet can start.
+  stopping.add(ipc)
+  if (rpcInstance) retiredConnections.add(rpcInstance)
+  rpcInstance = null
+  const stopped: Promise<void> = ipc
+    .terminate()
+    .then(
+      () => {},
+      () => {}
+    )
+    .finally(() => {
+      if (workerIpc === ipc) {
+        if (!exitReported.has(ipc)) uncleanStop = true
+        dropWorker(crashReports.get(ipc)?.() ?? new WorkerCrashedError(null, null))
+      }
+      if (closePromise === stopped) closePromise = null
+    })
+  closePromise = stopped
 }
 
 async function ensureRPC(): Promise<RPC> {
@@ -162,7 +188,7 @@ async function ensureRPC(): Promise<RPC> {
   if (uncleanStop) {
     throw new WorkerStartupError(
       'A QVAC worker in this app stopped before its cleanup finished; restart the app to start a new one',
-      { exitCode: null, exitSignal: null, timedOut: false }
+      { exitCode: null, exitSignal: null, timedOut: false, recoverable: false }
     )
   }
 
@@ -188,7 +214,9 @@ async function ensureRPC(): Promise<RPC> {
     ipc.once('close', () => {
       if (!exitReported.has(ipc)) uncleanStop = true
     })
-    const crashed = () => workerCrashed(workerError ?? { exitCode })
+    // A worklet that did not report its exit leaves no way to start another one.
+    const crashed = () => workerCrashed(workerError ?? { exitCode }, exitReported.has(ipc))
+    crashReports.set(ipc, crashed)
     if (startGeneration !== generation) {
       await ipc.terminate()
       throw new WorkerShutdownError()
@@ -199,7 +227,7 @@ async function ensureRPC(): Promise<RPC> {
     logger.info('Worklet started')
 
     ipc.once('close', () => {
-      if (workerIpc !== ipc) return
+      if (workerIpc !== ipc || stopping.has(ipc)) return
       logger.info('🪦 Bare worklet closed unexpectedly')
       dropWorker(crashed())
     })
@@ -219,6 +247,11 @@ async function ensureRPC(): Promise<RPC> {
         rejectOnAbort(controller.signal),
         deadline.expired
       ])
+    } catch (error) {
+      // close() ends open calls only after the worklet stops, so an
+      // initialization that fails while it stops is still a shutdown.
+      if (startGeneration !== generation) throw new WorkerShutdownError(error)
+      throw error
     } finally {
       deadline.clear()
     }
@@ -258,17 +291,28 @@ export async function close(): Promise<void> {
   closePromise = (async () => {
     const pending = rpcPromise
     rpcPromise = null
-    const ipc = dropWorker(new WorkerShutdownError())
+    const ipc = workerIpc
     if (!ipc) {
+      dropWorker(new WorkerShutdownError())
       await pending?.catch(() => {})
       return
     }
 
     logger.info('🧹 Closing RPC client (Expo)')
-    await ipc.terminate()
-    // terminate() resolves before the worklet's `close` event, so a start that
-    // follows close() would not see the unclean stop yet.
-    if (!exitReported.has(ipc)) uncleanStop = true
+    // Open calls end once the worklet has stopped, with whether it reported
+    // its exit: a worklet killed before its cleanup finished leaves no way to
+    // start another one.
+    stopping.add(ipc)
+    rpcInstance = null
+    try {
+      await ipc.terminate()
+    } finally {
+      // terminate() resolves before the worklet's `close` event, so a start that
+      // follows close() would not see the unclean stop yet.
+      const clean = exitReported.has(ipc)
+      if (!clean) uncleanStop = true
+      if (workerIpc === ipc) dropWorker(new WorkerShutdownError(undefined, clean))
+    }
   })()
 
   try {

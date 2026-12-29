@@ -32,10 +32,30 @@ export type CompletionStats = z.infer<typeof completionStatsSchema>
 
 export const seqSchema = z.number().int().nonnegative()
 
+const tokenLogprobSchema = z.object({
+  id: z.number().int().describe('Token id in the model vocabulary.'),
+  text: z
+    .string()
+    .describe('The token as text, special tokens rendered; may be part of a UTF-8 character.'),
+  logprob: z.number().describe('Natural-log probability of the token.')
+})
+
+export const tokenLogprobsSchema = tokenLogprobSchema.extend({
+  topLogprobs: z
+    .array(tokenLogprobSchema)
+    .describe('The `generationParams.topLogprobs` most likely tokens, most likely first.')
+})
+
 export const contentDeltaEventSchema = z.object({
   type: z.literal('contentDelta'),
   seq: seqSchema,
-  text: z.string()
+  text: z.string(),
+  logprobs: z
+    .array(tokenLogprobsSchema)
+    .optional()
+    .describe(
+      'With `generationParams.topLogprobs`, the scores of the tokens behind this delta, in order. One delta can carry several tokens.'
+    )
 })
 
 export const rawDeltaEventSchema = z.object({
@@ -125,6 +145,7 @@ export type RawDeltaEvent = z.infer<typeof rawDeltaEventSchema>
 export type ThinkingDeltaEvent = z.infer<typeof thinkingDeltaEventSchema>
 export type ToolCallEvent = z.infer<typeof toolCallEventSchema>
 export type ToolErrorEvent = z.infer<typeof toolErrorEventSchema>
+export type TokenLogprobs = z.infer<typeof tokenLogprobsSchema>
 export type StatsEvent = z.infer<typeof statsEventSchema>
 export type CompletionError = z.infer<typeof completionErrorSchema>
 export type DoneEvent = z.infer<typeof doneEventSchema>
@@ -161,6 +182,16 @@ export type CompletionFinal = {
    * field is omitted when `toolCalls.length > 0`.
    */
   cacheableAssistantContent?: string
+  /**
+   * The reasoning this turn produced before its answer. `<think>` and Inkling
+   * blocks are read from `raw.fullText` whether or not `captureThinking` is
+   * on; other formats (Harmony, Gemma 4) need `captureThinking`. Push it back as
+   * the assistant history turn's `reasoning`, next to
+   * `cacheableAssistantContent`, so models whose chat templates keep past
+   * reasoning see it. It is not part of the auto-cache key. Omitted when the
+   * turn had none.
+   */
+  assistantReasoning?: string
 }
 
 export type CompletionRun = {

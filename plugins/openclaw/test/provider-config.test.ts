@@ -94,7 +94,7 @@ test('resolveOptions returns OpenClaw-safe defaults', () => {
   assert.equal(options.model, 'qwen3.5-9b')
   assert.equal(options.ctxSize, 32768)
   assert.equal(options.tools, true)
-  assert.equal(options.qvacCommand, 'qvac')
+  assert.equal(options.qvacCommand, 'qvac-sdk')
   assert.equal(options.port, 0, 'the serve picks its own port by default')
 })
 

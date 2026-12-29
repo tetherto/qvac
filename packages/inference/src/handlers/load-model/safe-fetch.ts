@@ -2,7 +2,9 @@ import http from 'bare-http1'
 import https from 'bare-https'
 import type { Readable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
+import { getHuggingFaceToken } from '@/runtime/hub-token'
 import {
+  acceptsHuggingFaceToken,
   extractHubSha256,
   isHuggingFaceHost,
   isSecureDownloadUrl,
@@ -32,6 +34,12 @@ export interface SafeFetchResponse {
    * passed through huggingface.co / hf.co and exposed a SHA-256-shaped hash.
    */
   hubSha256?: string | undefined
+  /**
+   * Set when a host that takes the access token answered 401 or 403:
+   * `required` when the runtime has no token to send, `rejected` when the
+   * request carried it.
+   */
+  tokenRefusal?: 'required' | 'rejected' | undefined
 }
 
 export interface SafeFetchOptions {
@@ -51,6 +59,13 @@ export interface SafeFetchOptions {
    * `X-Linked-Etag`. Defaults to Hugging Face; overridable for tests.
    */
   captureHashFromHost?: (host: string) => boolean
+  /**
+   * Which URLs may receive the owner's Hugging Face access token. Defaults to
+   * `https://huggingface.co`; overridable for tests.
+   */
+  acceptsToken?: (url: URL) => boolean
+  /** Reads the access token. Defaults to the runtime's; overridable for tests. */
+  readToken?: () => string | undefined
 }
 
 function assertSecureHop(url: URL, previous: URL | null): void {
@@ -146,6 +161,10 @@ export async function safeFetch(
   const { signal, timeoutMs } = options
   const enforceSecureTransport = options.enforceSecureTransport ?? false
   const captureHashFromHost = options.captureHashFromHost ?? isHuggingFaceHost
+  const acceptsToken = options.acceptsToken ?? acceptsHuggingFaceToken
+  const readToken = options.readToken ?? getHuggingFaceToken
+  let tokenSent = false
+  let tokenRefusal: SafeFetchResponse['tokenRefusal']
 
   let current: URL
   try {
@@ -193,11 +212,25 @@ export async function safeFetch(
         delete headers['Authorization']
         delete headers['cookie']
         delete headers['Cookie']
+        tokenSent = false
       }
 
       previous = current
       current = next
       continue
+    }
+
+    // The token is sent only after the host refused the request without it, so
+    // a public file is fetched with no credential.
+    if ((status === 401 || status === 403) && acceptsToken(current)) {
+      const token = tokenSent ? undefined : readToken()
+      if (token !== undefined) {
+        res.resume()
+        headers['authorization'] = `Bearer ${token}`
+        tokenSent = true
+        continue
+      }
+      tokenRefusal = tokenSent ? 'rejected' : 'required'
     }
 
     if (hubSha256 === undefined && captureHashFromHost(previous?.hostname ?? current.hostname)) {
@@ -211,7 +244,8 @@ export async function safeFetch(
       body: res,
       finalUrl: current.href,
       redirected: redirects > 0,
-      hubSha256
+      hubSha256,
+      tokenRefusal
     }
   }
 }

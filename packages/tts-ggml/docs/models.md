@@ -30,6 +30,7 @@ obvious for each job.
 | Multilingual speech with native chunk streaming and cloning on a desktop | `moss-tts-delay-f16.gguf` + `moss-codec-decoder-f16.gguf` (+ `moss-codec-encoder-f16.gguf` to clone) | 8B backbone, desktop only. Clones from a reference wav encoded in-process (no transcript needed); native `streamChunkTokens` chunk streaming. Native 24 kHz. |
 | Multi-speaker dialogue that continues each speaker's reference voice | `moss-ttsd-f16.gguf` + `moss-codec-decoder-f16.gguf` + `moss-codec-encoder-f16.gguf` | 8B backbone, desktop only. One 24 kHz reference per speaker; the text opens with their transcripts. Native 24 kHz. |
 | Sound effects from a text description (not speech) | `moss-sfx-v2-q8_0.gguf` (or `moss-sfx-v2-f16.gguf`) | Diffusion model, desktop GPU recommended. Up to 30 s per clip, `seconds` per call; no streaming. Native 48 kHz. |
+| Multilingual cloning, preset speakers or a voice from a description | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` + `mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf` (or a CustomVoice / VoiceDesign pair) | Base clones from a reference wav, with its transcript optional; CustomVoice takes a preset `voice`, VoiceDesign an `instruct` description. Native PCM streaming (`streamOutput: true`). Native 24 kHz. Needs an `@qvac/fabric` with the Qwen3-TTS API; see [Qwen3-TTS](qwen3-tts.md#requirements). |
 | Answer a spoken question with speech (voice assistant) | `moss-speech-q8_0.gguf` + `moss-speech-codec-f16.gguf` | 9B model, desktop GPU. Audio in, 24 kHz audio (plus the reply text) out; conversation history, reply voice and reply length per call; no streaming. |
 | Indic languages | `parler-indic-q8_0.gguf` | 21 Indic languages; voice / emotion templates. Emotion is officially tested on 10 languages — see [Parler descriptions & emotions](parler.md#descriptions-and-emotions) (or the upstream model card). Native 44.1 kHz. |
 | Chinese dialects (Cantonese, Sichuan, Shanghai, …) | CosyVoice3 dir (`cosyvoice3-llm-*.gguf` + flow / hift / `voice.gguf`) | Instruct-conditioned; 17 dialects via `instruct: { dialect: '…' }`. CPU, with opt-in GPU offload (Metal on Apple, Vulkan on Linux/Windows, OpenCL/Adreno on Android); native 24 kHz. |
@@ -57,6 +58,7 @@ here, so this guide does not go stale when backends change.
 | `moss-ttsd-f16` + codec halves | Multilingual (`language` hint) | ~20.5 GB | 24 kHz | One reference wav per speaker, fixed per instance | Native chunk |
 | `moss-sfx-v2-q8_0` (or `-f16`) | Sound effects from a text prompt | ~3.5 GB (`q8_0`) / ~6.4 GB (`f16`) | 48 kHz | — | None |
 | `moss-speech-q8_0` (or `-bf16`) + `moss-speech-codec-f16` | Speech-to-speech replies | ~9.7 GB (`q8_0`) / ~18.2 GB (`bf16`), + 1.3 GB codec | 24 kHz | Codec default, or a per-call reference | None |
+| Qwen3-TTS 1.7B `Q4_K_M` talker + `Q8_0` projector | 10 + `auto` | ~1.0 GB + ~0.45 GB | 24 kHz | Reference wav (+ transcript), preset `voice` or `instruct`, per call too | Sentence + native PCM (no `streamChunkTokens`) |
 
 ## Legacy Supertonic v1 and v2
 
@@ -80,8 +82,8 @@ See [Model files](#model-files) for on-disk layouts and
 
 ## Model files
 
-Chatterbox, Supertonic, Parler, CosyVoice3, Audio8, MOSS, MOSS-SoundEffect
-and MOSS-Speech each have their own GGUF layout under `models/`:
+Chatterbox, Supertonic, Parler, CosyVoice3, Audio8, MOSS, MOSS-SoundEffect,
+MOSS-Speech and Qwen3-TTS each have their own GGUF layout under `models/`:
 
 ```
 # Chatterbox turbo (English)
@@ -158,6 +160,13 @@ moss-speech-q8_0.gguf            (~9.7 GB; or moss-speech-bf16.gguf, ~18.2 GB)
 moss-speech-codec-f16.gguf       (~1.3 GB; carries the default reply voice)
 moss-speech-codec-tokenizer.mlmodelc/ (optional, macOS / iOS: Apple Core ML
                                   sidecar for the speech tokenizer)
+
+# Qwen3-TTS (Qwen/Qwen3-TTS-12Hz-*; 24 kHz) — a talker and the projector
+# converted from the same checkpoint (Base, CustomVoice or VoiceDesign)
+Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf       (~1.0 GB; or qwen3-tts-*.gguf)
+mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf  (~0.45 GB; or qwen3-tts-codec-*.gguf)
+*.mlmodelc/                                (optional, macOS / iOS: Core ML code
+                                            predictor; named with files.qwen3TtsCoreml)
 ```
 
 Pocket TTS loads its own bundle; see
@@ -213,4 +222,6 @@ to clone) (Audio8) /
 `files.mossBackbone` + `files.mossCodecDecoder` (+ `files.mossCodecEncoder`
 to clone) (MOSS) /
 `files.mossSoundEffect` (MOSS-SoundEffect) /
-`files.mossSpeechModel` + `files.mossSpeechCodec` (MOSS-Speech).
+`files.mossSpeechModel` + `files.mossSpeechCodec` (MOSS-Speech) /
+`files.qwen3TtsModel` + `files.qwen3TtsCodec` (+ `files.qwen3TtsCoreml`)
+(Qwen3-TTS).

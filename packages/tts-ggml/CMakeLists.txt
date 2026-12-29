@@ -16,6 +16,8 @@ qvac_addon_fuzz_only_return()
 
 qvac_addon_use_fabric()
 
+# Qwen3-TTS links Fabric's libllama and libmtmd (cmake/qvac-addon/speech-engines.cmake).
+set(QVAC_SPEECH_TTS_QWEN3 ON)
 qvac_addon_speech_engines(tts)
 find_package(mecab CONFIG REQUIRED)
 
@@ -50,6 +52,7 @@ target_sources(
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/supertonic/SupertonicModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/cosyvoice/CosyvoiceModel.cpp
     ${PROJECT_SOURCE_DIR}/addon/src/model-interface/pocket/PocketModel.cpp
+    ${PROJECT_SOURCE_DIR}/addon/src/model-interface/qwen3tts/Qwen3TtsModel.cpp
 )
 
 target_include_directories(
@@ -101,6 +104,7 @@ if(BUILD_TESTING)
       addon/tests/test_moss_sound_effect_config.cpp
       addon/tests/test_moss_speech_config.cpp
       addon/tests/test_parler_config.cpp
+      addon/tests/test_qwen3tts_config.cpp
       addon/tests/test_supertonic_config.cpp
       addon/tests/test_cosyvoice_config.cpp
       addon/tests/test_time_stretch.cpp
@@ -120,6 +124,7 @@ if(BUILD_TESTING)
       addon/src/model-interface/parler/ParlerModel.cpp
       addon/src/model-interface/supertonic/SupertonicModel.cpp
       addon/src/model-interface/cosyvoice/CosyvoiceModel.cpp
+      addon/src/model-interface/qwen3tts/Qwen3TtsModel.cpp
   )
 
   target_include_directories(tts_ggml_tests

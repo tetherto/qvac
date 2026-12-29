@@ -43,7 +43,7 @@ is its own:
 - **App name.** `appName` in the config names the app. The SDK defaults it to
   the package name on Node and Electron, the entry script on Python and the jar
   or main class on desktop Kotlin; `QVAC_APP_NAME` overrides that default, which
-  is how tools such as `qvac-sdk serve` set their own. Without one it is `default`.
+  is how tools such as `qvac sdk serve` set their own. Without one it is `default`.
   A lowercase package name is its own folder and `@scope/name` is stored as
   `scope+name`; any other name gets a readable prefix and a hash of the name,
   so names differing only in case or punctuation stay apart. Apps with the
@@ -54,10 +54,11 @@ is its own:
 - **Run folders.** Each process takes the lowest `run/<n>` no other process
   holds, with an OS lock the OS frees when the process exits, so an app with one
   process returns to the same folder and stores on every start. The registry
-  store sits there and stays open until the engine closes, so no process waits
-  on another's registry work. A paused registry or Hyperdrive download resumes
-  from the store that started it. Scene packs a crashed process left in its run
-  folder are cleared when the next process takes it.
+  store sits there, so no process waits on another's registry work. It is open
+  while a lookup, search or download uses it and closes, with its swarm, 30
+  seconds after the last one ends. A paused registry or Hyperdrive download
+  resumes from the store that started it. Scene packs a crashed process left in
+  its run folder are cleared when the next process takes it.
 - **Links.** Downloading or loading a model hard links its files into
   `apps/<app>/models/` at the same relative paths, and the model loads through
   the link. A shard, companion-set or legacy ONNX folder is linked file by file,
@@ -76,7 +77,7 @@ is its own:
 - **Cleanup.** `cleanupStorage()` lists every app with the models it links and
   when it last ran. It can remove one app's links, KV caches and stores, a model for every
   app, or partial downloads nobody is writing. A running app is skipped unless
-  `force` is set, and a loaded model always stays. `qvac-sdk storage` (from `@qvac/sdk-tools`) wraps it.
+  `force` is set, and a loaded model always stays. `qvac sdk storage` (or `qvac-sdk storage`) wraps it.
   Every process holds a shared lock, `models/.locks/cleanup.lock`, while it
   resolves a model, since a downloaded file has no link until it is linked; the
   cleanup needs that lock exclusively and skips with `downloading` otherwise.

@@ -218,7 +218,7 @@ worker's readiness, errors and exit code, and its termination. The worker is,
 in order:
 
 1. `worker_path` (or `QVAC_WORKER_PATH`): a folder written by
-   `qvac bundle sdk --language python`, started through the bare-stow harness
+   `qvac sdk bundle --language python`, started through the bare-stow harness
    in it, for your own plugin set; or a worker entry file, such as
    `qvac/worker.entry.mjs`, run without a bundle.
 2. The self-contained **bundled wheel** (`tetherto/qvac_sdk/_worker/`, zero

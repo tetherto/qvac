@@ -1,0 +1,7 @@
+# Changelog v0.6.0
+
+Release Date: 2026-12-21
+
+## ✨ Features
+
+- Run the AI SDK provider and the OpenCode and OpenClaw plugins on @qvac/sdk-tools. (see PR [#6320](https://github.com/tetherto/qvac/pull/6320)) - See [breaking changes](./breaking.md)

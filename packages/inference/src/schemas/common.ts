@@ -99,6 +99,10 @@ import {
   getSessionUsageResponseSchema
 } from '@/schemas/session-usage'
 import {
+  setHuggingFaceTokenRequestSchema,
+  setHuggingFaceTokenResponseSchema
+} from '@/schemas/hub-token'
+import {
   assessModelFitRequestSchema,
   assessModelFitResponseSchema
 } from '@/schemas/assess-model-fit'
@@ -153,6 +157,10 @@ import {
   estimateObjectPoseRequestSchema,
   estimateObjectPoseResponseSchema
 } from '@/schemas/object-pose'
+import {
+  segmentImageRequestSchema,
+  segmentImageResponseSchema
+} from '@/schemas/instance-segmentation'
 import { calcTokensRequestSchema, calcTokensResponseSchema } from '@/schemas/calc-tokens'
 import {
   audioEditStreamRequestSchema,
@@ -176,6 +184,7 @@ export const requestSchema = z.union([
   closeSessionRequestSchema,
   mintSessionTokenRequestSchema,
   getSessionUsageRequestSchema,
+  setHuggingFaceTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
   completionStreamRequestSchema,
@@ -221,6 +230,7 @@ export const requestSchema = z.union([
   classifyRequestSchema,
   estimateDisparityRequestSchema,
   estimateObjectPoseRequestSchema,
+  segmentImageRequestSchema,
   decideRequestSchema,
   rerankRequestSchema
 ])
@@ -238,6 +248,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   closeSessionResponseSchema,
   mintSessionTokenResponseSchema,
   getSessionUsageResponseSchema,
+  setHuggingFaceTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,
   completionStreamResponseSchema,
@@ -286,6 +297,7 @@ export const responseSchema = z.discriminatedUnion('type', [
   classifyResponseSchema,
   estimateDisparityResponseSchema,
   estimateObjectPoseResponseSchema,
+  segmentImageResponseSchema,
   decideResponseSchema,
   rerankResponseSchema
 ])

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allScopes,
   allowedLines,
   lineLabelOf,
-  retrievalFilter,
+  lineScope,
+  pageScopes,
+  readerScope,
+  SITE_SCOPE,
 } from '../src/lib/retrieval-filter';
-import { collectionOf, inkeepMetaTags, pageAttributes } from '../src/lib/page-attributes';
+import { collectionOf, pageAttributes } from '../src/lib/page-attributes';
 import {
   documentedSoftwareOfKind,
   getCurrentLine,
@@ -12,11 +16,11 @@ import {
 } from '../src/lib/versions';
 
 /**
- * What a query issued from a given page is allowed to reach. Retrieval
- * happens at Inkeep, so what can be tested here is the contract the site
- * sends: the attributes each page publishes, and the filter each page
- * produces. The leakage measured is therefore structural — for every page of
- * every line, no other line of that page's own collection is reachable.
+ * What a query issued from a given page is allowed to reach. The index
+ * retrieves only pages tagged with the scope a query names, so what is tested
+ * here is the contract both halves share: the scope each reader names, and
+ * the scopes each page is tagged with. The leakage measured is structural —
+ * from every scope, no other line of the reader's own collection is tagged.
  */
 
 const SDK = documentedSoftwareOfKind('product').find(
@@ -67,18 +71,6 @@ describe('pageAttributes', () => {
   it('gives an unversioned page a collection and no line', () => {
     expect(pageAttributes('/ecosystem/addons')).toEqual({
       collection: 'Ecosystem',
-    });
-  });
-
-  it('publishes them as the meta tags the crawler reads', () => {
-    expect(inkeepMetaTags(`/sdk/${SDK_OLDER}/quickstart`)).toEqual({
-      'inkeep:collection': 'SDK',
-      'inkeep:package': '@qvac/sdk',
-      'inkeep:line': SDK_OLDER,
-      'inkeep:current_line': 'false',
-    });
-    expect(inkeepMetaTags('/resources')).toEqual({
-      'inkeep:collection': 'Resources',
     });
   });
 });
@@ -140,64 +132,90 @@ describe('allowedLines', () => {
   });
 });
 
-describe('retrievalFilter', () => {
-  it('never admits another line of the reader’s own collection', () => {
-    const filter = retrievalFilter(`/sdk/${SDK_OLDER}/quickstart`);
-    const clauses = JSON.stringify(filter);
-    expect(clauses).toContain(SDK_OLDER);
-    expect(clauses).not.toContain(SDK_CURRENT);
+describe('readerScope', () => {
+  it('scopes a reader outside every line to the site', () => {
+    for (const pathname of ['/', '/ecosystem/addons', '/resources/docs-for-ai-agents']) {
+      expect(readerScope(pathname)).toBe(SITE_SCOPE);
+    }
   });
 
-  it('admits the collections that publish no lines', () => {
-    const filter = retrievalFilter(`/sdk/${SDK_OLDER}/quickstart`);
-    expect(filter.attributes.$or).toContainEqual({
-      collection: { $in: ['Ecosystem', 'Resources'] },
-    });
+  it('scopes a reader on the current line to it, though its URL has no version', () => {
+    expect(readerScope('/sdk/quickstart')).toBe(lineScope('SDK', SDK_CURRENT));
   });
 
-  it('pairs a collection with a line, so a line alone matches nothing', () => {
-    for (const pathname of ['/sdk/quickstart', `/sdk/${SDK_OLDER}/quickstart`]) {
-      const filter = retrievalFilter(pathname);
-      for (const clause of filter.attributes.$or) {
-        if (!('$and' in clause)) continue;
-        expect(clause.$and).toHaveLength(2);
-        expect(Object.keys(clause.$and[0])).toEqual(['collection']);
-        expect(Object.keys(clause.$and[1])).toHaveLength(1);
-        expect(['line', 'current_line']).toContain(
-          Object.keys(clause.$and[1])[0],
+  it('scopes a reader on an older line to that line', () => {
+    expect(readerScope(`/sdk/${SDK_OLDER}/quickstart`)).toBe(
+      lineScope('SDK', SDK_OLDER),
+    );
+  });
+
+  it('scopes a reader on the preview line to the current line', () => {
+    expect(readerScope('/sdk/preview/quickstart')).toBe(
+      lineScope('SDK', SDK_CURRENT),
+    );
+  });
+
+  it('names only scopes the site publishes', () => {
+    for (const pathname of ['/', '/sdk', `/sdk/${SDK_OLDER}`, '/cli/http-server', '/rag']) {
+      expect(allScopes()).toContain(readerScope(pathname));
+    }
+  });
+});
+
+describe('pageScopes', () => {
+  it('finds an unversioned page from every scope', () => {
+    expect(pageScopes('/ecosystem/addons')).toEqual(allScopes());
+    expect(pageScopes('/resources/docs-for-ai-agents')).toEqual(allScopes());
+  });
+
+  it('finds a current-line page from the site, its own line, and every other collection', () => {
+    const scopes = pageScopes('/sdk/quickstart');
+    expect(scopes).toContain(SITE_SCOPE);
+    expect(scopes).toContain(lineScope('SDK', SDK_CURRENT));
+    for (const version of CLI.versions) {
+      expect(scopes).toContain(lineScope('CLI', version.version));
+    }
+    for (const version of RAG.versions) {
+      expect(scopes).toContain(lineScope('RAG', version.version));
+    }
+  });
+
+  it('never finds a current-line page from an older line of its own collection', () => {
+    expect(pageScopes('/sdk/quickstart')).not.toContain(lineScope('SDK', SDK_OLDER));
+  });
+
+  it('finds an older-line page only from its own line', () => {
+    expect(pageScopes(`/sdk/${SDK_OLDER}/quickstart`)).toEqual([
+      lineScope('SDK', SDK_OLDER),
+    ]);
+  });
+
+  it('finds a preview page from no scope', () => {
+    expect(pageScopes('/sdk/preview/quickstart')).toEqual([]);
+  });
+
+  it('agrees with allowedLines for every scope and every line', () => {
+    // The tags are only a replay of allowedLines: from every scope, a line's
+    // pages carry the scope exactly when that scope's reader may reach it.
+    const lines = documentedSoftwareOfKind('product').flatMap((software) =>
+      software.versions.map((entry) => ({
+        collection: collectionOf(software.path)!,
+        line: entry.version,
+        url: entry.folder.startsWith('(')
+          ? `${software.path}/page`
+          : `${software.path}/${entry.version}/page`,
+      })),
+    );
+    const readers = ['/', ...lines.map(({ url }) => url)];
+    for (const reader of readers) {
+      const allowed = allowedLines(reader);
+      for (const { collection, line, url } of lines) {
+        const reachable = allowed.some(
+          (entry) => entry.collection === collection && entry.line === line,
         );
+        expect(pageScopes(url).includes(readerScope(reader))).toBe(reachable);
       }
     }
-  });
-
-  /**
-   * The failure this guards: a cut renames the outgoing line's folder and opens
-   * a new one, so the pages at the version-less paths change line without
-   * changing URL. A filter naming the new version asks the index for a line no
-   * record carries until the crawler returns, and retrieval — not ranking —
-   * then answers nothing for the whole collection.
-   */
-  it('names no version for a current line, so a cut cannot empty it', () => {
-    for (const pathname of ['/', '/ecosystem', '/sdk/quickstart', '/cli']) {
-      const clauses = JSON.stringify(retrievalFilter(pathname));
-      expect(clauses).toContain('current_line');
-      expect(clauses).not.toContain(SDK_CURRENT);
-      expect(clauses).not.toContain(CLI_CURRENT);
-    }
-  });
-
-  it('still matches a pinned older line by its version', () => {
-    const filter = retrievalFilter(`/sdk/${SDK_OLDER}/quickstart`);
-    expect(filter.attributes.$or).toContainEqual({
-      $and: [
-        { collection: { $in: ['SDK'] } },
-        { line: { $in: [SDK_OLDER] } },
-      ],
-    });
-  });
-
-  it('falls back to the current lines outside any line', () => {
-    expect(retrievalFilter('/ecosystem')).toEqual(retrievalFilter('/'));
   });
 });
 

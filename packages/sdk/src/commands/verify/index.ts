@@ -143,6 +143,14 @@ export interface VerifyBundleResult {
 }
 
 export async function verifyBundle(options: VerifyBundleOptions): Promise<VerifyBundleResult> {
+  return verifyBundleWrittenBy(options, undefined)
+}
+
+/** `verifyBundle` for a bundle that the bare-stow in `writerDir` wrote. */
+export async function verifyBundleWrittenBy(
+  options: VerifyBundleOptions,
+  writerDir: string | undefined
+): Promise<VerifyBundleResult> {
   const { projectRoot, addonsSource, hosts } = options
   const resolvedAddonsSource = path.isAbsolute(addonsSource)
     ? addonsSource
@@ -203,6 +211,7 @@ export async function verifyBundle(options: VerifyBundleOptions): Promise<Verify
             bundlePath: resolvedAddonsSource,
             projectRoot,
             hosts,
+            bareStowDir: writerDir,
             diagnostics
           })
         : await collectAddonsFromNodeModules({
@@ -246,7 +255,7 @@ export async function verifyBundle(options: VerifyBundleOptions): Promise<Verify
         `Bundle at ${resolvedAddonsSource} has no resolutions in its bare-pack header ` +
         '(0 packages discoverable). The verifier cannot inspect any addons in this bundle; ' +
         '`Native addon verification passed` would be vacuous. Regenerate the bundle via ' +
-        '`qvac bundle sdk` and re-run, or check for a corrupted/empty bundle file.'
+        '`qvac sdk bundle` (or `qvac-sdk bundle`) and re-run, or check for a corrupted/empty bundle file.'
     })
   }
 

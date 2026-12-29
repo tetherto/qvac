@@ -32,6 +32,7 @@ exports.LAST_REPORTED_STREAM_STATS = [
     "codecOnCoreml",
     "decoderSidecarLoaded",
     "dacSidecarLoaded",
+    "coremlStatus",
 ];
 /**
  * Stats a stream keeps at the lowest value any chunk reported. Complete

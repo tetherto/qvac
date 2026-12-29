@@ -6,6 +6,8 @@
 export const OPENAI_FIELD_CODES: Record<string, string> = {
   messages: 'missing_messages',
   reasoning_effort: 'invalid_reasoning_effort',
+  logprobs: 'invalid_logprobs',
+  top_logprobs: 'invalid_logprobs',
   questions: 'invalid_questions',
   input: 'missing_input',
   prompt: 'missing_prompt',

@@ -65,7 +65,15 @@ declare class FFmpegDecoder {
     config: ResolvedConfig;
     logger: QvacLogger;
     isLoaded: boolean;
+    /**
+     * @deprecated Always 0. FFmpeg removes each codec's encoder delay (the Opus
+     * pre-skip, the MP3 and AAC priming samples) itself, so the decoder trims
+     * nothing else.
+     */
     samplesSkipped: number;
+    /**
+     * @deprecated Always 0. See `samplesSkipped`.
+     */
     totalSkipSamples: number;
     private readonly _job;
     private _runtimeStats;
