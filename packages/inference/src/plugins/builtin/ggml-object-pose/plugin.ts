@@ -48,7 +48,18 @@ export const objectPosePlugin = definePlugin({
       throw new ModelLoadFailedError("WorldGround3D requires modelConfig.mode: 'grounding'")
     }
     checkObjectPoseBackend(config)
-    return { config }
+    const { textModelSrc, projectionModelSrc, ...objectPoseConfig } = config
+    const [textModelPath, projectionModelPath] = await Promise.all([
+      textModelSrc ? ctx.resolveModelPath(textModelSrc) : Promise.resolve(undefined),
+      projectionModelSrc ? ctx.resolveModelPath(projectionModelSrc) : Promise.resolve(undefined)
+    ])
+    return {
+      config: objectPoseConfig,
+      artifacts: {
+        ...(textModelPath ? { textModelPath } : {}),
+        ...(projectionModelPath ? { projectionModelPath } : {})
+      }
+    }
   },
   createModel(params) {
     const { mode, options } = objectPoseOptions(params)

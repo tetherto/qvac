@@ -29,11 +29,11 @@ Visual queries accept 1 to 100 prompts and ignore both filters. Coordinates run 
 
 ## Models
 
-[WorldGround3D-2B](https://huggingface.co/VCLab-PolyU/WorldGround3D-2B) runs on desktop. The addon team tested macOS with Metal and CPU, and Linux with CUDA. Windows and Vulkan are untested. Mobile, browsers and OpenCL are unsupported.
+[WorldGround3D-2B](https://huggingface.co/VCLab-PolyU/WorldGround3D-2B) runs on desktop. The addon team tested macOS with Metal and CPU, and Linux and Windows with CUDA. Vulkan is untested. Mobile, browsers and OpenCL are unsupported.
 
 The `ggml-object-pose` plugin supports two capabilities. Use `ground3D()` with WorldGround3D and [`estimateObjectPose()`](/sdk/ai-capabilities/object-pose) with CleanPose. For a custom worker, include `PLUGIN_OBJECT_POSE`.
 
-Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it uses `'pose'`, which loads CleanPose and rejects the WorldGround3D head right away. A matching rule or request that selects `'pose'` clears any grounding paths set by earlier rules.
+Set `modelConfig.mode` to `'grounding'` for both registry and local models. If you omit it, the SDK uses the mode in `deviceDefaults`. If neither sets the mode, it uses `'pose'`, which loads CleanPose and rejects the WorldGround3D head right away. A matching rule or request that selects `'pose'` clears any grounding companion sources set by earlier rules.
 
 `WORLDGROUND3D_2B_HEAD_F16` downloads the F16 detection head, Q8_0 text model and F16 vision projector together. The SDK infers the model type from the constant.
 
@@ -46,7 +46,7 @@ const modelId = await loadModel({
 })
 ```
 
-For local files, set `modelType` to `'ggml-object-pose'` and pass the path to `worldground3d-2b-head-f16.gguf` as `modelSrc`. Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelPath` and `modelConfig.mmprojPath`. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
+For local files, set `modelType` to `'ggml-object-pose'` and pass the path to `worldground3d-2b-head-f16.gguf` as `modelSrc`. Keep `worldground3d-2b-text-q8_0.gguf` and `worldground3d-2b-mmproj-f16.gguf` in the same directory, or set `modelConfig.textModelSrc` and `modelConfig.projectionModelSrc` to a local path, URL or registry source. The [conversion guide](https://github.com/tetherto/qvac/blob/main/packages/classification-ggml/docs/worldground3d-conversion.md) produces all three files. The loader rejects mismatched bundle IDs.
 
 The files total about 3 GB. Omit `modelConfig.backend` for automatic selection or choose a device such as `'CPU'`. See [Assess model fit](/sdk/models/assess-model-fit) for memory estimates.
 
@@ -54,7 +54,7 @@ The files total about 3 GB. Omit `modelConfig.backend` for automatic selection o
 
 If you know the camera intrinsics, pass `intrinsics: [fx, 0, cx, 0, fy, cy, 0, 0, 1]` in source pixels, in row-major order with no skew. Otherwise the model predicts them. Errors in the prediction affect the 3D measurements.
 
-The result includes the original `width` and `height`, the `intrinsics` used for decoding, `intrinsicsSource` set to `'input'` or `'predicted'`, and `detections`. All coordinate arrays are plain number arrays. Camera x points right, y down and z forward.
+The result includes the original `width` and `height`, the `intrinsics` used for decoding, `intrinsicsSource` set to `'input'` or `'predicted'`, `detections` and `stats`. All coordinate arrays are plain number arrays. Camera x points right, y down and z forward.
 
 | Field | Meaning |
 | --- | --- |
@@ -68,6 +68,8 @@ The result includes the original `width` and `height`, the `intrinsics` used for
 | `corners` | Eight consecutive x, y, z triples in metres |
 
 A visual detection can have a 2D box without a usable 3D box. In that case the result omits all five 3D fields together. Check `center` before using them.
+
+`stats` exposes `totalTime` in milliseconds, `backendId`, `promptTokens`, `imageReused`, `keptImageBytes` and `headWeightBytes`. `imageReused` is `true` when the call skipped the vision encoder. Backend IDs are CPU=0, Metal=1, CUDA=2, Vulkan=3, OpenCL=4, and other=99.
 
 ## Cancellation
 

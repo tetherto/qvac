@@ -14,7 +14,8 @@ import { getModel } from '@/runtime/model-registry'
 import {
   ground3DResponseFor,
   ground3DRequestSchema,
-  type Ground3DRequest
+  type Ground3DRequest,
+  type Ground3DStats
 } from '@/schemas/grounding-3d'
 import { ModelType } from '@/schemas/model-types'
 import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
@@ -90,7 +91,16 @@ export async function ground3D(request: Ground3DRequest, context?: PluginHandler
       ...(query.kind !== 'visual' && topK !== undefined && { topK })
     })
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId)
-    return buildUnaryResult(responseFor(parsed, result), nowMs() - started)
+    const native = model.getRuntimeStats()
+    const stats: Ground3DStats = {
+      ...(native.total_time_ms !== undefined && { totalTime: native.total_time_ms }),
+      ...(native.backend_id !== undefined && { backendId: native.backend_id }),
+      ...(native.prompt_tokens !== undefined && { promptTokens: native.prompt_tokens }),
+      ...(native.image_reused !== undefined && { imageReused: native.image_reused !== 0 }),
+      ...(native.kept_image_bytes !== undefined && { keptImageBytes: native.kept_image_bytes }),
+      ...(native.head_weight_bytes !== undefined && { headWeightBytes: native.head_weight_bytes })
+    }
+    return buildUnaryResult(responseFor(parsed, result), nowMs() - started, stats)
   } catch (error) {
     if (ctx.signal.aborted) throw new InferenceCancelledError(ctx.requestId, {}, error)
     ctx.state = 'failed'

@@ -308,6 +308,7 @@ export {
   type Ground3DPrompt,
   type Ground3DResult,
   type Ground3DDetection,
+  type Ground3DStats,
   type InstanceSegmentationConfig,
   type InstanceSegmentationResult,
   type InstanceSegmentationStats,

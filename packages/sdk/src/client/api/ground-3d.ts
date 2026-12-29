@@ -19,7 +19,7 @@ import { InvalidResponseError } from '@/utils/errors-client'
  *
  * @param params - Loaded model ID, JPEG, PNG or packed RGB bytes, query and optional camera matrix.
  * @param options - Optional RPC settings.
- * @returns The image size, camera intrinsics and detections in camera coordinates.
+ * @returns The image size, camera intrinsics, detections in camera coordinates and optional native stats.
  * Visual detections can omit the 3D box if the model cannot estimate its position.
  * @throws {RequestValidationFailedError} If the image or query parameters are invalid.
  * @throws {ModelNotFoundError} If the model is no longer loaded.
@@ -64,6 +64,13 @@ async function runGround3D(
   const response = await sendRequest(encodeGround3DRequest(parsed, requestId), options)
   const result = ground3DResponseFor(parsed).safeParse(response)
   if (!result.success) throw new InvalidResponseError('ground3D', result.error)
-  const { width, height, intrinsics, intrinsicsSource, detections } = result.data
-  return { width, height, intrinsics, intrinsicsSource, detections }
+  const { width, height, intrinsics, intrinsicsSource, detections, stats } = result.data
+  return {
+    width,
+    height,
+    intrinsics,
+    intrinsicsSource,
+    detections,
+    ...(stats !== undefined && { stats })
+  }
 }

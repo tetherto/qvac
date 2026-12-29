@@ -31,6 +31,13 @@ async function runGround3D(params: Ground3DClientParams, requestId: string, opti
   const response = await send(encodeGround3DRequest(parsed, requestId, Buffer), options)
   const result = ground3DResponseFor(parsed).safeParse(response)
   if (!result.success) throw new InvalidResponseError('ground3D', result.error)
-  const { width, height, intrinsics, intrinsicsSource, detections } = result.data
-  return { width, height, intrinsics, intrinsicsSource, detections }
+  const { width, height, intrinsics, intrinsicsSource, detections, stats } = result.data
+  return {
+    width,
+    height,
+    intrinsics,
+    intrinsicsSource,
+    detections,
+    ...(stats !== undefined && { stats })
+  }
 }

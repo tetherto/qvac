@@ -14,14 +14,16 @@ export function checkObjectPoseBackend({ mode, backend }: ObjectPoseConfig) {
 // The fitter and the loader must select the same model and companion files.
 export function objectPoseOptions({
   modelPath,
-  modelConfig
+  modelConfig,
+  artifacts
 }: {
   modelPath: string
   modelConfig?: unknown
+  artifacts?: Record<string, string> | undefined
 }) {
   const config = resolvedObjectPoseConfigSchema.parse(modelConfig ?? {})
   checkObjectPoseBackend(config)
-  const { mode, backend, threads, textModelPath, mmprojPath } = config
+  const { mode, backend, threads } = config
   const options = {
     modelPath,
     ...(backend !== undefined && { backend }),
@@ -33,8 +35,10 @@ export function objectPoseOptions({
     mode,
     options: {
       ...options,
-      textModelPath: textModelPath ?? path.join(dir, worldGround3DFiles.textModelPath),
-      mmprojPath: mmprojPath ?? path.join(dir, worldGround3DFiles.mmprojPath)
+      textModelPath:
+        artifacts?.['textModelPath'] ?? path.join(dir, worldGround3DFiles.textModelPath),
+      mmprojPath:
+        artifacts?.['projectionModelPath'] ?? path.join(dir, worldGround3DFiles.mmprojPath)
     }
   } as const
 }

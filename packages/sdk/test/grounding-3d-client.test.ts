@@ -25,7 +25,8 @@ const reply = {
   detections: [
     { score: 0, box2d: [0, 0, 0.5, 0.5], promptIndex: 0 },
     { score: 1, box2d: [0.5, 0.5, 1, 1], promptIndex: 1 }
-  ]
+  ],
+  stats: { totalTime: 7.5, backendId: 1, imageReused: true }
 }
 
 test('ground3D tracks a single RPC, preserves camera and prompt order, and redacts image bytes', async (t) => {
@@ -41,6 +42,7 @@ test('ground3D tracks a single RPC, preserves camera and prompt order, and redac
   t.is(summarizeRequest(input)['image'], '[4 base64 chars]')
   t.alike(result.detections, reply.detections)
   t.alike(result.intrinsics, params.intrinsics)
+  t.alike(result.stats, reply.stats)
   t.absent('type' in result)
 })
 

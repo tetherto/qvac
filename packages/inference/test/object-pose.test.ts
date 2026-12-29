@@ -56,12 +56,12 @@ test('a backend override preserves the object pose mode for load and fit', (t) =
   t.alike(resolve({ mode: 'pose' }), { mode: 'pose' })
   patterns.push(pattern({ threads: 2 }))
   t.alike(resolve(load.modelConfig ?? {}), { ...expected, threads: 2 })
-  const paths = { textModelPath: 'custom.gguf' }
-  const override = loadModelOptionsToRequestSchema.parse({ ...input, modelConfig: paths })
-  t.alike(resolve(override.modelConfig ?? {}), { ...paths, threads: 2, mode: 'grounding' })
-  patterns.push(pattern({ textModelPath: 'text.gguf', mmprojPath: 'proj.gguf' }))
+  const sources = { textModelSrc: 'custom.gguf' }
+  const override = loadModelOptionsToRequestSchema.parse({ ...input, modelConfig: sources })
+  t.alike(resolve(override.modelConfig ?? {}), { ...sources, threads: 2, mode: 'grounding' })
+  patterns.push(pattern({ textModelSrc: 'text.gguf', projectionModelSrc: 'proj.gguf' }))
   t.alike(resolve({ mode: 'pose' }), { mode: 'pose', threads: 2 })
-  t.exception(() => resolve({ mode: 'pose', ...paths }), /require mode/)
+  t.exception(() => resolve({ mode: 'pose', ...sources }), /require mode/)
   patterns.push(pattern({ mode: 'pose' }))
   t.alike(resolve({}), { mode: 'pose', threads: 2 })
   t.alike(resolve({ mode: 'grounding' }), { mode: 'grounding', threads: 2 })

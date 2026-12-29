@@ -115,6 +115,7 @@ export {
   type Ground3DPrompt,
   type Ground3DResult,
   type Ground3DDetection,
+  type Ground3DStats,
   type Ground3DRequest,
   type Ground3DResponse,
   ground3DClientParamsSchema,

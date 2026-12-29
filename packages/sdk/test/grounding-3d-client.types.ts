@@ -11,8 +11,8 @@ import type { GgmlObjectPoseConfig } from '../src/schemas/public'
 void loadModel({ modelSrc: WORLDGROUND3D_2B_HEAD_F16, modelConfig: { mode: 'grounding' } })
 const modelConfig: GgmlObjectPoseConfig = {
   mode: 'grounding',
-  textModelPath: 'text.gguf',
-  mmprojPath: 'mmproj.gguf'
+  textModelSrc: 'https://example.com/text.gguf',
+  projectionModelSrc: { src: '/models/mmproj.gguf' }
 }
 void loadModel({ modelType: ModelType.ggmlObjectPose, modelSrc: '/models/head.gguf', modelConfig })
 const query: Ground3DQuery = {

@@ -148,6 +148,35 @@ const detection = z
     )
   }, 'Only a visual detection may omit the entire 3D box')
 
+export const ground3DStatsSchema = z.object({
+  totalTime: z.number().optional().describe('Native inference time in milliseconds.'),
+  backendId: z
+    .number()
+    .int()
+    .optional()
+    .describe('Native backend ID: CPU=0, Metal=1, CUDA=2, Vulkan=3, OpenCL=4, other=99.'),
+  promptTokens: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe('Tokens in the prompt, image tokens included.'),
+  imageReused: z
+    .boolean()
+    .optional()
+    .describe("Whether the call reused the previous call's encoded image."),
+  keptImageBytes: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe('Host memory holding the last encoded image for reuse.'),
+  headWeightBytes: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe('Allocated weight bytes of the detection head.')
+})
+
 export const ground3DResponseSchema = z
   .object({
     type: z.literal('ground3D'),
@@ -155,13 +184,15 @@ export const ground3DResponseSchema = z
     height: size,
     intrinsics: camera,
     intrinsicsSource: z.enum(['input', 'predicted']),
-    detections: z.array(detection).max(600)
+    detections: z.array(detection).max(600),
+    stats: ground3DStatsSchema.optional()
   })
   .refine((r) => r.width * r.height <= maxPixels, 'Image exceeds 67,108,864 pixels')
 
 export type Ground3DQuery = z.infer<typeof querySchema>
 export type Ground3DPrompt = z.infer<typeof prompt>
 export type Ground3DDetection = z.infer<typeof detection>
+export type Ground3DStats = z.infer<typeof ground3DStatsSchema>
 export type Ground3DClientParams = z.input<typeof ground3DClientParamsSchema>
 export type Ground3DRequest = z.infer<typeof ground3DRequestSchema>
 export type Ground3DResponse = z.infer<typeof ground3DResponseSchema>

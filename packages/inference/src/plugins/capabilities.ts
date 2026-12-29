@@ -11,7 +11,10 @@ import {
 
 export type OperationCallShape = 'reply' | 'stream' | 'duplex'
 
-/** Only the object pose plugin selects one of its contracts at load time. */
+/**
+ * The contract a load's config selects. Only the object pose plugin narrows its
+ * contracts here. An sdcpp-generation load reports all of them in every mode.
+ */
 export function selectedModelCapability(
   modelType: string,
   config: unknown

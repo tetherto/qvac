@@ -167,10 +167,10 @@ export function resolveModelConfigWithContext<T>(
   const appliedPatterns: string[] = []
   let mergedDefaults: Record<string, unknown> = {}
 
-  function dropInheritedPaths(override: Record<string, unknown>) {
+  function dropInheritedSources(override: Record<string, unknown>) {
     if (modelType === ModelType.ggmlObjectPose && override['mode'] === 'pose') {
-      delete mergedDefaults['textModelPath']
-      delete mergedDefaults['mmprojPath']
+      delete mergedDefaults['textModelSrc']
+      delete mergedDefaults['projectionModelSrc']
     }
   }
 
@@ -178,11 +178,11 @@ export function resolveModelConfigWithContext<T>(
     const defaults = getDefaultsFromPattern(modelType, pattern)
     if (!defaults) continue
     appliedPatterns.push(pattern.name)
-    dropInheritedPaths(defaults)
+    dropInheritedSources(defaults)
     mergedDefaults = { ...mergedDefaults, ...defaults }
   }
 
-  dropInheritedPaths(userInput)
+  dropInheritedSources(userInput)
   const merged = {
     ...mergedDefaults,
     ...userInput

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { base64String } from '@/schemas/base64'
 import { ggmlModelConfigShape } from '@/schemas/ggml-model-config'
+import { modelSrcInputSchema } from '@/schemas/model-src-utils'
 import { base64ByteLength } from '@/schemas/raw-rgb'
 import { trackedRequestSchema } from '@/schemas/request-base'
 import {
@@ -27,21 +28,17 @@ export const objectPoseConfigSchema = z
       .describe(
         "Use 'pose' for CleanPose or 'grounding' for WorldGround3D on desktop. Defaults to 'pose' after applying device settings."
       ),
-    textModelPath: z
-      .string()
-      .min(1)
+    textModelSrc: modelSrcInputSchema
       .optional()
-      .describe('WorldGround3D Q8_0 text GGUF. Defaults to the file beside the head.'),
-    mmprojPath: z
-      .string()
-      .min(1)
+      .describe('WorldGround3D Q8_0 text model source. Defaults to the file beside the head.'),
+    projectionModelSrc: modelSrcInputSchema
       .optional()
-      .describe('WorldGround3D F16 vision projector. Defaults to the file beside the head.')
+      .describe('WorldGround3D F16 vision projector source. Defaults to the file beside the head.')
   })
   .refine(
-    ({ mode, textModelPath, mmprojPath }) =>
-      mode !== 'pose' || (textModelPath === undefined && mmprojPath === undefined),
-    { message: "textModelPath and mmprojPath require mode: 'grounding'.", path: ['mode'] }
+    ({ mode, textModelSrc, projectionModelSrc }) =>
+      mode !== 'pose' || (textModelSrc === undefined && projectionModelSrc === undefined),
+    { message: "textModelSrc and projectionModelSrc require mode: 'grounding'.", path: ['mode'] }
   )
 
 // A partial client config or device pattern can inherit its mode.

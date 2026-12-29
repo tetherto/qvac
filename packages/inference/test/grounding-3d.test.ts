@@ -50,13 +50,22 @@ const result = {
   detections: [detection]
 }
 
+const nativeStats = {
+  total_time_ms: 7.5,
+  backend_id: 1,
+  prompt_tokens: 940,
+  image_reused: 1,
+  kept_image_bytes: 80_000_000,
+  head_weight_bytes: 60_000_000
+}
+
 function install(
   t: { teardown(cleanup: () => void): void },
   infer: (image: Uint8Array, query: object, options: object) => Promise<unknown>,
   cancel?: () => Promise<void>
 ) {
   registerModel(request.modelId, {
-    model: { infer, cancel } as unknown as AnyModel,
+    model: { infer, cancel, getRuntimeStats: () => nativeStats } as unknown as AnyModel,
     path: '/models/head.gguf',
     config: {},
     modelType
@@ -66,32 +75,37 @@ function install(
   })
 }
 
-test('only grounding mode accepts companion paths', (t) => {
+test('only grounding mode accepts companion sources', (t) => {
   const modelSrc = WORLDGROUND3D_2B_HEAD_F16
   const parse = (modelConfig: object) =>
     loadModelOptionsToRequestSchema.safeParse({ modelType, modelSrc, modelConfig })
   t.ok(parse({ mode: 'grounding' }).success)
   t.ok(parse({ mode: 'pose' }).success)
   t.absent(parse({ mode: 'unknown' }).success)
-  for (const key of ['textModelPath', 'mmprojPath']) {
-    const paths = { [key]: 'other.gguf' }
-    t.ok(parse({ ...paths, mode: 'grounding' }).success)
-    t.absent(objectPosePlugin.loadConfigSchema.safeParse(paths).success)
-    t.absent(parse({ ...paths, mode: 'pose' }).success)
+  for (const key of ['textModelSrc', 'projectionModelSrc']) {
+    const sources = { [key]: 'other.gguf' }
+    t.ok(parse({ ...sources, mode: 'grounding' }).success)
+    t.absent(objectPosePlugin.loadConfigSchema.safeParse(sources).success)
+    t.absent(parse({ ...sources, mode: 'pose' }).success)
   }
 })
 
 test('grounding fits all three local files with the requested backend or automatic placement', (t) => {
   const modelPath = path.resolve('models/renamed.gguf')
   t.is(objectPosePlugin.assessFit, assessFit)
-  for (const config of [
-    {},
-    { backend: 'CPU', threads: 4, textModelPath: 'text.gguf', mmprojPath: 'proj.gguf' }
+  for (const { artifacts, ...config } of [
+    { artifacts: undefined },
+    {
+      backend: 'CPU',
+      threads: 4,
+      artifacts: { textModelPath: 'text.gguf', projectionModelPath: 'proj.gguf' }
+    }
   ]) {
     t.alike(
       objectPoseFitRequest({
         modelPath,
         modelConfig: { mode: 'grounding', ...config },
+        artifacts,
         isShardedModel: false
       }),
       {
@@ -99,9 +113,11 @@ test('grounding fits all three local files with the requested backend or automat
           ...config,
           modelPath,
           textModelPath: path.resolve(
-            config.textModelPath ?? 'models/worldground3d-2b-text-q8_0.gguf'
+            artifacts?.textModelPath ?? 'models/worldground3d-2b-text-q8_0.gguf'
           ),
-          mmprojPath: path.resolve(config.mmprojPath ?? 'models/worldground3d-2b-mmproj-f16.gguf')
+          mmprojPath: path.resolve(
+            artifacts?.projectionModelPath ?? 'models/worldground3d-2b-mmproj-f16.gguf'
+          )
         }
       }
     )
@@ -209,6 +225,32 @@ test('object pose checks the mode, platform and backend during config resolution
   await t.execution(resolve('cleanpose.gguf', {}))
 })
 
+test('grounding resolves companion sources to artifacts and keeps them out of the config', async (t) => {
+  const textModelSrc = 'https://example.com/text.gguf'
+  const projectionModelSrc = { src: 'registry://s3/models/mmproj.gguf' }
+  const resolve = (config: object) =>
+    objectPosePlugin.resolveConfig(objectPosePlugin.loadConfigSchema.parse(config), {
+      modelType,
+      platform: 'darwin',
+      modelSrc: '/models/head.gguf',
+      resolveModelPath: async (source) => {
+        if (source === textModelSrc) return '/cache/text.gguf'
+        t.alike(source, projectionModelSrc)
+        return '/cache/mmproj.gguf'
+      }
+    })
+  const config = { mode: 'grounding', backend: 'CPU' }
+  t.alike(await resolve({ ...config, textModelSrc, projectionModelSrc }), {
+    config,
+    artifacts: { textModelPath: '/cache/text.gguf', projectionModelPath: '/cache/mmproj.gguf' }
+  })
+  t.alike(await resolve({ ...config, textModelSrc }), {
+    config,
+    artifacts: { textModelPath: '/cache/text.gguf' }
+  })
+  await t.exception(resolve({ ...config, textModelSrc, backend: 'OpenCL0' }), /OpenCL/)
+})
+
 test('grounding accepts the prompt limit, blank categories and overlapping pixel boxes', (t) => {
   const point = { type: 'point', x: 1000, y: 0 }
   const visual = { kind: 'visual', prompts: Array(100).fill(point) }
@@ -270,6 +312,14 @@ test('grounding maps RGB, text filters and all Float64 fields to RPC', async (t)
   })
   const response = await ground3D({ ...request, scoreThreshold: 0, topK: 1 })
   t.alike(response.intrinsics, camera)
+  t.alike(response.stats, {
+    totalTime: 7.5,
+    backendId: 1,
+    promptTokens: 940,
+    imageReused: true,
+    keptImageBytes: 80_000_000,
+    headWeightBytes: 60_000_000
+  })
   for (const key of ['center', 'box2d', 'dimensions', 'rotation', 'rpy', 'corners'] as const) {
     t.alike(response.detections[0]![key], Array.from(detection[key]))
   }
