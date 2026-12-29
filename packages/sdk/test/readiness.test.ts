@@ -64,11 +64,11 @@ test('a fresh worker is active with every contract registered and no model', asy
   await session.close()
 })
 
-test('a killed worker ends the watch as stopped and the next runtime has a new id', async function (t) {
+test('a killed worker is reported as stopped and the watch goes on with a new id', async function (t) {
   t.timeout(60_000)
   delete process.env['QVAC_WORKER_PATH']
 
-  const { getReadiness, watchReadiness } = await import('@/client/api/readiness')
+  const { watchReadiness } = await import('@/client/api/readiness')
   const { close } = await import('@/client/rpc/rpc-client')
   t.teardown(async () => {
     try {
@@ -76,29 +76,34 @@ test('a killed worker ends the watch as stopped and the next runtime has a new i
     } catch {}
   })
 
-  const watch = startWatch(watchReadiness())
-  await watch.first
-  const runtimeId = watch.states[0]!.runtime.runtimeId
+  const controller = new AbortController()
+  const states: Readiness[] = []
+  const watch = watchReadiness({ signal: controller.signal })
+  states.push((await watch.next()).value as Readiness)
+  const runtimeId = states[0]!.runtime.runtimeId
 
   for (const pid of await waitForBareChildren(process.pid)) {
     try {
       process.kill(pid, 'SIGKILL')
     } catch {}
   }
-  await watch.done
+  for await (const state of watch) {
+    states.push(state)
+    if (state.runtime.runtimeId !== runtimeId) controller.abort()
+  }
 
-  const last = watch.states[watch.states.length - 1]!
+  const last = states.findLast((state) => state.runtime.runtimeId === runtimeId)!
   t.is(last.runtime.state, 'stopped')
   t.is(last.runtime.reason, 'runtime-crashed')
-  t.is(last.runtime.recoverable, true, 'the next call starts a runtime')
-  t.is(last.runtime.runtimeId, runtimeId, 'the last state names the runtime that ended')
+  t.is(last.runtime.recoverable, true, 'a new runtime can start')
+  t.is(last.runtime.runtimeId, runtimeId, 'it names the runtime that ended')
   t.ok(last.runtime.errorCode !== undefined, 'the crash error code is reported')
   t.ok(
     last.capabilities.every((c) => c.state === 'registered' && c.reason === 'runtime-crashed'),
     'no capability of the ended runtime is ready'
   )
 
-  const next = await getReadiness()
+  const next = states.at(-1)!
   t.not(next.runtime.runtimeId, runtimeId, 'the replacement runtime has a new id')
   t.is(next.runtime.state, 'active')
 })

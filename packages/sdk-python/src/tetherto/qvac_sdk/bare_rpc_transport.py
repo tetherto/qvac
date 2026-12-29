@@ -6,7 +6,8 @@ The IPC multiplexes the bare-rpc byte stream with bare-stow's control frames:
 the worker's `ready`, `error` and `exit`, and the client's `terminate`. A worker
 that fails to start raises `WorkerStartupError`; one that faults or exits while
 calls are in flight fails them with `WorkerCrashedError`, and closing the
-transport fails them with `WorkerShutdownError`.
+transport fails them with `WorkerShutdownError`. A lost worker is replaced and
+its sessions and models are restored (`_recovery`).
 
 Starting the worker is not this module's job -- `start` is supplied by the
 caller (see `tetherto.qvac_sdk.client`).
@@ -19,8 +20,10 @@ import contextlib
 import json
 import os
 import sys
+import time
 import weakref
 from collections.abc import (
+    AsyncGenerator,
     AsyncIterable,
     AsyncIterator,
     Awaitable,
@@ -33,11 +36,13 @@ from typing import Any
 import bare_rpc
 from bare_stow_host import IPC, WorkerError
 
+from ._recovery import REQUESTS_WITHOUT_MODEL, Recovery, stopped_readiness
 from ._transport import held_model_change
 from .errors import (
     OWNER_HANDLE_ID,
     ModelHandleInvalidatedError,
     QvacError,
+    SessionInvalidatedError,
     SetConfigFailedError,
     WorkerCrashedError,
     WorkerShutdownError,
@@ -51,10 +56,12 @@ WorkerStart = Callable[[float], Awaitable[IPC]]
 """Starts the worker and returns its IPC once it signals ready within the given
 number of seconds."""
 
-_REQUESTS_WITHOUT_MODEL_HANDLE = frozenset({"deleteCache", "cancel"})
-"""Owner requests whose `modelId` does not need the model loaded: `deleteCache`
-uses it only to locate cache files on disk, and a `cancel` by model on a
-runtime that no longer has the model finds nothing to cancel."""
+# SIGKILL is not one: the system sends it to free memory, and a user can send it too.
+_FAULT_SIGNALS = frozenset(
+    {"SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGSEGV", "SIGTRAP"}
+)
+# Windows reports a fault as its NTSTATUS error code, 0xC0000000 and above.
+_WINDOWS_FAULT_CODE = 0xC0000000
 
 DEFAULT_START_TIMEOUT = 60.0
 """Seconds a worker gets to start, from launch until it has applied its
@@ -74,6 +81,13 @@ def _startup_failed(err: WorkerError) -> WorkerStartupError:
         signal=err.signal_code,
         cause=err,
     )
+
+
+def _ended_on_fault(error: WorkerCrashedError) -> bool:
+    if error.signal is not None:
+        return error.signal in _FAULT_SIGNALS
+    code = error.exit_code
+    return code is not None and code & 0xFFFFFFFF >= _WINDOWS_FAULT_CODE
 
 
 def _platform() -> str:
@@ -187,24 +201,53 @@ class BareRpcTransport:
         # Sessions opened over this transport, however they were opened. They
         # end with its close and with the loss of its worker.
         self._sessions: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._recovery = Recovery(
+            automatic=merged_config.get("recovery") != "manual",
+            connect=self._reconnect,
+            send=self._send,
+            on_session_lost=self._end_session,
+            on_ended=self._worker_not_replaced,
+        )
+        self._timeout: float | None = None
+        self._reconnecting: asyncio.Future[None] | None = None
+        self._worker_pid: int | None = None
+        # How the last worker was lost, for the next one to report.
+        self._last_exit: dict[str, Any] | None = None
+        self._lost: bare_rpc.RPC | None = None
+        self._recoverable = True
         self.ipc: IPC | None = None
         self.rpc: bare_rpc.RPC | None = None
 
     def on_worker_lost(self, callback: Callable[[], None]) -> None:
         """Registers `callback` to run each time a connected worker's RPC
         session ends on its own: the worker exited, crashed or was killed. A
-        `close()` by this side does not count."""
+        `close()` by this side does not count. It runs whether or not the
+        worker is replaced."""
         self._on_worker_lost.append(callback)
 
     def track_session(self, session: Any) -> None:
         """Ends `session` (anything with `end(reason)`) when this transport
-        closes or loses its worker."""
+        closes, or loses its worker and does not restore the session."""
         self._sessions.add(session)
 
     def _end_sessions(self, reason: str) -> None:
         for session in list(self._sessions):
             session.end(reason)
         self._sessions.clear()
+
+    def _end_session(self, session_id: str) -> None:
+        for session in list(self._sessions):
+            if getattr(session, "session_id", None) == session_id:
+                session.end("crashed")
+
+    def _check_session(self, payload: dict) -> None:
+        """Refuses a call whose session ended while the call waited."""
+        session_id = payload.get("sessionId")
+        if session_id is None or payload.get("type") in ("openSession", "closeSession"):
+            return
+        for session in self._sessions:
+            if getattr(session, "session_id", None) == session_id and session.ended:
+                raise SessionInvalidatedError(session_id, session.ended)
 
     def record_held_model(self, model_id: str) -> None:
         """An owner load through this transport resolved to `model_id`."""
@@ -237,7 +280,7 @@ class BareRpcTransport:
         # tracks the models they load.
         if "sessionId" in payload:
             return
-        if payload.get("type") in _REQUESTS_WITHOUT_MODEL_HANDLE:
+        if payload.get("type") in REQUESTS_WITHOUT_MODEL:
             return
         model_id = payload.get("modelId")
         if isinstance(model_id, str) and model_id in self._invalid_owner_models:
@@ -255,7 +298,19 @@ class BareRpcTransport:
                 and not isinstance(timeout_ms, bool)
                 else DEFAULT_START_TIMEOUT
             )
+        self._timeout = timeout
+        if self._replaces_worker():
+            await self._reconnect()
+            return self
         self._closing = False
+        try:
+            await self._start_worker(timeout)
+        except BaseException:
+            await self.close()
+            raise
+        return self
+
+    async def _start_worker(self, timeout: float) -> None:
         self.ipc = None
         self.rpc = None
         loop = asyncio.get_running_loop()
@@ -277,7 +332,7 @@ class BareRpcTransport:
         if self._closing:
             await self.ipc.close()
             raise WorkerShutdownError()
-        self.rpc = bare_rpc.RPC(self.ipc)
+        rpc = bare_rpc.RPC(self.ipc)
         try:
             init: dict[str, Any] = {
                 "type": "__init_config",
@@ -286,32 +341,67 @@ class BareRpcTransport:
             }
             if self._config:
                 init["config"] = self._config
+            if self._last_exit is not None:
+                init["processExits"] = [self._last_exit]
             reply = json.loads(
                 await asyncio.wait_for(
-                    self.rpc.request(command=0, data=json.dumps(init).encode("utf-8")),
+                    rpc.request(command=0, data=json.dumps(init).encode("utf-8")),
                     deadline - loop.time(),
                 )
             )
             if not reply.get("success"):
                 raise SetConfigFailedError(reply.get("error"))
-            self._watcher = asyncio.ensure_future(self._watch(self.rpc))
-            return self
         except asyncio.TimeoutError as err:
-            await self.close()
+            await rpc.close()
             raise WorkerStartupError(
                 "Worker did not apply its configuration in time", timed_out=True
             ) from err
         except WorkerError as err:
-            await self.close()
+            await rpc.close()
             raise _startup_failed(err) from err
         except BaseException:
-            await self.close()
+            await rpc.close()
             raise
+        self._worker_pid = reply.get("pid")
+        self._recoverable = True
+        self.rpc = rpc
+        self._watcher = asyncio.ensure_future(self._watch(rpc))
+
+    async def _reconnect(self) -> None:
+        """Replaces a lost worker, once for all the calls that need it."""
+        if self._reconnecting is None:
+            if self.rpc is not self._lost:
+                return
+            assert self._timeout is not None
+            starting = asyncio.ensure_future(self._replace_worker(self._timeout))
+            self._reconnecting = starting
+            starting.add_done_callback(self._reconnected)
+        await asyncio.shield(self._reconnecting)
+
+    async def _replace_worker(self, timeout: float) -> None:
+        lost = self.rpc
+        if lost is not None:
+            await lost.close()
+        try:
+            await self._start_worker(timeout)
+        except BaseException:
+            # Still lost: the next call that needs a worker starts one.
+            self.rpc = lost
+            raise
+
+    def _reconnected(self, starting: asyncio.Future[None]) -> None:
+        self._reconnecting = None
+        # Nobody may be waiting for it any more.
+        if not starting.cancelled():
+            starting.exception()
 
     async def close(self) -> None:
         self._closing = True
         if self._starting is not None:
             self._starting.cancel()
+        await self._recovery.stop(WorkerShutdownError())
+        if self._reconnecting is not None:
+            await asyncio.wait([self._reconnecting])
         self._end_sessions("shutdown")
         self._invalidate_owner_models()
         if self.rpc is not None:
@@ -323,26 +413,60 @@ class BareRpcTransport:
         # The session ends when the worker's IPC ends or fails, and when
         # close() closes it; only the first two are a lost worker. A session
         # replaced by a later connect() is no longer this transport's worker.
-        with contextlib.suppress(Exception):
+        cause: Exception | None = None
+        try:
             await rpc.wait()
-        if rpc is self.rpc:
-            self._notify_worker_lost()
+        except Exception as err:
+            cause = err
+        self._worker_lost(rpc, cause)
 
-    def _notify_worker_lost(self) -> None:
-        if self._closing:
-            return
+    def _worker_lost(
+        self, rpc: bare_rpc.RPC, cause: Exception | None
+    ) -> WorkerCrashedError:
+        """Handles the loss once, for whichever notices it first: the watcher
+        or a call in flight, which must find it handled when it fails."""
+        if isinstance(cause, WorkerError):
+            error = WorkerCrashedError(cause.exit_code, cause.signal_code, cause=cause)
+        else:
+            exit_code = self.ipc.exit_code if self.ipc is not None else None
+            error = WorkerCrashedError(exit_code, cause=cause)
+        if rpc is self.rpc and rpc is not self._lost and not self._closing:
+            self._lost = rpc
+            if self._worker_pid is not None:
+                self._last_exit = {
+                    "pid": self._worker_pid,
+                    "reason": "crashed" if _ended_on_fault(error) else "unknown",
+                    "at": int(time.time() * 1000),
+                }
+            self._recovery.worker_lost(error)
+            self._recoverable = error.recoverable
+            for callback in list(self._on_worker_lost):
+                callback()
+        error.recoverable = self._recoverable
+        return error
+
+    def _worker_not_replaced(self) -> None:
         self._end_sessions("crashed")
         self._invalidate_owner_models()
-        for callback in list(self._on_worker_lost):
-            callback()
 
-    def _worker_failed(self, err: WorkerError) -> QvacError:
+    async def model_restored(self, model_id: str | None) -> bool:
+        """After a worker was lost: returns once its replacement runs, and has
+        loaded `model_id` when one is given. False when neither will."""
+        if not self._recovery.automatic or not self._recoverable:
+            return False
+        try:
+            await self._ready({"modelId": model_id})
+        except QvacError:
+            return False
+        return True
+
+    def _call_failed(self, rpc: bare_rpc.RPC, err: Exception) -> QvacError:
         if self._closing:
             return WorkerShutdownError(cause=err)
-        return WorkerCrashedError(err.exit_code, err.signal_code, cause=err)
+        return self._worker_lost(rpc, err)
 
     @contextmanager
-    def _session_errors(self) -> Iterator[None]:
+    def _session_errors(self, rpc: bare_rpc.RPC) -> Iterator[None]:
         """Raises the SDK's error for a call that the end of the session cut
         off. bare-rpc fails calls with `CHANNEL_CLOSED` when the session ends
         without a worker fault: on `close()`, or when the worker reported its
@@ -350,14 +474,11 @@ class BareRpcTransport:
         try:
             yield
         except WorkerError as err:
-            raise self._worker_failed(err) from err
+            raise self._call_failed(rpc, err) from err
         except bare_rpc.RPCError as err:
             if err.code != "CHANNEL_CLOSED" or isinstance(err, bare_rpc.RPCRemoteError):
                 raise
-            if self._closing:
-                raise WorkerShutdownError(cause=err) from err
-            exit_code = self.ipc.exit_code if self.ipc is not None else None
-            raise WorkerCrashedError(exit_code, cause=err) from err
+            raise self._call_failed(rpc, err) from err
 
     async def __aenter__(self) -> BareRpcTransport:
         return await self.connect()
@@ -372,28 +493,97 @@ class BareRpcTransport:
             raise RuntimeError("BareRpcTransport used before connect()")
         return self.rpc
 
-    async def call(self, payload: dict) -> dict:
-        """Unary, via bare_rpc.RPC.request."""
+    async def _ready(self, payload: dict) -> bare_rpc.RPC:
+        """The RPC session to send `payload` on, once a lost worker is replaced
+        and has what the call needs."""
+        await self._recovery.wait_for(payload)
+        self._check_session(payload)
         self._check_owner_model(payload)
-        with self._session_errors():
-            data = await self._require_rpc().request(
+        if self._replaces_worker():
+            await self._reconnect()
+        return self._require_rpc()
+
+    def _replaces_worker(self) -> bool:
+        """Whether the worker is lost and this transport starts the next one."""
+        if self._closing or not self._recovery.automatic:
+            return False
+        lost = self._lost is not None and self.rpc is self._lost
+        return lost or self._reconnecting is not None
+
+    async def _send(self, payload: dict) -> dict:
+        """Unary, via bare_rpc.RPC.request, without waiting for a recovery."""
+        rpc = self._require_rpc()
+        with self._session_errors(rpc):
+            data = await rpc.request(
                 command=0, data=json.dumps(payload).encode("utf-8")
             )
-        response = _json_or_raise(data)
+        return _json_or_raise(data)
+
+    async def call(self, payload: dict) -> dict:
+        """Unary, via bare_rpc.RPC.request."""
+        response = self._recovery.unload_without_worker(payload)
+        if response is None:
+            await self._ready(payload)
+            if payload.get("type") == "closeSession":
+                self._recovery.forget_session(payload["sessionId"])
+            with self._recovery.track(payload) as completed:
+                response = await self._send(self._recovery.with_current_ids(payload))
+                completed(response)
         self._track_owner_model(payload, response)
         return response
 
     async def call_stream(self, payload: dict) -> AsyncIterator[dict]:
-        """Server-stream, via bare_rpc.RPC.request_with_response_stream."""
-        self._check_owner_model(payload)
-        with self._session_errors():
-            stream = await self._require_rpc().request_with_response_stream(
+        """Server-stream, via bare_rpc.RPC.request_with_response_stream.
+
+        A `watchReadiness` stream does not raise when the worker crashes: it
+        yields the runtime as "stopped" and, when the worker is replaced,
+        continues on the new one."""
+        if payload.get("type") != "watchReadiness":
+            async with contextlib.aclosing(self._stream(payload)) as frames:
+                async for value in frames:
+                    yield value
+            return
+        last: dict | None = None
+        while True:
+            try:
+                async with contextlib.aclosing(self._stream(payload)) as frames:
+                    async for value in frames:
+                        last = value
+                        yield value
+                return
+            except WorkerCrashedError as err:
+                if last is None:
+                    raise
+                recoverable = err.recoverable
+                last = {
+                    **last,
+                    "readiness": stopped_readiness(
+                        last["readiness"],
+                        "runtime-crashed",
+                        recoverable=recoverable,
+                        error_code=err.code,
+                    ),
+                }
+            yield last
+            if not self._recovery.automatic or not recoverable:
+                return
+
+    async def _stream(self, payload: dict) -> AsyncGenerator[dict, None]:
+        rpc = await self._ready(payload)
+        with self._recovery.track(payload) as completed, self._session_errors(rpc):
+            stream = await rpc.request_with_response_stream(
                 command=0, data=json.dumps(payload).encode("utf-8")
             )
+            value: Any = None
             try:
                 async for value in _iter_json_lines(stream):
                     self._track_owner_model(payload, value)
+                    if isinstance(value, dict) and held_model_change(payload, value):
+                        # The reader of a load stops at the frame that ends it.
+                        completed(value)
                     yield value
+                if isinstance(value, dict):
+                    completed(value)
             finally:
                 # A reader that stops early destroys the stream, and the
                 # worker stops the request. Does nothing once the stream ended.
@@ -408,11 +598,9 @@ class BareRpcTransport:
 
         When `up` raises, both directions are closed so the worker stops
         waiting for input, and the error is raised once the reply has ended."""
-        self._check_owner_model(payload)
-        with self._session_errors():
-            outgoing, incoming = await self._require_rpc().create_bidirectional_stream(
-                command=0
-            )
+        rpc = await self._ready(payload)
+        with self._session_errors(rpc):
+            outgoing, incoming = await rpc.create_bidirectional_stream(command=0)
             await outgoing.write(json.dumps(payload).encode("utf-8"))
 
         async def _pump_up() -> None:
@@ -431,9 +619,12 @@ class BareRpcTransport:
 
         pump_task = asyncio.ensure_future(_pump_up())
         try:
-            with self._session_errors():
+            with self._recovery.track(payload) as completed, self._session_errors(rpc):
+                value: Any = None
                 async for value in _iter_json_lines(incoming):
                     yield value
+                if isinstance(value, dict):
+                    completed(value)
         finally:
             # As in call_stream: a reader that stops early stops the request.
             incoming.destroy()

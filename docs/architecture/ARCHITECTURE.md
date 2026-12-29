@@ -245,7 +245,7 @@ The contract JSON and generated client sources are build outputs. The Python, Ko
 | Model fails to load | The engine preserves the cause and leaves the model unregistered |
 | Fit policy refuses the load | The engine rejects the load before the plugin allocates the model |
 | Worker deadline expires | The caller receives `DeadlineExceededError`. The engine aborts the request and holds any occupied slot until teardown finishes |
-| Worker crashes or is killed | The client rejects in-flight calls and invalidates runtime handles. A native fault in an embedded worker can terminate the app process |
+| Worker crashes or is killed | The client rejects in-flight calls, starts another worker, and restores the sessions and models. A model that ends the worker twice in a row is not loaded again, and three losses with no completed request stop the recovery. A native fault in an embedded worker terminates the app process; the next run reports it through `getLastRuntimeExit()` |
 | Runtime ends under a connected caller | Calls in flight reject with `EndpointConnectionLostError`; later calls fail in the caller with `SessionInvalidatedError` (`disconnected`) |
 | Owner replaces a lost runtime | The replacement has a new `runtimeId`, no sessions and no models. A caller connects again with a descriptor the new owner mints; a descriptor of the lost runtime opens nothing |
 | Token unknown, expired or used | `connectSession` rejects with `SessionTokenRejectedError` |

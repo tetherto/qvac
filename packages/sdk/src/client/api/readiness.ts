@@ -7,6 +7,7 @@ import type {
   WatchReadinessRequest
 } from '@qvac/inference/surface'
 import { send, stream } from '@/client/rpc/rpc-client'
+import { recoversAfter } from '@/client/recovery'
 import { InvalidResponseError } from '@/utils/errors-client'
 import { SDK_CLIENT_ERROR_CODES } from '@/schemas/sdk-errors-client'
 import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
@@ -21,9 +22,9 @@ import { SDK_SERVER_ERROR_CODES } from '@/schemas/sdk-errors-server'
  * were prepared. A capability that is not ready carries the reason of its most
  * recent failed or lost model.
  *
- * Every entry carries the `runtimeId` of the worker it describes. When the
- * worker ends, the next call starts a new one with a new `runtimeId`, so a
- * stored state with the old id no longer applies.
+ * Every entry carries the `runtimeId` of the worker it describes. The worker
+ * that replaces one that ended has a new `runtimeId`, so a stored state with
+ * the old id no longer applies.
  *
  * Allowed while the runtime is suspended and before any plugin registers.
  *
@@ -116,16 +117,18 @@ export function stoppedReadiness(
  * starting to load, becoming ready, failing or unloading, and the runtime
  * suspending or resuming.
  *
- * When the worker ends, the watch yields one last state with
+ * When the worker ends, the watch yields a state with
  * `runtime.state: 'stopped'`, the reason (`runtime-crashed` or
- * `runtime-shutdown`) and every model and capability not ready, then ends.
+ * `runtime-shutdown`) and every model and capability not ready. After a crash
+ * the SDK replaces the worker and the watch continues with it, under a new
+ * `runtimeId`. The watch ends after the `stopped` state when the owner closed
+ * the runtime, when `recoverable` is false, or with `recovery: 'manual'`.
  * A watch opened on a session handle ends without that state when the
  * session closes, because the runtime is still running. A watch on a
  * `connectSession` handle whose connection ends yields the same last state
  * with reason `runtime-disconnected`: the runtime may still be running or its
  * owner may have replaced it, and the caller needs a new descriptor from the
  * owner to reach it.
- * The SDK does not restart the worker; the next call does.
  *
  * @param options - Call options. Abort `options.signal` to end the watch.
  * @throws {InvalidResponseError} If the worker returns a different response type.
@@ -134,7 +137,6 @@ export function stoppedReadiness(
  * @example
  * ```typescript
  * for await (const readiness of watchReadiness()) {
- *   if (readiness.runtime.state === 'stopped') break
  *   render(readiness)
  * }
  * ```
@@ -147,15 +149,17 @@ export function watchReadiness(options?: AbortableRPCOptions): AsyncGenerator<Re
  * `watchReadiness` for a session handle. `runtimeId` is the runtime a
  * `connectSession` handle is on: a connection that ends before the first
  * state arrives still ends the watch with a `stopped` state for it.
+ * `replaced` is the last state of the lost runtime this watch continues from.
  */
 export async function* watchReadinessOf(
   options: AbortableRPCOptions | undefined,
-  runtimeId?: string
+  runtimeId?: string,
+  replaced?: Readiness
 ): AsyncGenerator<Readiness> {
   const request: WatchReadinessRequest = { type: 'watchReadiness' }
   let last: Readiness | undefined =
     runtimeId === undefined
-      ? undefined
+      ? replaced
       : { runtime: { runtimeId, state: 'active' }, capabilities: [], models: [] }
   let received = false
   try {
@@ -170,8 +174,12 @@ export async function* watchReadinessOf(
   } catch (error) {
     const reason = stopReasonOf(error)
     if (last === undefined || reason === undefined) throw error
-    if (!received && reason !== 'runtime-disconnected') throw error
+    if (!received && !replaced && reason !== 'runtime-disconnected') throw error
     yield stoppedReadiness(last, reason, recoverableAfter(error, reason), errorCodeOf(error))
+    // The replacement worker continues the watch.
+    if (reason === 'runtime-crashed' && runtimeId === undefined && recoversAfter(error)) {
+      yield* watchReadinessOf(options, undefined, last)
+    }
     return
   }
   // The worker ends a root watch only when its runtime closes. A session watch

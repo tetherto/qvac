@@ -103,9 +103,11 @@ export class RPCConnectionFailedError extends QvacErrorBase {
 /**
  * The worker ended without being asked to. On the worker errors `recoverable`
  * means what it means on the endpoint errors: the same call, made again, can
- * succeed. Here the next call starts a new worker, with a new `runtimeId` and
- * no loaded models. It is false for a React Native worklet that ended before
- * its cleanup finished: no worker can start in that process again.
+ * succeed. Here a new worker starts, with a new `runtimeId`; unless
+ * `recovery` is `manual` it gets the sessions and models back. It is false
+ * after several losses in a row, when nothing is restored, and for a React
+ * Native worklet that ended before its cleanup finished: no worker can start
+ * in that process again.
  */
 export class WorkerCrashedError extends QvacErrorBase {
   public readonly exitCode: number | null

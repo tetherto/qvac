@@ -1266,7 +1266,6 @@
     "tts-moss-speech-default-stream",
     "tts-moss-speech-invalid-pcm",
     "tts-qwen3-tts-streaming",
-    "worker-crash-memory-kill",
     "worker-crash-native-fault",
     "worker-restart-kv-cache-boundary"
   ],

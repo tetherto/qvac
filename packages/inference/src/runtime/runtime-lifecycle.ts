@@ -2,6 +2,7 @@ import type { LifecycleState, Request } from '@/schemas/index'
 import { getEngineLogger } from '@/logging/index'
 import { LifecycleOperationBlockedError } from '@/errors/index'
 import { notifyReadinessChanged } from '@/runtime/readiness-events'
+import { recordRunSuspended } from '@/runtime/run-record'
 
 const logger = getEngineLogger()
 
@@ -153,6 +154,8 @@ export async function suspendRuntime(): Promise<void> {
   }
 
   state = 'suspending'
+  // Before the stores suspend: the system may end the app before they finish.
+  recordRunSuspended(true)
   notifyReadinessChanged()
 
   logger.info(`⏸️ Suspending runtime (${stores.size} stores, ${swarms.size} swarms)`)
@@ -210,6 +213,7 @@ export async function resumeRuntime(): Promise<void> {
   }
 
   state = 'resuming'
+  recordRunSuspended(false)
   notifyReadinessChanged()
 
   logger.info(`▶️ Resuming runtime (${swarms.size} swarms, ${stores.size} stores)`)
@@ -244,6 +248,7 @@ export async function resumeRuntime(): Promise<void> {
     })
     .catch((error: unknown) => {
       state = 'suspended'
+      recordRunSuspended(true)
       notifyReadinessChanged()
       logger.error('▶️ Runtime resume partially failed, staying suspended for retry')
       throw error

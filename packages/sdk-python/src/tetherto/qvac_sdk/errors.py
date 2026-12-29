@@ -944,17 +944,22 @@ class WorkerStartupError(QvacError):
 
 
 class WorkerCrashedError(QvacError):
-    """The worker exited while calls were in flight."""
+    """The worker exited while calls were in flight. The SDK starts another and
+    restores what was loaded, unless the config sets `recovery` to "manual".
+    `recoverable` is False when it stopped after repeated crashes; loading a
+    model starts over."""
 
     def __init__(
         self,
         exit_code: int | None = None,
         signal: str | None = None,
         *,
+        recoverable: bool = True,
         cause: Any = None,
     ) -> None:
         self.exit_code = exit_code
         self.signal = signal
+        self.recoverable = recoverable
         super().__init__(
             f"Bare worker exited mid-request (code={exit_code}, signal={signal})"
             " — in-flight calls were aborted",

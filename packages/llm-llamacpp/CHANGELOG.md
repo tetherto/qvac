@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `finetune` ignores a pause checkpoint whose save was interrupted, so it
+  resumes from the last complete one instead of starting from scratch.
+
 ## [0.84.0] - 2026-12-29
 
 ### Changed

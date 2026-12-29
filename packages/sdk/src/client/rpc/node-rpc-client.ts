@@ -19,6 +19,7 @@ import {
 import {
   EndpointConnectFailedError,
   type EndpointCrypto,
+  type ProcessExit,
   type QvacConfig,
   type RuntimeContext
 } from '@qvac/inference/surface'
@@ -27,6 +28,7 @@ import { getPearRuntime, type PearRuntime } from './pear-runtime'
 import { start as startUnbundled } from './unbundled-harness'
 import {
   DEFAULT_WORKER_START_TIMEOUT_MS,
+  endedOnFault,
   rejectOnAbort,
   startDeadline,
   stderrTail,
@@ -72,6 +74,9 @@ let workerLifeController: AbortController | null = null
 // Set while a worker is launching and not yet ready; close() aborts it.
 let launchController: AbortController | null = null
 const workerErrors = new WeakMap<WorkerIPC, unknown>()
+const workerPids = new WeakMap<WorkerIPC, number>()
+/** The last worker that was lost, so the next one can find its record and report the cause. */
+let lastExit: ProcessExit | undefined
 
 function findProjectRootSync(): string | undefined {
   let dir = process.cwd()
@@ -332,10 +337,15 @@ function watchWorker(ipc: WorkerIPC, controller: AbortController) {
     exitCode = code
   })
   ipc.on('close', () => {
+    const error = workerCrashed(workerErrors.get(ipc) ?? { exitCode })
+    const pid = workerPids.get(ipc)
+    if (pid !== undefined) {
+      lastExit = { pid, reason: endedOnFault(error) ? 'crashed' : 'unknown', at: Date.now() }
+    }
     if (controller.signal.aborted) return
     logger.info(`🪦 Bare worker ${exitCode === undefined ? 'closed' : 'exited'} unexpectedly`)
     if (workerLifeController === controller) resetModuleState()
-    controller.abort(workerCrashed(workerErrors.get(ipc) ?? { exitCode }))
+    controller.abort(error)
   })
 }
 
@@ -405,16 +415,18 @@ async function ensureRPC(): Promise<RPC> {
 
     const deadline = startDeadline(timeout - (Date.now() - launchedAt))
     try {
-      await Promise.race([
+      const pid = await Promise.race([
         initializeConfig(
           rpc,
           preloaded ? async () => preloaded.config : resolveConfig,
           runtimeContext,
-          homeDir
+          homeDir,
+          lastExit && [lastExit]
         ),
         rejectOnAbort(controller.signal),
         deadline.expired
       ])
+      if (pid !== undefined) workerPids.set(started, pid)
     } finally {
       deadline.clear()
     }

@@ -7,7 +7,7 @@ import json
 import random
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -17,16 +17,21 @@ from tetherto.qvac_sdk import (
     cancel,
     completion,
     generate_client_request_id,
+    logging_stream,
     mint_session_token,
 )
+from tetherto.qvac_sdk.caller_session import open_session
+from tetherto.qvac_sdk.errors import WorkerCrashedError
 from tetherto.qvac_sdk.methods import (
     discover_rpc_servers,
+    get_last_runtime_exit,
     get_loaded_model_info,
     start_rpc_server,
     stop_rpc_server,
 )
 from tetherto.qvac_sdk.schemas import (
     DiscoverRpcServersRequest,
+    GetLastRuntimeExitRequest,
     GetLoadedModelInfoRequest,
     StartRpcServerRequest,
     StopRpcServerRequest,
@@ -572,6 +577,117 @@ async def shared_runtime_replaced(
             await caller.stop()
 
 
+#: Seconds the replacement gets to start and load every model again.
+_RESTORE_TIMEOUT_S = 60.0
+
+
+async def _until(
+    watch: AsyncIterator[Any], reached: Callable[[Any], bool], what: str
+) -> Any:
+    """The first state of the watch for which `reached` is true."""
+
+    async def next_match() -> Any:
+        async for state in watch:
+            if reached(state):
+                return state
+        raise RuntimeError(f"the readiness watch ended before {what}")
+
+    try:
+        return await asyncio.wait_for(next_match(), _RESTORE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise RuntimeError(f"no {what} within {_RESTORE_TIMEOUT_S}s") from None
+
+
+async def worker_crash_recovers(
+    resources: Any, params: dict[str, Any], _expectation: dict[str, Any]
+) -> StepResult:
+    """The worker ends while a model is loaded and a stream, a session and its
+    readiness watch are open. The stream fails with WorkerCrashedError. The model, the
+    session and the watch continue on the worker that replaces it."""
+    transport = resources.transport
+    model_id = await resources.ensure_loaded("llm")
+    session = await open_session(transport, "e2e-worker-crash")
+    watch = session.watch_readiness()
+    logs = asyncio.ensure_future(anext(logging_stream(transport, "e2e-worker-crash")))
+    try:
+        first = await _until(watch, lambda _state: True, "first state")
+        runtime_id = first.runtime.runtime_id
+        # The worker has opened the stream once it answers a later request.
+        await session.transport.call({"type": "heartbeat"})
+
+        _end_own_worker(resources)
+
+        try:
+            await asyncio.wait_for(logs, _RESTORE_TIMEOUT_S)
+            return StepResult.fail("the open stream did not report the crash")
+        except WorkerCrashedError as error:
+            if not error.recoverable:
+                return StepResult.fail("the crash was not reported as recoverable")
+
+        stopped = await _until(
+            watch, lambda state: state.runtime.state.value == "stopped", "stopped state"
+        )
+        reason = stopped.runtime.reason
+        if (
+            stopped.runtime.runtime_id != runtime_id
+            or reason is None
+            or reason.value != "runtime-crashed"
+        ):
+            return StepResult.fail(
+                f"the readiness watch reported {stopped.runtime!r}, expected runtime "
+                f"{runtime_id} stopped with reason runtime-crashed"
+            )
+        restored = await _until(
+            watch,
+            lambda state: (
+                state.runtime.runtime_id != runtime_id
+                and any(
+                    model.model_id == model_id and model.state.value == "ready"
+                    for model in state.models
+                )
+            ),
+            "ready model on the replacement",
+        )
+
+        await session.transport.call({"type": "heartbeat"})
+        run = completion(
+            transport,
+            model_id=model_id,
+            history=[{"role": "user", "content": params["prompt"]}],
+            generation_params=params["generationParams"],
+        )
+        text = await run.text()
+        if params["expectedAnswerContains"] not in text.upper():
+            return StepResult.fail(
+                f"the model did not answer after the crash: {text!r}"
+            )
+
+        response = await get_last_runtime_exit(
+            transport,
+            GetLastRuntimeExitRequest.model_validate({"type": "getLastRuntimeExit"}),
+        )
+        last_exit = response.exit
+        if (
+            last_exit is None
+            or last_exit.reason.value != params["exitReason"]
+            or model_id not in [model.model_id for model in last_exit.models]
+        ):
+            return StepResult.fail(
+                f"the last exit is {last_exit!r}, expected reason "
+                f"{params['exitReason']} and model {model_id}"
+            )
+
+        return StepResult.ok(
+            f"runtime {restored.runtime.runtime_id} replaced {runtime_id} with model "
+            f"{model_id} and session {session.session_id}"
+        )
+    finally:
+        logs.cancel()
+        await watch.aclose()  # type: ignore[attr-defined]
+        with suppress(Exception):
+            await session.close()
+
+
 #: testId -> the body that runs it on this client.
 IMPERATIVE: dict[str, Body] = {
     "completion-concurrent-overlap": completion_concurrent_overlap,
@@ -582,4 +698,5 @@ IMPERATIVE: dict[str, Body] = {
     "rpc-server-cancel-discovery": rpc_server_cancel_discovery,
     "shared-runtime-two-callers": shared_runtime_two_callers,
     "shared-runtime-replaced": shared_runtime_replaced,
+    "worker-crash-memory-kill": worker_crash_recovers,
 }

@@ -185,6 +185,25 @@ static std::string uniqueTestId() {
       std::chrono::high_resolution_clock::now().time_since_epoch().count());
 }
 
+void createCompleteCheckpoint(const fs::path& dir) {
+  fs::create_directories(dir);
+  std::ofstream(dir / "metadata.txt") << "epoch=0\n";
+}
+
+TEST(LlamaFinetuningHelpers, FindLatestPauseCheckpoint_SkipsInterruptedSave) {
+  fs::path tmpDir = fs::temp_directory_path() /
+                    ("finetune_test_interrupted_" + uniqueTestId());
+  fs::path complete = tmpDir / "pause_checkpoint_step_00000005";
+  fs::path interrupted = tmpDir / "pause_checkpoint_step_00000009";
+  createCompleteCheckpoint(complete);
+  fs::create_directories(interrupted);
+
+  EXPECT_EQ(
+      llama_finetuning_helpers::findLatestPauseCheckpoint(tmpDir), complete);
+
+  fs::remove_all(tmpDir);
+}
+
 TEST(LlamaFinetuningHelpers, FindLatestPauseCheckpoint_EmptyDir) {
   fs::path tmpDir =
       fs::temp_directory_path() / ("finetune_test_empty_" + uniqueTestId());
@@ -212,9 +231,9 @@ TEST(LlamaFinetuningHelpers, FindLatestPauseCheckpoint_ReturnsLatest) {
   fs::path step5 = tmpDir / "pause_checkpoint_step_00000005";
   fs::path step12 = tmpDir / "pause_checkpoint_step_00000012";
   fs::path step3 = tmpDir / "pause_checkpoint_step_00000003";
-  fs::create_directories(step5);
-  fs::create_directories(step12);
-  fs::create_directories(step3);
+  createCompleteCheckpoint(step5);
+  createCompleteCheckpoint(step12);
+  createCompleteCheckpoint(step3);
 
   fs::path result = llama_finetuning_helpers::findLatestPauseCheckpoint(tmpDir);
   EXPECT_EQ(result, step12);
@@ -230,7 +249,7 @@ TEST(LlamaFinetuningHelpers, FindLatestPauseCheckpoint_IgnoresNonMatching) {
   fs::path stepDir = tmpDir / "pause_checkpoint_step_00000001";
   fs::path otherDir = tmpDir / "checkpoint_step_00000001";
   fs::path randomDir = tmpDir / "random_folder";
-  fs::create_directories(stepDir);
+  createCompleteCheckpoint(stepDir);
   fs::create_directories(otherDir);
   fs::create_directories(randomDir);
 
@@ -245,7 +264,7 @@ TEST(LlamaFinetuningHelpers, PauseCheckpointExists_WhenExists) {
       fs::temp_directory_path() / ("finetune_test_exists_" + uniqueTestId());
   fs::create_directories(tmpDir);
   fs::path stepDir = tmpDir / "pause_checkpoint_step_00000001";
-  fs::create_directories(stepDir);
+  createCompleteCheckpoint(stepDir);
 
   bool result = llama_finetuning_helpers::pauseCheckpointExists(tmpDir);
   EXPECT_TRUE(result);
@@ -328,7 +347,7 @@ TEST(LlamaFinetuningHelpers, ClearPauseCheckpoint_RemovesPauseButKeepsRegular) {
 
   fs::path pauseDir = tmpDir / "pause_checkpoint_step_00000010";
   fs::path regularDir = tmpDir / "checkpoint_step_00000010";
-  fs::create_directories(pauseDir);
+  createCompleteCheckpoint(pauseDir);
   fs::create_directories(regularDir);
 
   llama_finetuning_helpers::clearPauseCheckpoint(tmpDir);
@@ -698,8 +717,8 @@ TEST(
 
   fs::path older = tmpDir / "pause_checkpoint_step_00000005";
   fs::path latest = tmpDir / "pause_checkpoint_step_00000015";
-  fs::create_directories(older);
-  fs::create_directories(latest);
+  createCompleteCheckpoint(older);
+  createCompleteCheckpoint(latest);
 
   llama_finetuning_helpers::clearPauseCheckpoint(tmpDir);
 

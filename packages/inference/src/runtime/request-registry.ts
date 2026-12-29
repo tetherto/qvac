@@ -12,6 +12,7 @@ import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import { OWNER_SESSION_ID, requestRegistryKey } from '@/runtime/session-id'
 import type { DeadlineClock } from '@/runtime/deadlines'
+import { recordRequestEnded, recordRequestStarted } from '@/runtime/run-record'
 import type { DeadlineExceededError } from '@/errors/index'
 
 /**
@@ -1194,6 +1195,7 @@ export function createRequestRegistry(options?: {
         }
       }
       disposingEntries.delete(entry)
+      if (entry.ctx.modelId !== undefined) recordRequestEnded(entry.ctx.modelId)
       // The id is free for reuse only now that native teardown is complete.
       disposingIds.delete(entry.ctx.registryKey)
       entry.ctx.overdue = false
@@ -1475,6 +1477,7 @@ export function createRequestRegistry(options?: {
       deadline
     }
     entries.set(registryKey, entry)
+    if (ctx.modelId !== undefined) recordRequestStarted(ctx.modelId)
     entryBySignal.set(controller.signal, entry)
     settlePending()
     logLifecycle('begin', ctx)

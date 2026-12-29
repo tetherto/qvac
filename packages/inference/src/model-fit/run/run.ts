@@ -6,6 +6,7 @@ import path from 'bare-path'
 import { generateShortHash } from '@/utils/formatting'
 import { callEngineFit } from '@/model-fit/run/engine'
 import { processLiveness } from '@/model-fit/run/liveness'
+import { isAndroid, isIOS } from '@/runtime/state'
 import type { AddonFit, FitProbeRequest } from '@/model-fit/run/engine'
 
 /**
@@ -22,6 +23,8 @@ export interface RunFitOptions {
   signal?: AbortSignal
   timeoutMs?: number
   stateDir?: string
+  /** Run a fit again after one that did not finish. Defaults to false on phones. */
+  retryUnfinished?: boolean
   callFit?: typeof callEngineFit
 }
 
@@ -260,7 +263,8 @@ function bounded(
  * is alive is a fit still running there. The first unfinished fit of a
  * request leaves `.suspect` and the fit runs again. A second one in a row
  * leaves `.crashed`, and the request skips the fitter until that marker
- * expires. A fitter that returns clears `.suspect`.
+ * expires. On a phone the engine runs in the app's process, so the first one
+ * already leaves `.crashed`: each further try could end the app again. A fitter that returns clears `.suspect`.
  *
  * A process that exits removes its markers, except those of fits that timed
  * out in the fitter and have not returned. A fit still in its fitter at exit
@@ -312,7 +316,8 @@ export async function runFit(
     }
 
     const unfinished = unfinishedFits(stateDir, probe, isAlive)
-    if (exists(crashed) || (unfinished.length > 0 && exists(suspect))) {
+    const retry = options.retryUnfinished ?? !(isAndroid() || isIOS())
+    if (exists(crashed) || (unfinished.length > 0 && (!retry || exists(suspect)))) {
       try {
         // Rewriting an existing marker would restart its TTL on every load.
         if (!exists(crashed)) mark(crashed)

@@ -56,38 +56,90 @@ A model is `loading` from the start of `loadModel`, while its files are resolved
 | `load-failed` | The load threw. `errorCode` names the error. | Report the error. Retry only when the error says the cause is temporary. |
 | `load-cancelled` | The load was cancelled or hit its deadline. `errorCode` is the code of the error the `loadModel` call threw. | Load again when needed. |
 | `unloaded` | The last lease was released. | Load again when needed. |
-| `runtime-crashed` | The worker stopped unexpectedly. | The next call starts a new runtime. Load the models again. When `runtime.recoverable` is `false`, relaunch the app instead. |
+| `runtime-crashed` | The worker stopped unexpectedly. | Wait: the SDK starts a new runtime and [loads the models again](#crash-recovery). When `runtime.recoverable` is `false`, it does not: relaunch an app whose worker runs in the app's process, and load the models again elsewhere. |
 | `runtime-shutdown` | The worker was closed: by `close()`, or by `unloadModel()` of the owner's last model on Node.js and Electron unless `autoClose: false` is passed. | The next call starts a new runtime. Load the models again. |
 | `runtime-disconnected` | The connection of a [`connectSession()`](/sdk/runtime/sessions#sessions-in-another-process) caller to the runtime ended. The runtime may still be running, or its owner may have replaced it. | Ask the owner for a new descriptor and connect again. Compare `session.runtimeId` with the lost one to see whether the runtime was replaced; on a replacement, load the models again. |
 
-The SDK does not retry, restart the worker or reload models on its own.
+The SDK restarts the worker and reloads models only after a crash. It does not repeat a load that failed for another reason.
 
 ## Runtime replacement
 
-Every state names the runtime it describes with `runtimeId`. A new runtime starts with a new `runtimeId` and no models, so a stored state whose `runtimeId` differs from the current one no longer applies, even when a model ID repeats.
+Every state names the runtime it describes with `runtimeId`. A new runtime starts with a new `runtimeId`, so a stored state whose `runtimeId` differs from the current one no longer applies, even when a model ID repeats.
 
-When the worker ends, `watchReadiness()` from `@qvac/sdk` yields one last state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading, ready or unloading `unloaded`, and then ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
+When the worker ends, `watchReadiness()` from `@qvac/sdk` yields a state with `runtime.state: 'stopped'`, the reason and the error code, every capability `registered` and every model that was loading, ready or unloading `unloaded`. After a crash the SDK recovers from, the watch continues with the states of the new runtime, in which the models go through `loading` to `ready`. Otherwise the watch ends. If the worker fails to start, the call throws `WorkerStartupError` instead. Aborting the watch's `signal` ends it without a `stopped` state.
 
 The `stopped` state carries `runtime.recoverable`, which tells whether recovery is available to this caller as it is:
 
 | `recoverable` | When | Recovery |
 | --- | --- | --- |
-| `true` | The worker crashed or was closed, and the process can start another one. | The next call starts a new runtime. |
+| `true` | The worker crashed or was closed, and the process can start another one. | After a crash the SDK starts a new runtime. After a close, or with `recovery: 'manual'`, the next call does. |
+| `false` | The worker crashed three times with no request completed in between. | `loadModel()` starts a new runtime. |
 | `false` | Reason `runtime-disconnected`. | The caller needs a new descriptor from the owner. |
 | `false` | A React Native worklet ended before its cleanup finished. | None in this process: the app has to be relaunched. Later calls throw `WorkerStartupError`. |
 
 A watch on a `connectSession()` handle ends the same way when its connection ends, with reason `runtime-disconnected`. The `runtimeId` in a state, the `runtimeId` that `mintSessionToken()` returns and `session.runtimeId` of a connected handle are the same value for one start of the runtime.
 
+## Crash recovery
+
+When the worker crashes or is killed, the SDK starts another one and brings back what the app had: the Hugging Face token, the RPC servers, the sessions opened with `openSession()`, and the loaded models. It loads the models one at a time, and those that were running a request last. The app keeps its session handles and model IDs.
+
+- **Calls in flight** fail with `WorkerCrashedError`. The SDK does not send them again, because it cannot tell whether they took effect.
+- **Calls made during the recovery** wait, within their own `timeout`, for the worker and for the model they name.
+- **A model that ends the worker twice in a row** while it loads or runs a request is not loaded again. Calls that name it fail with `ModelHandleInvalidatedError` until the app loads it. The other models keep working.
+- **Three crashes with no request completed in between** end the recovery. Open sessions end, and the `WorkerCrashedError` has `recoverable` `false`. `loadModel()` starts a new worker.
+- **`unloadModel()` and `close()`** work during the recovery: the model does not come back, or the recovery stops.
+- **Not restored:** an open vector index, which the app opens again, state of a conversation that was not saved to a KV cache, and [`connectSession()`](/sdk/runtime/sessions#sessions-in-another-process) handles, which need a new descriptor.
+
+Set `recovery: 'manual'` in the [configuration](/sdk/configuration) to turn this off. Sessions and models then end with the worker, and the next call starts an empty one.
+
+Recovery needs a process that survives the crash:
+
+| Host | Crash in native code, or killed for memory | Uncaught JavaScript exception in the worker |
+| --- | --- | --- |
+| Node.js, Bun, Electron, Snap, Pear, Python, browser | Recovers | Recovers |
+| Kotlin on Android, `AndroidServiceTransport` | Recovers | Recovers |
+| React Native and Expo, Swift, Kotlin `AndroidBareKitTransport` and `JvmBareKitTransport` | The app ends. The next launch starts normally. | Recovers. When the worker ended before its cleanup finished, the app has to be relaunched. |
+| Bare with `@qvac/inference` | The app ends. The next launch starts normally. | The app ends, unless it handles the exception itself. |
+
+In Python, `AndroidServiceTransport.connect()` and the other Kotlin transports, and Swift's `start()` and `with()`, the setting has the same name and default; `AndroidServiceTransport.connect()` takes it as its `recovery` argument. In Kotlin and Swift the client ends when the recovery does: connect a new one. A Swift client from `connect(ipc:)` does not recover, because the app started that worker.
+
+### After a relaunch
+
+[`getLastRuntimeExit()`](/sdk/reference/api#getlastruntimeexit) tells how the previous run ended and what it had loaded, so an app can choose not to load a model that keeps crashing it. After a recovery it describes the lost worker.
+
+```ts
+const exit = await getLastRuntimeExit()
+if (exit && exit.consecutiveCrashes >= 2) {
+  const suspects = exit.models.filter((model) => model.state === 'loading' || model.busy)
+  console.warn('Not loading', suspects.map((model) => model.modelId))
+}
+```
+
+It returns `undefined` on the first run. `reason` is one of:
+
+| Reason | Meaning |
+| --- | --- |
+| `closed` | The runtime was closed. |
+| `suspended` | The app ended while the runtime was suspended. |
+| `crashed` | A native fault or an uncaught exception. |
+| `out-of-memory` | The system ended the process to free memory. |
+| `user` | The user ended the app. |
+| `unknown` | The runtime ended without closing, and the platform gives no cause. |
+
+The cause is known when the SDK sees the worker's exit signal, and from Android 11 in the Kotlin transports. React Native, iOS and browsers report `unknown`. A kill for memory on a desktop is a plain kill signal, so it is also `unknown`.
+
+The runtime writes this to a small file in its home directory each time a model starts to load, becomes ready, starts or stops being used, or unloads. The file holds model IDs, types and names, and no prompts, URLs, tokens or configuration.
+
 ## Hosts
 
 | Host | Behaviour |
 | --- | --- |
-| Node.js, Electron, Pear | The worker runs in a child process. A crash or `close()` ends the watch with a `stopped` state. |
-| React Native and Expo | The worker runs as a worklet in the app. A worklet that stops ends the watch the same way. See [iOS and Android](#ios-and-android). |
-| Python | The client's `watch_readiness()` reports no `stopped` state. When the worker ends, the watch raises `WorkerCrashedError`, or `WorkerShutdownError` after `close()`. `Session.watch_readiness()` on a `connect_session()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
-| Kotlin | The client's `watchReadiness()` reports no `stopped` state. When the worker ends, the flow fails with an exception. `QvacSession.watchReadiness()` on a `connectSession()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
-| Swift | The client's `watchReadiness()` reports no `stopped` state. When the worker ends, the stream throws `QvacWorkerError`. `QvacSession.watchReadiness()` on a `QvacSession.connect()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
-| Browser | The worker runs as a Dedicated Worker. A crash or `close()` ends the watch with a `stopped` state. After a `close()` that fails to save a model's state, the worker is kept only so `close()` can retry: readiness reports it under a new `runtimeId`, and its model calls fail until a `close()` succeeds. |
+| Node.js, Electron, Pear | The worker runs in a child process. A crash yields a `stopped` state, and the watch continues on the replacement. `close()` ends the watch with a `stopped` state. |
+| React Native and Expo | The worker runs as a worklet in the app. A worklet that stops is reported the same way. See [iOS and Android](#ios-and-android). |
+| Python | After a crash, the client's `watch_readiness()` yields a `stopped` state and continues on the replacement. With `recovery` set to `manual` it raises `WorkerCrashedError`, and after `close()` `WorkerShutdownError`, without a `stopped` state. `Session.watch_readiness()` on a `connect_session()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
+| Kotlin | After a crash, the client's `watchReadiness()` yields a `stopped` state and continues on the replacement. With recovery off, and after `close()`, the flow fails with an exception. `QvacSession.watchReadiness()` on a `connectSession()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
+| Swift | After an uncaught JavaScript exception in the worker, the client's `watchReadiness()` yields a `stopped` state and continues on the replacement. With recovery off, and after `close()`, the stream throws `QvacWorkerError`. `QvacSession.watchReadiness()` on a `QvacSession.connect()` handle ends with a `stopped` state, reason `runtime-disconnected`, when its connection ends. |
+| Browser | The worker runs as a Dedicated Worker. A crash yields a `stopped` state, and the watch continues on the replacement. `close()` ends the watch with a `stopped` state. After a `close()` that fails to save a model's state, the worker is kept only so `close()` can retry: readiness reports it under a new `runtimeId`, and its model calls fail until a `close()` succeeds. |
 | Bare | `@qvac/sdk` is not available. Use `getReadiness()` and `watchReadiness()` from `@qvac/inference`, which report the same states. The engine's `close()` ends the watch without a `stopped` state, because the caller closed it, and the next call starts a runtime with a new `runtimeId`. |
 
 ## iOS and Android
@@ -95,16 +147,16 @@ A watch on a `connectSession()` handle ends the same way when its connection end
 On iOS and Android the worker is a worklet: a thread of the app's process, or on Android of a service's process. The SDK reports two events there, with the states and reasons above:
 
 - **The operating system suspends the worklet.** The runtime suspends with it and resumes when the worklet resumes, so readiness reports `suspending` and `suspended`, then `resuming` and `active`. A runtime the app suspended with `suspend()` stays suspended until the app calls `resume()`. A state change reaches the app when the operating system lets the worklet's thread run, which can be after the app returned to the foreground.
-- **The worklet ends.** Open calls fail and sessions end as they do for a worker process.
+- **The worklet ends.** Open calls fail, and the SDK [recovers](#crash-recovery) unless the worklet ended before its cleanup finished.
 
 | Host | Where the worklet runs | When the worklet is suspended | When the worklet ends |
 | --- | --- | --- | --- |
-| React Native and Expo, iOS and Android | The app's process | `react-native-bare-kit` suspends it when the app leaves the foreground and resumes it when the app returns. | The watch yields `stopped` with reason `runtime-crashed`. `recoverable` is `false` when the worklet ended before its cleanup finished. |
-| Kotlin on Android, `AndroidBareKitTransport` | The app's process | The app calls `pause()` and `resume()` on the transport. | Calls fail, and the client ends its sessions with reason `crashed`. After a worklet that ended before its cleanup finished, `connect()` throws `QvacWorkerStartException` with `recoverable` `false`. |
-| Kotlin on Android, `AndroidServiceTransport` | A service's process | Not suspended by the SDK. | Calls fail with `QvacWorkerRemoteException`, and the client ends its sessions with reason `crashed`. `connect()` starts the service again. |
-| Swift on iOS | The app's process | The app suspends and resumes the worklet it started. | Calls throw `QvacWorkerError`. |
+| React Native and Expo, iOS and Android | The app's process | `react-native-bare-kit` suspends it when the app leaves the foreground and resumes it when the app returns. | The watch yields `stopped` with reason `runtime-crashed`, then continues on a new worklet. `recoverable` is `false`, and the watch ends, when the worklet ended before its cleanup finished. |
+| Kotlin on Android, `AndroidBareKitTransport` | The app's process | The app calls `pause()` and `resume()` on the transport. | Calls fail, and the client starts a new worklet. After a worklet that ended before its cleanup finished, the client ends and `connect()` throws `QvacWorkerStartException` with `recoverable` `false`. |
+| Kotlin on Android, `AndroidServiceTransport` | A service's process | Not suspended by the SDK. | Calls fail with `QvacWorkerRemoteException`, and the client starts the service again. |
+| Swift on iOS | The app's process | The app suspends and resumes the worklet it started. | Calls throw `QvacWorkerError`, and a client from `start()` or `with()` starts a new worklet. After a worklet that ended before its cleanup finished, starting one throws `QvacWorkerError` with code `WORKER_UNCLEAN_STOP`. |
 
-A fault in native code, or the operating system ending the process for memory, ends the whole process the worklet runs in. No code of that process runs afterwards, so the SDK reports nothing: where the worklet runs in the app's process, the app is relaunched, and where it runs in a service's process, the app sees the worklet end as in the table. The SDK does not report memory pressure, and does not restart a worklet; use the operating system's own callbacks and call `suspend()` or `unloadModel()` from them.
+A fault in native code, or the operating system ending the process for memory, ends the whole process the worklet runs in. No code of that process runs afterwards, so the SDK reports nothing: where the worklet runs in the app's process, the app is relaunched, and where it runs in a service's process, the app sees the worklet end as in the table. The SDK does not report memory pressure; use the operating system's own callbacks and call `suspend()` or `unloadModel()` from them.
 
 ## Example
 

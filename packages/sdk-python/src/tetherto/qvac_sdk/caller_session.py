@@ -20,7 +20,6 @@ session management calls (`open_session`, `close_session`) raise
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import (
     AsyncIterable,
     AsyncIterator,
@@ -33,6 +32,7 @@ from typing import Any
 
 from ._api import generate_client_request_id
 from ._generated.models import WatchReadinessResponse, WatchReadinessResponseReadiness
+from ._recovery import stopped_readiness
 from ._transport import Transport, held_model_change
 from .errors import (
     EndpointConnectionLostError,
@@ -59,6 +59,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "stopRpcServer",
         "mintSessionToken",
         "getSessionUsage",
+        "getLastRuntimeExit",
         "setHuggingFaceToken",
         "openSession",
         "closeSession",
@@ -92,6 +93,13 @@ class SessionTransport:
 
     def is_model_held(self, model_id: str) -> bool:
         return model_id in self._held_models
+
+    async def model_restored(self, model_id: str | None) -> bool:
+        """See `BareRpcTransport.model_restored`."""
+        restored = getattr(self._inner, "model_restored", None)
+        if restored is None or not await restored(model_id):
+            return False
+        return self._ended is None
 
     def _stamp(self, payload: dict[str, Any]) -> dict[str, Any]:
         if self._ended is not None:
@@ -152,38 +160,13 @@ def _disconnected_readiness(
 ) -> WatchReadinessResponseReadiness:
     """The last state of a runtime whose connection ended: nothing it held is
     ready for this caller any more."""
-    code = {} if error_code is None else {"errorCode": error_code}
-    changed_at = int(time.time() * 1000)
-    models = []
-    for model in last.models:
-        entry = model.model_dump(mode="json", by_alias=True, exclude_none=True)
-        if entry["state"] in ("ready", "loading", "unloading"):
-            entry.update(
-                state="unloaded", reason=_DISCONNECTED, changedAt=changed_at, **code
-            )
-        models.append(entry)
     return WatchReadinessResponseReadiness.model_validate(
-        {
-            "runtime": {
-                "runtimeId": last.runtime.runtime_id,
-                "state": "stopped",
-                "reason": _DISCONNECTED,
-                "recoverable": False,
-                **code,
-            },
-            "capabilities": [
-                {
-                    "id": capability.id,
-                    "version": capability.version,
-                    "state": "registered",
-                    "modelIds": [],
-                    "reason": _DISCONNECTED,
-                    **code,
-                }
-                for capability in last.capabilities
-            ],
-            "models": models,
-        }
+        stopped_readiness(
+            last.model_dump(mode="json", by_alias=True, exclude_none=True),
+            _DISCONNECTED,
+            recoverable=False,
+            error_code=error_code,
+        )
     )
 
 
@@ -239,6 +222,11 @@ class Session:
     async def watch_readiness(self) -> AsyncIterator[WatchReadinessResponseReadiness]:
         """Yields the session's readiness: the state when the watch starts,
         then one per change. Ends when the session closes.
+
+        When the worker crashes it yields a state with the runtime "stopped"
+        and reason "runtime-crashed". The watch then continues on the worker
+        that replaces it, under a new `runtime_id`. It ends there when the
+        config sets `recovery` to "manual" or `recoverable` is False.
 
         On a `connect_session` handle, a connection that ends yields one last
         state and ends the watch: the runtime "stopped" with reason

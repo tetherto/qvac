@@ -156,6 +156,18 @@ test('runFit: a second unfinished fit in a row skips the fitter', async (t) => {
   t.ok(exists(crashedMarkerPath(stateDir, PROBE)))
 })
 
+test('runFit: without a retry the first unfinished fit skips the fitter', async (t) => {
+  const stateDir = tempDir()
+  fs.writeFileSync(runningMarkerPath(stateDir, PROBE, GONE_PID), '')
+  const { state, callFit } = countingFit()
+
+  const result = await runFit(PROBE, { stateDir, callFit, retryUnfinished: false })
+
+  t.is(state.calls, 0)
+  t.is(result.status === 'unknown' && result.reason, 'crashed')
+  t.ok(exists(crashedMarkerPath(stateDir, PROBE)))
+})
+
 test('runFit: a crashed marker keeps skipping the fitter', async (t) => {
   const stateDir = tempDir()
   fs.writeFileSync(crashedMarkerPath(stateDir, PROBE), '')

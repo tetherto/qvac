@@ -30,12 +30,28 @@ function createTempCheckpointDir() {
 function createPauseCheckpointDir(baseDir: string, step: number) {
   const checkpointDir = path.join(baseDir, `pause_checkpoint_step_${String(step).padStart(8, '0')}`)
   fs.mkdirSync(checkpointDir, { recursive: true })
+  fs.writeFileSync(path.join(checkpointDir, 'metadata.txt'), 'epoch=0\n')
   return checkpointDir
 }
 
 function cleanupCheckpointDir(baseDir: string) {
   fs.rmSync(baseDir, { recursive: true, force: true })
 }
+
+test('finetune state: a pause checkpoint whose save was interrupted does not count', async (t) => {
+  const checkpointDir = createTempCheckpointDir()
+  t.teardown(() => cleanupCheckpointDir(checkpointDir))
+  const options = { checkpointSaveDir: checkpointDir } as Parameters<
+    typeof getFinetuneStateFromCheckpoints
+  >[0]
+  const interrupted = path.join(checkpointDir, 'pause_checkpoint_step_00000009')
+  fs.mkdirSync(interrupted)
+  fs.writeFileSync(path.join(interrupted, 'model.gguf'), 'partial')
+  t.is(await getFinetuneStateFromCheckpoints(options), 'IDLE')
+
+  createPauseCheckpointDir(checkpointDir, 5)
+  t.is(await getFinetuneStateFromCheckpoints(options), 'PAUSED')
+})
 
 test('startFinetune: propagates busy rejection from model.finetune()', async (t) => {
   clearRegistry()

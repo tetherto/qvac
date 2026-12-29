@@ -160,6 +160,15 @@ export const qvacConfigSchema = z.object({
   rpcInitTimeoutMs: z.number().int().positive().optional(),
 
   /**
+   * What the SDK client does when its worker is lost.
+   * - "auto" (default): it starts a new worker, opens the sessions from
+   *   `openSession()` again and loads the models that were loaded.
+   * - "manual": sessions and model ids end with the worker, and the next call
+   *   starts a new one.
+   */
+  recovery: z.enum(['auto', 'manual']).optional(),
+
+  /**
    * Maximum number of concurrent HTTP downloads for sharded models.
    * Higher values may improve download speed but increase memory usage.
    * Defaults to 3.

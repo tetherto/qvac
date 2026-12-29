@@ -1,17 +1,28 @@
 import test from 'brittle'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { waitForBareChildren } from './fixtures/bare-children'
+
+// The record of the ended run is kept per home folder. A worker of another test
+// that starts in the same one could take its place before the replacement does.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qvac-fault-'))
+process.env['HOME'] = home
+process.env['USERPROFILE'] = home
+process.env['SNAP_USER_COMMON'] = home
 
 // A fault in native code ends the worker process with a signal. The test sends
 // the worker that signal while a stream and a session are open.
 // Windows cannot send SIGSEGV to another process.
 test(
-  'a worker ended by SIGSEGV fails the open stream, ends its sessions and is replaced by the next call',
+  'a worker ended by SIGSEGV fails the open stream and is replaced, with its sessions',
   { skip: process.platform === 'win32' },
   async function (t) {
     t.timeout(60_000)
     delete process.env['QVAC_WORKER_PATH']
 
     const { getReadiness } = await import('@/client/api/readiness')
+    const { getLastRuntimeExit } = await import('@/client/api/get-last-runtime-exit')
     const { loggingStream } = await import('@/client/api/logging-stream')
     const { openSession } = await import('@/client/session')
     const { close } = await import('@/client/rpc/rpc-client')
@@ -45,19 +56,13 @@ test(
     t.is(failure?.exitSignal, 'SIGSEGV', 'and names the signal that ended the worker')
     t.is(failure?.recoverable, true, 'a new call can run')
 
-    const sessionCall = (await session.heartbeat().catch((error: unknown) => error)) as {
-      name?: string
-      reason?: string
-    }
-    t.is(
-      sessionCall.name,
-      'SESSION_INVALIDATED',
-      'a session of the ended worker is refused locally'
-    )
-    t.is(sessionCall.reason, 'crashed')
-
-    const after = await getReadiness()
-    t.is(after.runtime.state, 'active', 'the next call starts a worker')
+    const after = await session.getReadiness()
+    t.is(after.runtime.state, 'active', 'the session works on the new worker')
     t.not(after.runtime.runtimeId, before.runtime.runtimeId, 'which is a new runtime')
+    t.is(
+      (await getLastRuntimeExit())?.reason,
+      'crashed',
+      'the new worker reports the fault, which the host saw as a signal'
+    )
   }
 )

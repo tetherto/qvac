@@ -368,14 +368,16 @@ async def _until_ended(session: Session) -> None:
         await asyncio.sleep(0.01)
 
 
-def _client_on_fake_workers(monkeypatch) -> tuple[Client, _FakeWorkers]:
+def _client_on_fake_workers(
+    monkeypatch, config: dict | None = None
+) -> tuple[Client, _FakeWorkers]:
     workers = _FakeWorkers()
     monkeypatch.setattr(client_module, "_resolve_worker", lambda *_: workers)
-    return Client(), workers
+    return Client(config=config), workers
 
 
 async def test_worker_loss_ends_every_session_the_client_opened(monkeypatch):
-    client, workers = _client_on_fake_workers(monkeypatch)
+    client, workers = _client_on_fake_workers(monkeypatch, {"recovery": "manual"})
     await asyncio.wait_for(client.connect(), timeout=5)
     first = await client.open_session(name="first")
     second = await client.open_session(name="second")
@@ -399,7 +401,7 @@ async def test_worker_loss_ends_every_session_the_client_opened(monkeypatch):
 async def test_a_session_opened_on_the_transport_directly_ends_with_its_worker(
     monkeypatch,
 ):
-    client, workers = _client_on_fake_workers(monkeypatch)
+    client, workers = _client_on_fake_workers(monkeypatch, {"recovery": "manual"})
     await asyncio.wait_for(client.connect(), timeout=5)
     lost = await open_session(client.transport)
 
@@ -439,7 +441,7 @@ async def test_the_owner_close_ends_its_sessions_before_the_transport(monkeypatc
 async def test_an_owner_model_is_refused_locally_after_the_runtime_stops(
     monkeypatch,
 ):
-    client, workers = _client_on_fake_workers(monkeypatch)
+    client, workers = _client_on_fake_workers(monkeypatch, {"recovery": "manual"})
     await asyncio.wait_for(client.connect(), timeout=5)
     model_id = await api.load_model(
         client.transport, model_src="/models/x.gguf", model_type="llamacpp-completion"

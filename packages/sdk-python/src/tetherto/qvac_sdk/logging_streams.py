@@ -31,6 +31,7 @@ from typing import Any
 from ._generated import methods as _methods
 from ._generated.log_ids import SDK_ALL_LOG_ID, SDK_LOG_ID
 from ._transport import Transport
+from .errors import WorkerCrashedError
 from .schemas import LoggingStreamRequest, LoggingStreamResponse
 
 _logger = _stdlib_logging.getLogger("qvac")
@@ -51,6 +52,22 @@ def logging_stream(
     `loggingStream()`."""
     request = LoggingStreamRequest.model_validate({"type": "loggingStream", "id": id})
     return _methods.logging_stream(transport, request)
+
+
+async def _continued_logs(
+    transport: Transport, id: str, model_id: str | None = None
+) -> AsyncIterator[LoggingStreamResponse]:
+    """The logs of `id`, going on after a crash on the worker that replaces the
+    lost one, once that has loaded `model_id` again."""
+    while True:
+        try:
+            async for log in logging_stream(transport, id):
+                yield log
+            return
+        except WorkerCrashedError:
+            restored = getattr(transport, "model_restored", None)
+            if restored is None or not await restored(model_id):
+                raise
 
 
 def _dispatch(log: LoggingStreamResponse, target: Any) -> None:
@@ -79,7 +96,7 @@ def start_logging_stream_for_model(
 
     async def pump() -> None:
         try:
-            async for log in logging_stream(transport, model_id):
+            async for log in _continued_logs(transport, model_id, model_id):
                 _dispatch(log, model_logger)
         except asyncio.CancelledError:
             raise
@@ -117,7 +134,7 @@ def subscribe_server_logs(
 
     async def pump() -> None:
         try:
-            async for log in logging_stream(transport, SDK_ALL_LOG_ID):
+            async for log in _continued_logs(transport, SDK_ALL_LOG_ID):
                 handler(log)
         except asyncio.CancelledError:
             raise

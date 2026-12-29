@@ -32,7 +32,7 @@ import {
   getConfig
 } from '@/runtime/state'
 import { initialize, close as closeEngine, type CloseOptions } from '@/runtime/lifecycle'
-import { getRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
+import { takeRunDir, isAppStorageBeingRemoved } from '@/runtime/app-storage'
 import { assertOwnerOperation, assertWireSessionOpen } from '@/runtime/session-registry'
 import { assertSessionGrant } from '@/runtime/session-grants'
 import { getRequestRegistry } from '@/runtime/request-context'
@@ -125,7 +125,7 @@ async function takeRunFolder(gen: number): Promise<void> {
       return
     }
     try {
-      getRunDir()
+      await takeRunDir()
       return
     } catch (error) {
       blocked = error

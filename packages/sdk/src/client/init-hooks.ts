@@ -1,6 +1,7 @@
-import type { QvacConfig, RuntimeContext } from '@qvac/inference/surface'
+import type { ProcessExit, QvacConfig, RuntimeContext } from '@qvac/inference/surface'
 import { getClientLogger, setGlobalLogLevel, setGlobalConsoleOutput } from '@/logging'
 import { SetConfigFailedError } from '@/utils/errors-client'
+import { setRecoveryMode } from '@/client/recovery'
 
 const logger = getClientLogger()
 
@@ -25,13 +26,15 @@ async function sendInitMessage(
   rpc: RPCClient,
   config: QvacConfig | undefined,
   runtimeContext: RuntimeContext,
-  homeDir: string
-) {
+  homeDir: string,
+  processExits: readonly ProcessExit[]
+): Promise<number | undefined> {
   const initMessage = {
     type: '__init_config',
     config,
     runtimeContext,
-    homeDir
+    homeDir,
+    ...(processExits.length > 0 && { processExits })
   }
 
   const req = rpc.request(1)
@@ -40,11 +43,13 @@ async function sendInitMessage(
   const parsed = JSON.parse(response.toString()) as {
     success: boolean
     error?: string
+    pid?: number
   }
 
   if (!parsed.success) {
     throw new SetConfigFailedError(parsed.error ?? 'Unknown error')
   }
+  return parsed.pid
 }
 
 /**
@@ -56,14 +61,18 @@ async function sendInitMessage(
  * @param resolveConfig - Runtime-specific config resolver function
  * @param runtimeContext - Runtime context (platform, device info)
  * @param homeDir - Folder the worker keeps `.qvac` in
+ * @param processExits - Ends of earlier worker processes whose cause the host knows
+ * @returns The worker's process id, to name it by in a later `processExits`
  */
 export async function initializeConfig(
   rpc: RPCClient,
   resolveConfig: ResolveConfigFn,
   runtimeContext: RuntimeContext,
-  homeDir: string
-) {
+  homeDir: string,
+  processExits: readonly ProcessExit[] = []
+): Promise<number | undefined> {
   const config = await resolveConfig()
+  setRecoveryMode(config?.recovery)
 
   if (config) {
     applyClientLoggerSettings(config)
@@ -73,8 +82,9 @@ export async function initializeConfig(
   logger.info('📱 Runtime context:', runtimeContext)
 
   try {
-    await sendInitMessage(rpc, config, runtimeContext, homeDir)
+    const pid = await sendInitMessage(rpc, config, runtimeContext, homeDir, processExits)
     logger.info('✅ Initialization complete')
+    return pid
   } catch (error) {
     logger.error('❌ Initialization failed:', error)
     throw error

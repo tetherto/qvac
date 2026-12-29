@@ -490,14 +490,6 @@ const RULES: Rule[] = [
     }
   },
   {
-    match: /^worker-crash-/,
-    skip: {
-      reason:
-        "Ends the worker process the JS client spawned and asserts that the JS client's next call starts another. After a crash the Python client keeps raising WorkerCrashedError until the app connects again, which its own unit tests cover, so a body here would be testing a different thing under the same name",
-      platforms: ['desktop-python']
-    }
-  },
-  {
     match: ['error-invalid-response-type', 'error-structured-error-code'],
     skip: {
       reason:
@@ -592,6 +584,14 @@ const RULES: Rule[] = [
       reason:
         'Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a worker that ends without warning there',
       platforms: ['desktop-windows', 'electron-windows']
+    }
+  },
+  {
+    match: ['worker-crash-native-fault'],
+    skip: {
+      reason:
+        "The Python client is one platform on every OS, and Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a lost worker there, and the client's unit tests cover SIGSEGV",
+      platforms: ['desktop-python']
     }
   },
   {

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.DeadObjectException
 import android.os.IBinder
+import io.tether.qvac.sdk.QvacRecovery
 import io.tether.qvac.sdk.QvacTransport
 import io.tether.qvac.sdk.QvacRuntimeProfile
 import kotlinx.coroutines.CancellableContinuation
@@ -46,6 +47,7 @@ class AndroidServiceTransport internal constructor(
     private val connection: ServiceConnection,
     private val json: Json,
     override val runtimeProfile: QvacRuntimeProfile,
+    override val replacement: (suspend () -> QvacTransport)? = null,
 ) : QvacTransport {
     // Each in-flight request registers how to fail itself. When the worker
     // process dies, the callback stub stops delivering results, so the binder's
@@ -58,16 +60,18 @@ class AndroidServiceTransport internal constructor(
 
     private val lostSignal = CompletableDeferred<Unit>()
 
-    // Completes when the worker process dies, so the client ends its sessions as crashed.
+    // Completes when the worker process dies, so the client replaces it or ends its sessions as crashed.
     override val lost: Deferred<Unit> get() = lostSignal
 
     private val deathRecipient = IBinder.DeathRecipient {
         val error = QvacWorkerRemoteException(WORKER_STOPPED_MESSAGE)
         deathCause = error
+        // While it is bound, Android starts the service process again on its own.
+        runCatching { context.unbindService(connection) }
+        lostSignal.complete(Unit)
         val pending = liveRequests.toList()
         liveRequests.clear()
         pending.forEach { runCatching { it(error) } }
-        lostSignal.complete(Unit)
     }
 
     init {
@@ -281,10 +285,16 @@ class AndroidServiceTransport internal constructor(
 
     companion object {
         private const val WORKER_STOPPED_MESSAGE =
-            "QVAC worker stopped. Return to the assistant and reconnect."
+            "QVAC worker stopped"
 
+        /**
+         * Starts the worker in its own process. A crash or a memory kill there leaves
+         * the app running, and [io.tether.qvac.sdk.QvacClient] replaces the worker
+         * unless [recovery] is `MANUAL`.
+         */
         suspend fun connect(
             context: Context,
+            recovery: QvacRecovery = QvacRecovery.AUTO,
         ): AndroidServiceTransport {
             return suspendCancellableCoroutine { continuation ->
                 val applicationContext = context.applicationContext
@@ -302,6 +312,8 @@ class AndroidServiceTransport internal constructor(
                                         explicitNulls = false
                                     },
                                     runtimeProfile = AndroidRuntimeProfile.load(applicationContext),
+                                    replacement = suspend { connect(applicationContext, recovery) }
+                                        .takeIf { recovery == QvacRecovery.AUTO },
                                 ),
                             )
                         }

@@ -1,8 +1,9 @@
 import {
+  completion,
+  getLastRuntimeExit,
   getReadiness,
   loggingStream,
   openSession,
-  SessionInvalidatedError,
   watchReadiness,
   WorkerCrashedError,
   type Readiness
@@ -18,16 +19,22 @@ import { findBareChildren, waitForBareChildren } from '../../../utils/bare-worke
 
 interface Params {
   signal: NodeJS.Signals
+  exitReason: string
+  prompt: string
+  expectedAnswerContains: string
+  generationParams: Record<string, unknown>
 }
 
 const STEP_TIMEOUT_MS = 20_000
+/** The replacement starts and loads every model again. */
+const RESTORE_TIMEOUT_MS = 60_000
 
-function within<T>(promise: Promise<T>, what: string): Promise<T> {
+function within<T>(promise: Promise<T>, what: string, timeoutMs = STEP_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`${what} did not happen within ${STEP_TIMEOUT_MS}ms`)),
-      STEP_TIMEOUT_MS
+      () => reject(new Error(`${what} did not happen within ${timeoutMs}ms`)),
+      timeoutMs
     )
   })
   return Promise.race([promise, expired]).finally(() => clearTimeout(timer))
@@ -40,10 +47,22 @@ function describeError(error: unknown): string {
   return `non-Error: ${String(error)}`
 }
 
+async function firstState(
+  watch: AsyncGenerator<Readiness>,
+  reached: (readiness: Readiness) => boolean
+): Promise<Readiness> {
+  for (;;) {
+    const { value, done } = await watch.next()
+    if (done) throw new Error('the readiness watch ended')
+    if (reached(value)) return value
+  }
+}
+
 /**
- * The worker process of this consumer is ended by a signal while a stream, a
- * readiness watch and a session are open. The consumer keeps running, each of
- * the three reports the crash, and the next call starts another worker.
+ * The worker process of this consumer is ended by a signal while a model is
+ * loaded and a stream, a readiness watch and a session are open. The stream
+ * fails with the crash. The model, the watch and the session continue on the
+ * worker that replaces it.
  */
 export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCrashTests> {
   pattern = /^worker-crash-/
@@ -54,6 +73,7 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
   } as never
 
   async workerEndedBySignal(params: Params, _expectation: Expectation): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('llm')
     const before = await getReadiness()
     const workers = findBareChildren(process.pid)
     if (workers.length !== 1) {
@@ -62,21 +82,17 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
         output: `Expected exactly one Bare worker before the crash, found ${workers.length} (${workers.join(', ')})`
       }
     }
-    const crashed = workers[0]!
 
     const session = openSession({ name: 'e2e-worker-crash' })
     const stream = loggingStream({ id: 'e2e-worker-crash' })
-    let watchEnded = false
-    let finished = false
+    const stopWatching = new AbortController()
+    const watch = watchReadiness({ signal: stopWatching.signal }) as AsyncGenerator<Readiness>
     try {
-      return await this.crashWorker(params, before, crashed, session, stream, {
-        ended: () => watchEnded || finished,
-        markEnded: () => {
-          watchEnded = true
-        }
-      })
+      return await this.crashWorker(params, modelId, before, workers[0]!, session, stream, watch)
+    } catch (error) {
+      return { passed: false, output: describeError(error) }
     } finally {
-      finished = true
+      stopWatching.abort()
       await session.close().catch(() => {})
       await stream.return?.(undefined).catch(() => {})
     }
@@ -84,50 +100,26 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
 
   private async crashWorker(
     params: Params,
+    modelId: string,
     before: Readiness,
     crashed: number,
     session: ReturnType<typeof openSession>,
     stream: ReturnType<typeof loggingStream>,
-    watchState: { ended: () => boolean; markEnded: () => void }
+    watch: AsyncGenerator<Readiness>
   ): Promise<TestResult> {
     await session.opened
     const streamEnd = stream.next().then(
       () => undefined,
       (error: unknown) => error
     )
-    const states: Readiness[] = []
-    const watch = (async () => {
-      try {
-        for await (const readiness of watchReadiness()) states.push(readiness)
-      } finally {
-        watchState.markEnded()
-      }
-    })()
-    watch.catch(() => {})
-    // The worker has opened the stream and the watch once it answers a later request.
-    await session.heartbeat()
     await within(
-      (async () => {
-        while (states.length === 0 && !watchState.ended()) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 50))
-        }
-      })(),
+      firstState(watch, () => true),
       'the first readiness state'
     )
-    if (states.length === 0) {
-      const error = await watch.then(
-        () => undefined,
-        (failure: unknown) => failure
-      )
-      return {
-        passed: false,
-        output: `the readiness watch ended before its first state: ${error === undefined ? 'no error' : describeError(error)}`
-      }
-    }
+    // The worker has opened the stream once it answers a later request.
+    await session.heartbeat()
 
     process.kill(crashed, params.signal)
-    // Every model the consumer had loaded went with the worker.
-    this.resources.forgetAll()
 
     const streamError = await within(streamEnd, 'the open stream ending')
     if (!(streamError instanceof WorkerCrashedError)) {
@@ -147,68 +139,70 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
       }
     }
 
-    try {
-      await within(watch, 'the readiness watch ending')
-    } catch (error) {
-      return { passed: false, output: `the readiness watch threw: ${describeError(error)}` }
-    }
-    const last = states[states.length - 1]!.runtime
+    const { runtime: stopped } = await within(
+      firstState(watch, (readiness) => readiness.runtime.state === 'stopped'),
+      'the stopped readiness state'
+    )
     if (
-      last.state !== 'stopped' ||
-      last.reason !== 'runtime-crashed' ||
-      last.recoverable !== true ||
-      last.runtimeId !== before.runtime.runtimeId
+      stopped.reason !== 'runtime-crashed' ||
+      stopped.recoverable !== true ||
+      stopped.runtimeId !== before.runtime.runtimeId
     ) {
       return {
         passed: false,
-        output: `the readiness watch ended with ${JSON.stringify(last)}, expected a stopped, recoverable runtime ${before.runtime.runtimeId} with reason runtime-crashed`
+        output: `the readiness watch reported ${JSON.stringify(stopped)}, expected a stopped, recoverable runtime ${before.runtime.runtimeId} with reason runtime-crashed`
       }
     }
+    const { runtime: replacement } = await within(
+      firstState(
+        watch,
+        ({ runtime, models }) =>
+          runtime.runtimeId !== before.runtime.runtimeId &&
+          models.some((model) => model.modelId === modelId && model.state === 'ready')
+      ),
+      'the model becoming ready on another runtime',
+      RESTORE_TIMEOUT_MS
+    )
 
-    try {
-      await session.heartbeat()
-      return { passed: false, output: 'a session of the ended worker still accepted a call' }
-    } catch (error) {
-      if (!(error instanceof SessionInvalidatedError) || error.reason !== 'crashed') {
-        return {
-          passed: false,
-          output: `expected SessionInvalidatedError with reason crashed, got ${describeError(error)}`
-        }
-      }
+    await session.heartbeat()
+    const text = await completion({
+      modelId,
+      history: [{ role: 'user', content: params.prompt }],
+      stream: false,
+      generationParams: params.generationParams as never
+    }).text
+    if (!text.toUpperCase().includes(params.expectedAnswerContains)) {
+      return { passed: false, output: `the model did not answer after the crash: ${text}` }
     }
 
-    const after = await getReadiness()
-    if (after.runtime.state !== 'active' || after.runtime.runtimeId === before.runtime.runtimeId) {
+    const exit = await getLastRuntimeExit()
+    if (
+      exit?.reason !== params.exitReason ||
+      !exit.models.some((model) => model.modelId === modelId)
+    ) {
       return {
         passed: false,
-        output: `the call after the crash reported ${JSON.stringify(after.runtime)}, expected an active runtime other than ${before.runtime.runtimeId}`
+        output: `the last exit is ${JSON.stringify(exit)}, expected reason ${params.exitReason} and model ${modelId}`
       }
     }
-    const replacement = await waitForBareChildren(
+
+    const workers = await waitForBareChildren(
       process.pid,
       (pids) => pids.length === 1 && pids[0] !== crashed,
       STEP_TIMEOUT_MS
     )
-    if (replacement.length !== 1 || replacement[0] === crashed) {
+    if (workers.length !== 1 || workers[0] === crashed) {
       return {
         passed: false,
-        output: `Expected one new Bare worker after the crash, had ${crashed} and now have ${replacement.join(', ') || 'none'}`
+        output: `Expected one new Bare worker after the crash, had ${crashed} and now have ${workers.join(', ') || 'none'}`
       }
-    }
-
-    const next = openSession({ name: 'e2e-after-worker-crash' })
-    try {
-      await next.heartbeat()
-    } finally {
-      await next.close().catch(() => {})
     }
 
     return {
       passed: true,
       output:
-        `worker ${crashed} ended by ${params.signal}: the stream, the readiness watch and the session ` +
-        `reported the crash, and runtime ${after.runtime.runtimeId} on worker ${replacement[0]} replaced ` +
-        `${before.runtime.runtimeId}`
+        `worker ${crashed} ended by ${params.signal}: runtime ${replacement.runtimeId} on worker ` +
+        `${workers[0]} replaced ${before.runtime.runtimeId} with model ${modelId} and session ${session.sessionId}`
     }
   }
 }

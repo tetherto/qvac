@@ -2,10 +2,13 @@ import type RPC from 'bare-rpc'
 import {
   createSessionHandleRecord,
   endSessionHandle,
+  type OpenSessionRequest,
+  type Request,
   type RPCOptions,
   type SessionEndReason,
   type SessionHandleRecord
 } from '@qvac/inference/surface'
+import { forgetSession, recordLoad, recordUnload } from '@/client/recovery'
 import { ModelHandleInvalidatedError, SessionInvalidatedError } from '@/utils/errors-client'
 
 /**
@@ -50,6 +53,8 @@ export interface SessionRecord extends SessionHandleRecord {
    * connection instead of to this process's worker.
    */
   readonly connection?: SessionConnection
+  /** Opens the session again on a new worker; set once it has opened. */
+  openRequest: OpenSessionRequest | undefined
   /** Why the open failed; every later call on the handle fails with it. */
   openError: unknown
   /**
@@ -87,27 +92,45 @@ const invalidOwnerModels = new Set<string>()
 export function createSessionRecord(
   sessionId: string,
   opened: Promise<void>,
-  connection?: SessionConnection
+  connection?: SessionConnection,
+  openRequest?: OpenSessionRequest
 ): SessionRecord {
   const record: SessionRecord = {
     ...createSessionHandleRecord(sessionId, opened),
     ...(connection && { connection }),
+    openRequest: undefined,
     openError: undefined,
     heldModels: new Set()
   }
   // A session the worker refused never opened: the handle keeps the error for
   // its later calls, and the registry lets the record go.
-  opened.catch((error: unknown) => {
-    record.openError = error
-    openSessions.delete(record)
-  })
+  opened.then(
+    () => {
+      record.openRequest = openRequest
+    },
+    (error: unknown) => {
+      record.openError = error
+      openSessions.delete(record)
+    }
+  )
   openSessions.add(record)
   return record
 }
 
 export function endSession(record: SessionRecord, reason: SessionEndReason): void {
   openSessions.delete(record)
+  forgetSession(record)
   endSessionHandle(record, reason)
+}
+
+/** The open sessions of this process's worker, with the requests that open them again. */
+export function sessionsToRestore(): Array<{
+  record: SessionRecord
+  request: OpenSessionRequest
+}> {
+  return [...openSessions].flatMap((record) =>
+    record.openRequest ? [{ record, request: record.openRequest }] : []
+  )
 }
 
 /**
@@ -146,23 +169,38 @@ export function sessionOf(options: RPCOptions | undefined): SessionRecord | unde
   return options === undefined ? undefined : (options as BoundOptions)[SESSION_RECORD]
 }
 
-/** A load resolved: the session behind the options, or the owner when there is no `sessionId`, holds the model. */
-export function recordHeldModel(options: RPCOptions | undefined, modelId: string): void {
+/**
+ * A load resolved: the session behind the options, or the owner when there is
+ * no `sessionId`, holds the model. `request` loads it again on a new worker,
+ * and `restartLogger` then opens its log stream again.
+ */
+export function recordHeldModel(
+  options: RPCOptions | undefined,
+  modelId: string,
+  request?: Extract<Request, { type: 'loadModel' }>,
+  restartLogger?: () => void
+): void {
+  const session = sessionOf(options)
+  if (request && !session?.connection && (session || options?.sessionId === undefined)) {
+    recordLoad(session ?? 'owner', modelId, request, restartLogger)
+  }
   if (options?.sessionId === undefined) {
     invalidOwnerModels.delete(modelId)
     ownerModels.add(modelId)
     return
   }
-  sessionOf(options)?.heldModels.add(modelId)
+  session?.heldModels.add(modelId)
 }
 
 /** An unload released the caller's lease on the model. */
 export function releaseHeldModel(options: RPCOptions | undefined, modelId: string): void {
+  const session = sessionOf(options)
+  if (session || options?.sessionId === undefined) recordUnload(session ?? 'owner', modelId)
   if (options?.sessionId === undefined) {
     ownerModels.delete(modelId)
     return
   }
-  sessionOf(options)?.heldModels.delete(modelId)
+  session?.heldModels.delete(modelId)
 }
 
 export function isModelHeldBySession(record: SessionRecord, modelId: string): boolean {
