@@ -133,6 +133,19 @@ When unsure which skill fits, scan the tables below or ask: *"which qv skill sho
 |-------|---------|----------|
 | [`qv-docs-update`](../qv-docs-update/SKILL.md) | Updates a package's documentation after a change to its code, in the package's `docs/users/`. | You added or changed a feature and the docs need to catch up. **Manual:** `/qv-docs-update` |
 
+### OpenSpec (specification-driven changes to `docs/website`)
+
+Third-party skills, kept under their upstream names. They need the `openspec` CLI.
+
+| Skill | Purpose | Use when |
+|-------|---------|----------|
+| [`openspec-explore`](../openspec-explore/SKILL.md) | Think through an idea or a problem before or during a change. | Requirements are still unclear. **Manual:** `/openspec-explore` |
+| [`openspec-propose`](../openspec-propose/SKILL.md) | Create a change with its proposal, design, spec deltas, and tasks. | Starting a change. **Manual:** `/openspec-propose` |
+| [`openspec-apply-change`](../openspec-apply-change/SKILL.md) | Implement the tasks of a change. | The change is ready to implement. **Manual:** `/openspec-apply-change` |
+| [`openspec-update-change`](../openspec-update-change/SKILL.md) | Revise a change's artifacts and keep them coherent. | The plan changed. **Manual:** `/openspec-update-change` |
+| [`openspec-sync-specs`](../openspec-sync-specs/SKILL.md) | Merge a change's spec deltas into the main specs. | Before opening the pull request. **Manual:** `/openspec-sync-specs` |
+| [`openspec-archive-change`](../openspec-archive-change/SKILL.md) | Move a finished change to the local archive. | The change is implemented. **Manual:** `/openspec-archive-change` |
+
 ---
 
 ## Architecture proposals (QIP)
@@ -176,6 +189,7 @@ Rule nudge: `.cursor/rules/qip-triage.mdc`
 | Generate NOTICE files | `qv-notice-generate` |
 | Reserve or inspect error code ranges | `qv-error-code-reserve` |
 | Update a package's docs after a code change | `qv-docs-update` |
+| Propose a spec-driven change to the docs website | `openspec-propose` |
 | Check if a QIP is needed | `qv-qip-triage` |
 | Draft a QIP | `qv-qip-create` |
 | Review a QIP | `qv-qip-review` |

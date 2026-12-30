@@ -37,7 +37,7 @@ host-specific metadata without duplicating its instructions.
   reference material in `references/`, one level deep.
 - Vendor scripts a repository skill executes. Do not fetch and execute remote code.
 - Use `qv-<pod>-<action>` for pod-specific skills and `qv-<action>` for cross-pod
-  workflows.
+  workflows. A third-party skill keeps its upstream name.
 - Mark manual-only behavior in each host's supported metadata. Do not assume one
   host's invocation field controls the others.
 - Require confirmation inside a skill before it posts, publishes, merges, or mutates
