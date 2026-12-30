@@ -15,6 +15,7 @@
 #include "model-interface/moss/MossSpeechConfig.hpp"
 #include "model-interface/parler/ParlerConfig.hpp"
 #include "model-interface/pocket/PocketConfig.hpp"
+#include "model-interface/qwen3tts/Qwen3TtsConfig.hpp"
 #include "model-interface/supertonic/SupertonicConfig.hpp"
 
 namespace qvac::ttsggml {
@@ -29,6 +30,7 @@ enum class EngineType {
   MossSoundEffect,
   MossSpeech,
   Pocket,
+  Qwen3Tts,
 };
 
 class JSAdapter {
@@ -79,6 +81,15 @@ public:
 
   moss::MossSpeechCall readMossSpeechCall(
       qvac_lib_inference_addon_cpp::js::Object job, js_env_t* env);
+
+  qwen3tts::Qwen3TtsConfig buildQwen3TtsConfig(
+      qvac_lib_inference_addon_cpp::js::Object configurationParams,
+      js_env_t* env);
+
+  // Shared by buildQwen3TtsConfig and the per-call runJob path: a call may
+  // name another speaker source, transcript or instruct.
+  qwen3tts::Qwen3TtsVoice readQwen3TtsVoice(
+      qvac_lib_inference_addon_cpp::js::Object obj, js_env_t* env);
 
   void assertNoPerCallParlerCoreml(
       qvac_lib_inference_addon_cpp::js::Object obj, js_env_t* env);

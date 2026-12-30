@@ -93,19 +93,180 @@ test('blob cores are reseeded to blind peers and downloadable via swarm', async 
   }
 })
 
-async function createService(t, { storage, bootstrap, swarmBootstrap, blindPeerKeys } = {}) {
+test('a blind peer that evicted the blob core does not block ingest or restart', async (t) => {
+  t.timeout(90000)
+
+  const {
+    bootstrap,
+    blindPeerKeys,
+    peers: [blindPeerInstance]
+  } = await createBlindPeerTestnet(t, { peers: 1, maxBytes: 64 * 1024 })
+  const blindPeer = blindPeerInstance.peer
+  const storage = await createTempStorage(t)
+  const messages = []
+  const logger = createCapturingLogger(messages)
+
+  const opts = {
+    storage,
+    swarmBootstrap: bootstrap,
+    blindPeerKeys,
+    logger,
+    reseedProgressTimeout: 3000
+  }
+  let ctx = await createService(t, opts)
+  blindPeer.addTrustedPubKey(ctx.swarm.dht.defaultKeyPair.publicKey)
+  const evicted = new Promise((resolve) => blindPeer.once('gc-done', resolve))
+
+  try {
+    await ctx.service.ready()
+    await ensureIndexer(ctx.service)
+
+    stubDownload(ctx.service, Buffer.alloc(256 * 1024, 1))
+    await ctx.service.addModel({
+      source: 's3://test-bucket/large.bin',
+      engine: '@test/blind-peer',
+      licenseId: 'MIT'
+    })
+    await evicted
+
+    stubDownload(ctx.service, Buffer.from('small'))
+    const model = await ctx.service.addModel({
+      source: 's3://test-bucket/small.bin',
+      engine: '@test/blind-peer',
+      licenseId: 'MIT'
+    })
+    t.ok(model, 'ingest after eviction succeeds')
+
+    await cleanupService(ctx)
+
+    ctx = await createService(t, opts)
+    blindPeer.addTrustedPubKey(ctx.swarm.dht.defaultKeyPair.publicKey)
+    await ctx.service.ready()
+
+    t.ok(ctx.service.opened, 'registry restarts after eviction')
+    t.ok(
+      messages.includes(
+        'RegistryService: blind peers did not finish initial sync, starting without it'
+      ),
+      'stalled initial sync is reported'
+    )
+  } finally {
+    await cleanupService(ctx)
+  }
+})
+
+test('clear-after-reseed keeps local blocks when blind peers do not confirm', async (t) => {
+  const { bootstrap, blindPeerKeys } = await createBlindPeerTestnet(t, { peers: 1 })
+  // The registry key is never trusted, so the blind peer refuses the blob core.
+  const ctx = await createService(t, {
+    swarmBootstrap: bootstrap,
+    blindPeerKeys,
+    reseedProgressTimeout: 2000,
+    clearAfterReseed: true
+  })
+
+  try {
+    await ctx.service.ready()
+    await ensureIndexer(ctx.service)
+
+    stubDownload(ctx.service, Buffer.from('unconfirmed-payload'))
+    await ctx.service.addModel({
+      source: 's3://test-bucket/unconfirmed.bin',
+      engine: '@test/blind-peer',
+      licenseId: 'MIT'
+    })
+
+    const { core } = await ctx.service._getOrCreateBlobsCore(ctx.service.activeBlobCoreLabel)
+    t.ok(core.length > 0, 'blob core has blocks')
+    t.is(core.contiguousLength, core.length, 'every block is still local')
+  } finally {
+    await cleanupService(ctx)
+  }
+})
+
+test('clear-after-reseed clears only the confirmed length', async (t) => {
+  const { bootstrap, blindPeerKeys, peers } = await createBlindPeerTestnet(t, { peers: 1 })
+  const ctx = await createService(t, {
+    swarmBootstrap: bootstrap,
+    blindPeerKeys,
+    reseedProgressTimeout: 10000,
+    clearAfterReseed: true
+  })
+  peers[0].peer.addTrustedPubKey(ctx.swarm.dht.defaultKeyPair.publicKey)
+
+  try {
+    await ctx.service.ready()
+    await ensureIndexer(ctx.service)
+
+    // Another ingest appends while this one waits for confirmation.
+    const tracker = ctx.service.reseedTracker
+    const waitForCore = tracker.waitForCore.bind(tracker)
+    let confirmedLength = null
+    tracker.waitForCore = async (core, length, opts) => {
+      await waitForCore(core, length, opts)
+      confirmedLength = length
+      await core.append(Buffer.from('concurrent-ingest'))
+    }
+
+    stubDownload(ctx.service, Buffer.from('confirmed-payload'))
+    await ctx.service.addModel({
+      source: 's3://test-bucket/confirmed.bin',
+      engine: '@test/blind-peer',
+      licenseId: 'MIT'
+    })
+
+    const { core } = await ctx.service._getOrCreateBlobsCore(ctx.service.activeBlobCoreLabel)
+    t.ok(confirmedLength > 0, 'blind peer confirmed the blob core')
+    t.is(core.length, confirmedLength + 1, 'concurrent block appended')
+    let localConfirmed = 0
+    for (let i = 0; i < confirmedLength; i++) if (await core.has(i)) localConfirmed++
+    t.is(localConfirmed, 0, 'confirmed blocks are cleared')
+    t.ok(await core.has(confirmedLength), 'block appended after confirmation is kept')
+  } finally {
+    await cleanupService(ctx)
+  }
+})
+
+function stubDownload(service, payload) {
+  service._downloadArtifact = async (sourceInfo, localPath) => {
+    await fs.writeFile(localPath, payload)
+    return localPath
+  }
+}
+
+function createCapturingLogger(messages) {
+  const capture = (...args) => {
+    for (const arg of args) if (typeof arg === 'string') messages.push(arg)
+  }
+  return { info: capture, debug: capture, warn: capture, error: capture }
+}
+
+async function createService(
+  t,
+  {
+    storage,
+    bootstrap,
+    swarmBootstrap,
+    blindPeerKeys,
+    logger = noopLogger,
+    reseedProgressTimeout,
+    clearAfterReseed = false
+  } = {}
+) {
   const basePath = storage || (await createTempStorage(t))
   const store = new Corestore(basePath)
   await store.ready()
 
   const swarm = new Hyperswarm({ bootstrap: swarmBootstrap || [] })
-  const config = new RegistryConfig({ logger: noopLogger })
+  const config = new RegistryConfig({ logger })
 
   const service = new RegistryService(store.namespace(AUTOBASE_NAMESPACE), swarm, config, {
-    logger: noopLogger,
+    logger,
     ackInterval: 5,
     autobaseBootstrap: bootstrap || null,
     blindPeerKeys: blindPeerKeys || [],
+    reseedProgressTimeout,
+    clearAfterReseed,
     skipStorageCheck: true
   })
 

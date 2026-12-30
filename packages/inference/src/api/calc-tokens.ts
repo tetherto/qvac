@@ -2,6 +2,7 @@ import { send } from '@/dispatch'
 import {
   calcTokensParamsSchema,
   calcTokensResponseSchema,
+  withWireToolCalls,
   type CalcTokensParams,
   type RPCOptions,
   type Tool
@@ -46,6 +47,7 @@ export async function calcTokens(
   const tools = params.tools ? validateTools(params.tools).tools : undefined
   const input = parseClientInput(calcTokensParamsSchema, {
     ...params,
+    ...(params.history && { history: params.history.map(withWireToolCalls) }),
     ...(tools !== undefined && { tools })
   })
   const response = await send({ ...input, type: 'calcTokens' }, options)

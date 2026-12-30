@@ -540,7 +540,10 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
 
   let variant = ''
   if (lower.includes('transcribepsy') || lowerPath.includes('transcribepsy')) {
-    variant = 'TRANSCRIBEPSY'
+    // Later generations (`transcribepsy2-250m-eu-sub-q8_0.gguf`) keep their
+    // number, or they would take the first generation's names.
+    const generation = `${lower} ${lowerPath}`.match(/transcribepsy(\d+)/)?.[1] ?? ''
+    variant = `TRANSCRIBEPSY${generation}`
   } else if (lower.includes('mosaic')) {
     variant = 'MOSAIC'
   } else if (lower.includes('sortformer') || lower.includes('diar_streaming')) {
@@ -565,6 +568,8 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
     const versionHint = versionMatch ? `V${versionMatch[1]!}` : ''
     const speakerHint = speakerMatch ? speakerMatch[1]! : ''
     const coremlHint = lower.includes('coreml') ? 'COREML' : ''
+    const cleanModeHint =
+      variant === 'TRANSCRIBEPSY2' && lower.includes('-cleanmode-') ? 'CLEAN_MODE' : ''
     const compactHint = variant === 'MOSAIC' && lower.includes('compact') ? 'COMPACT' : ''
     // TranscribePsy publishes two 250M models: the eight-language EU-sub
     // distillation (`transcribepsy-250m-eu-sub.gguf`, plus its Core ML GGUF)
@@ -573,7 +578,7 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
     // the full model carries the region; without it both would collide into a
     // positional `_1` suffix.
     const regionHint =
-      variant === 'TRANSCRIBEPSY' &&
+      variant.startsWith('TRANSCRIBEPSY') &&
       /[-_]eu(?=[-_.])/.test(lower) &&
       !/[-_]eu-sub(?=[-_.])/.test(lower)
         ? 'EU'
@@ -585,6 +590,7 @@ function generateParakeetName({ filename, lowerPath, quantization }: BaseNameInp
       compactHint,
       paramsHint,
       regionHint,
+      cleanModeHint,
       speakerHint,
       versionHint,
       coremlHint,

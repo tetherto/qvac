@@ -17,6 +17,7 @@ const engineDetection_1 = require("./engineDetection");
 const engineIds_1 = require("./engineIds");
 const cosyvoice_1 = require("./engines/cosyvoice");
 const moss_1 = require("./engines/moss");
+const qwen3tts_1 = require("./engines/qwen3tts");
 const fabricOptions_1 = require("./fabricOptions");
 const modelFiles_1 = require("./modelFiles");
 const optionValidation_1 = require("./optionValidation");
@@ -137,6 +138,8 @@ function settingsFromOptions(options) {
         coremlDecoder: options.coremlDecoder,
         coremlComputeUnits: options.coremlComputeUnits,
         coremlStrict: options.coremlStrict,
+        interleaveText: options.interleaveText,
+        maxReferenceSeconds: options.maxReferenceSeconds,
         ...(0, moss_1.mossVoiceSettings)(options),
     };
 }
@@ -184,6 +187,9 @@ function resolveEngineSetup(options) {
         cangjieTsvPath: options.cangjieTsvPath,
         dialogue: mossVoice.dialogueReferences !== undefined,
     });
+    if (engineType === engineIds_1.ENGINE_QWEN3_TTS) {
+        (0, qwen3tts_1.assertQwen3TtsInstructIsText)(options.instruct, "constructor");
+    }
     const settings = settingsFromOptions(options);
     Object.assign(settings, (0, fabricOptions_1.resolveFabricOptions)(engineType, options));
     const backend = resolveBackendPaths(files, options, config);

@@ -57,7 +57,10 @@ TextLlmContext::TextLlmContext(
         qvac_lib_inference_addon_llama::speculative::SpeculativeRuntime>
         speculative)
     : llamaInit_(std::move(llamaInit)), speculative_(std::move(speculative)),
-      params_(commonParams) {
+      params_(commonParams),
+      // `common_init_from_params` hands backend samplers to the llama context
+      // only while this is still set after it ran on `commonParams`.
+      samplesOnBackend_(commonParams.sampling.backend_sampling) {
   modelCtx_.model = llamaInit_->model();
   modelCtx_.lctx = llamaInit_->context();
   modelCtx_.speculative = speculative_.get();
@@ -369,6 +372,9 @@ void TextLlmContext::tokenizeChat(
   if (renderOverrides_.jsonSchema && isInklingTemplate(tmpls_.get())) {
     inputs.json_schema = *renderOverrides_.jsonSchema;
   }
+  if (renderOverrides_.continueFinalMessage) {
+    continueFinalMessage(inputs);
+  }
 
   // Not const: `prompt` and `additionalStops` are moved out below. On base
   // `getPrompt` returned `std::string` and this assignment moved; binding the
@@ -387,6 +393,9 @@ void TextLlmContext::tokenizeChat(
           : std::nullopt;
   PromptRenderResult rendered =
       primed.has_value() ? std::move(*primed) : getPrompt(tmpls_.get(), inputs);
+  if (renderOverrides_.continueFinalMessage) {
+    requireClosedReasoning(rendered);
+  }
   prompt = std::move(rendered.prompt);
   if (rendered.toolDefinitionsDropped) {
     ++toolDefinitionsDropped_;
@@ -1261,6 +1270,8 @@ SequenceStepResult TextLlmContext::sampleFromLogits(
   const llama_token tokenId =
       common_sampler_sample(smpl_.get(), modelCtx_.lctx, logitIdx);
   common_sampler_accept(smpl_.get(), tokenId, true);
+  reportTokenLogprobs(
+      modelCtx_.lctx, logitIdx, tokenId, topLogprobs_, logprobsCallback_);
   return emitSampledToken(
       tokenId, generatedAfterAccept, outputCallback, inlineDecodeBatch);
 }

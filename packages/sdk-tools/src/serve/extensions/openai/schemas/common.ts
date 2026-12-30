@@ -84,7 +84,8 @@ export const chatMessage = z
         })
       )
       .optional(),
-    tool_call_id: z.string().optional()
+    tool_call_id: z.string().optional(),
+    reasoning_content: z.string().nullish()
   })
   .passthrough()
 
@@ -174,6 +175,7 @@ export interface GenerationParams {
   /** `auto` | `none` | `required` | a declared tool's name. */
   toolChoice?: string
   parallelToolCalls?: boolean
+  topLogprobs?: number
 }
 
 export type ResponseFormat =
@@ -354,6 +356,15 @@ export function withToolChoice(
 ): GenerationParams | undefined {
   if (choice === undefined) return params
   return { ...(params ?? {}), toolChoice: choice }
+}
+
+// OpenAI can ask for the sampled token alone; the SDK always reports at least one alternative.
+export function withTopLogprobs(
+  params: GenerationParams | undefined,
+  top: number | undefined
+): GenerationParams | undefined {
+  if (top === undefined) return params
+  return { ...(params ?? {}), topLogprobs: Math.max(top, 1) }
 }
 
 /**

@@ -1,16 +1,7 @@
-import {
-  assessModelFit,
-  renameLegacyModelConfigKeys,
-  SDK_CLIENT_ERROR_CODES,
-  SDK_SERVER_ERROR_CODES
-} from '@qvac/sdk'
+import { assessModelFit, SDK_CLIENT_ERROR_CODES, SDK_SERVER_ERROR_CODES } from '@qvac/sdk'
 import type { ServeConfig } from '@/serve/core/config/types'
 import { loadModelConstants } from '@/serve/core/config/constants'
-import {
-  resolveExplicitServeModel,
-  resolveModelAlias,
-  warnLegacyKey
-} from '@/serve/core/config/models'
+import { resolveExplicitServeModel, resolveModelAlias } from '@/serve/core/config/models'
 import { isModelSrcKey, resolveNestedModelSrcConstants } from '@/serve/core/config/nested-model-src'
 
 /** A model named the way `qvac-sdk fit` and `POST /qvac/v1/models/fit` take it. */
@@ -78,15 +69,14 @@ export function resolveFitCandidate(serveConfig: ServeConfig, candidate: FitCand
     return {
       modelSrc: alias.modelSrc,
       modelType: alias.sdkType as ModelType,
-      modelConfig: mergeConfig(alias.config, resolveOverrides(alias.sdkType, candidate))
+      modelConfig: mergeConfig(alias.config, resolveOverrides(candidate))
     }
   }
 
   const constant = loadModelConstants().get(candidate.model)
   if (constant) {
     const engine = constant.engine || constant.addon
-    const { sdkType } = resolveExplicitServeModel(engine, {})
-    const resolved = resolveExplicitServeModel(engine, resolveOverrides(sdkType, candidate))
+    const resolved = resolveExplicitServeModel(engine, resolveOverrides(candidate))
     return {
       modelSrc: constant,
       modelType: resolved.sdkType as ModelType,
@@ -100,15 +90,8 @@ export function resolveFitCandidate(serveConfig: ServeConfig, candidate: FitCand
   )
 }
 
-// Deprecated keys are renamed first, so a companion source under its old name is
-// still checked as one.
-function resolveOverrides(sdkType: string, candidate: FitCandidate): Record<string, unknown> {
-  const requested = renameLegacyModelConfigKeys(
-    sdkType,
-    candidate.modelConfig ?? {},
-    warnLegacyKey,
-    'modelConfig'
-  )
+function resolveOverrides(candidate: FitCandidate): Record<string, unknown> {
+  const requested = candidate.modelConfig ?? {}
   assertConstantSources(requested, 'modelConfig')
   return resolveNestedModelSrcConstants(requested)
 }
@@ -134,7 +117,7 @@ export function isInvalidModelConfig(err: unknown): boolean {
   )
 }
 
-// Nested objects merge key by key, so `contextParams: { n_ctx }` keeps the
+// Nested objects merge key by key, so `contextParams: { flashAttention }` keeps the
 // alias's other context params. A model source is replaced whole.
 export function mergeConfig(
   base: Record<string, unknown>,

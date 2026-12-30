@@ -13,11 +13,11 @@ const refusal = readFileSync(join(__dirname, 'fixtures/opencode-refusal-quoting-
 const formatted = fixture.replace('"text":"qvac-ok"', '"text":"**QVAC-OK!**"')
 const serveLog = readFileSync(join(__dirname, 'fixtures/qvac-serve-openclaw-2026-9-3.stdout'), 'utf8')
 
-// Fake `qvac` bin: prints a real serve log to stdout and a line to stderr.
+// Fake `qvac-sdk` bin: prints a real serve log to stdout and a line to stderr.
 function writeQvacStub (projectDir, logPath) {
   const binDir = join(projectDir, 'node_modules/.bin')
   mkdirSync(binDir, { recursive: true })
-  writeFileSync(join(binDir, 'qvac'), `#!/bin/sh
+  writeFileSync(join(binDir, 'qvac-sdk'), `#!/bin/sh
 if [ "$1" = --version ]; then
   echo 0.0.0-test
   exit 0
@@ -114,7 +114,7 @@ exit "$OPENCODE_TEST_EXIT_CODE"
   })
 }
 
-test('smoke fails before running OpenCode when the QVAC CLI is missing', { skip: process.platform === 'win32' }, (t) => {
+test('smoke fails before running OpenCode when the QVAC serve is missing', { skip: process.platform === 'win32' }, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'opencode-smoke-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const bin = join(root, 'bin')
@@ -136,5 +136,5 @@ test('smoke fails before running OpenCode when the QVAC CLI is missing', { skip:
   })
   assert.ifError(result.error)
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /QVAC CLI not installed/)
+  assert.match(result.stderr, /Neither qvac-sdk nor qvac is installed/)
 })

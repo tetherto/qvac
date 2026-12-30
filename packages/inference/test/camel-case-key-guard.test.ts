@@ -6,7 +6,6 @@ import * as builtinPlugins from '@/plugins/builtin/index'
 
 type JsonSchemaNode = {
   not?: unknown
-  deprecated?: unknown
   properties?: Record<string, JsonSchemaNode>
   [key: string]: unknown
 }
@@ -14,12 +13,9 @@ type JsonSchemaNode = {
 const CAMEL_CASE_KEY = /^[a-z][a-zA-Z0-9]*$/
 const ACRONYM_RUN = /[A-Z]{3,}/
 
-// A removed option keeps its old name so callers get a clear refusal, and a
-// renamed response key keeps its old name for one release, marked deprecated.
+// A removed option keeps its old name so callers get a clear refusal.
 function isExempt(node: JsonSchemaNode) {
-  const forbidden =
-    typeof node.not === 'object' && node.not !== null && Object.keys(node.not).length === 0
-  return forbidden || node.deprecated === true
+  return typeof node.not === 'object' && node.not !== null && Object.keys(node.not).length === 0
 }
 
 function collectNonCamelCaseKeys(node: unknown, path: string, out: Set<string>): void {
@@ -53,7 +49,6 @@ test('the guard flags snake_case, kebab-case and acronym-run keys, nested or not
     'main-gpu': z.number(),
     useGPU: z.boolean(),
     removed: z.never().optional().meta({ not: {} }),
-    total_ms: z.number().optional().meta({ deprecated: true }),
     nested: z.object({ top_k: z.number() })
   })
   collectNonCamelCaseKeys(z.toJSONSchema(schema), 'fixture', found)

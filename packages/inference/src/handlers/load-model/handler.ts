@@ -5,7 +5,6 @@ import type {
   ReloadConfigRequest
 } from '@/schemas/index'
 import {
-  modelConfigIdentity,
   normalizeModelType,
   PROFILING_KEY,
   OPERATION_EVENT_KEY,
@@ -28,6 +27,8 @@ import { buildDownloadProfilingFields } from '@/handlers/load-model/types'
 import { readBackendDiagnostics } from '@/profiling/backend-diagnostics'
 import {
   ConfigReloadNotSupportedError,
+  HuggingFaceTokenRejectedError,
+  HuggingFaceTokenRequiredError,
   InferenceCancelledError,
   ModelLeasedError,
   ModelReconfiguredError,
@@ -94,8 +95,7 @@ export async function handleLoadModel(
   let resolveSession: ResolveSession | undefined
   try {
     const requestModelConfig = request.modelConfig && withoutBackendsDir(request.modelConfig)
-    const identityConfig = modelConfigIdentity(canonicalModelType, requestModelConfig)
-    const configStr = canonicalConfigString(identityConfig)
+    const configStr = canonicalConfigString(requestModelConfig)
     const modelId = generateShortHash(`${request.modelType}:${modelSrc}:${configStr}`)
     markModelLoading(modelId, canonicalModelType)
     loadingModelId = modelId
@@ -171,7 +171,7 @@ export async function handleLoadModel(
     }
     ctx.startLoadDeadline()
 
-    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(identityConfig))
+    const kvCacheIdentityStr = canonicalConfigString(kvCacheIdentityConfig(requestModelConfig))
     await recordKvCacheDirId(
       modelId,
       generateShortHash(`${request.modelType}:${modelSrc}:${kvCacheIdentityStr}`)
@@ -280,6 +280,13 @@ export async function handleLoadModel(
       throw error
     }
     if (error instanceof ModelReconfiguredError) throw error
+    // The app asks the user for a token on one and for a different token on the other.
+    if (
+      error instanceof HuggingFaceTokenRequiredError ||
+      error instanceof HuggingFaceTokenRejectedError
+    ) {
+      throw error
+    }
     logger.error('Error loading model:', error)
     return {
       type: 'loadModel',

@@ -69,7 +69,7 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
   },
   {
     id: 'deepseek-v4.1-flash',
-    constant: 'DEEPSEEK_V4_1_552B_A16B_MULTIMODAL_Q4_K_M_SHARD',
+    constant: 'DEEPSEEK_V4_1_FLASH_1214_552B_A16B_MULTIMODAL_AD_MXFP4_SHARD',
     name: 'DeepSeek V4.1 Flash'
   }
 ]

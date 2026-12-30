@@ -15,6 +15,8 @@ function object(properties: Record<string, Schema>, required: string[] = []): Sc
 
 const text = { type: 'string' }
 
+const conditionAB = { if: { not: { required: ['a'] } }, then: { required: ['b'] } }
+
 // Request rule: everything the old schema accepted is still accepted.
 // Response rule: everything the new schema produces is accepted by the old one.
 function compare(direction: Direction, before: unknown, after: unknown): string | undefined {
@@ -156,6 +158,93 @@ const cases: Array<[string, Direction, unknown, unknown, RegExp | undefined]> = 
     object({ v: { not: text } }),
     object({ v: { not: { type: 'number' } } }),
     /cannot compare/
+  ],
+  [
+    'request: a strict object that keeps its condition unchanged',
+    'request',
+    { type: 'object', properties: { a: text, b: text }, required: [], ...conditionAB },
+    { ...object({ a: text, b: text }), 'x-strict': true, ...conditionAB },
+    undefined
+  ],
+  [
+    'request: a changed condition',
+    'request',
+    { ...object({ a: text, b: text }), ...conditionAB },
+    { ...object({ a: text, b: text }), ...conditionAB, then: { required: ['a'] } },
+    /uses "if", which this check cannot compare/
+  ],
+  [
+    'request: new optional field beside an unchanged if/then',
+    'request',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    undefined
+  ],
+  [
+    'request: field removed beside an unchanged if/then',
+    'request',
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['b'] } },
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['b'] } },
+    /"b"/
+  ],
+  [
+    'request: an unchanged if/then using a keyword the check does not compare',
+    'request',
+    {
+      ...object({ a: text, b: text }),
+      if: { not: { required: ['a'] } },
+      then: { required: ['b'] }
+    },
+    {
+      ...object({ a: text, b: text, c: text }),
+      if: { not: { required: ['a'] } },
+      then: { required: ['b'] }
+    },
+    undefined
+  ],
+  [
+    'request: new optional field in a nested object with an unchanged if/then',
+    'request',
+    object({ n: { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } } }),
+    object({
+      n: { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } }
+    }),
+    undefined
+  ],
+  [
+    'response: new optional field beside an unchanged if/then',
+    'response',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    { ...object({ a: text, b: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    undefined
+  ],
+  [
+    'response: new field in a strict object beside an unchanged if/then',
+    'response',
+    {
+      ...object({ a: text }),
+      if: { required: ['a'] },
+      then: { required: ['a'] },
+      'x-strict': true
+    },
+    {
+      ...object({ a: text, b: text }),
+      if: { required: ['a'] },
+      then: { required: ['a'] },
+      'x-strict': true
+    },
+    /new field "b" is in a strict object/
+  ],
+  [
+    'response: field type widened beside an unchanged if/then',
+    'response',
+    { ...object({ a: text }), if: { required: ['a'] }, then: { required: ['a'] } },
+    {
+      ...object({ a: { type: ['string', 'number'] } }),
+      if: { required: ['a'] },
+      then: { required: ['a'] }
+    },
+    /"a" can now be number/
   ],
   [
     'response: new optional field',
@@ -413,39 +502,32 @@ test('a compatible request change keeps the major', function (t) {
   )
 })
 
-test('a request key the SDK still renames is not reported as removed', function (t) {
-  const published = snapshot({ request: object({ modelId: text, model_name: text }, ['modelId']) })
-  const current = snapshot({ request: object({ modelId: text, modelName: text }, ['modelId']) })
-  t.alike(findMajorProblems(published, current), [
-    'transcription@1: transcribe request: field "model_name" was removed'
-  ])
-  t.alike(
-    findMajorProblems(published, current, { transcribe: { renames: { model_name: 'modelName' } } }),
-    []
+test('an unchanged if/then is compared through $ref on each side', function (t) {
+  const conditional = { if: { required: ['a'] }, then: { $ref: '#/$defs/Then' } }
+  const ref = { $ref: '#/$defs/Item' }
+  t.is(
+    findIncompatibility(
+      ref,
+      { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a'] } },
+      ref,
+      { Item: { ...object({ a: text, b: text }), ...conditional }, Then: { required: ['a'] } },
+      { direction: 'request' }
+    ),
+    undefined,
+    'the new definition adds an optional field'
   )
-})
-
-test('a renamed request key nested in a renamed block is still accepted', function (t) {
-  const published = snapshot({
-    request: object({ modelId: text, gen_params: object({ top_k: text }) }, ['modelId'])
-  })
-  const current = snapshot({
-    request: object({ modelId: text, genParams: object({ topK: text }) }, ['modelId'])
-  })
-  const renames = {
-    transcribe: {
-      renames: { gen_params: 'genParams' },
-      nested: { genParams: { renames: { top_k: 'topK' } } }
-    }
-  }
-  t.alike(findMajorProblems(published, current, renames), [])
-})
-
-test('x-replaced-by is a label, not a constraint', function (t) {
-  const before = object({ a: text })
-  const after = object({ a: { ...text, deprecated: true, 'x-replaced-by': 'b' } })
-  t.is(compare('request', before, after), undefined)
-  t.is(compare('response', before, after), undefined)
+  t.ok(
+    /cannot compare/.test(
+      findIncompatibility(
+        ref,
+        { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a'] } },
+        ref,
+        { Item: { ...object({ a: text }), ...conditional }, Then: { required: ['a', 'b'] } },
+        { direction: 'request' }
+      ) ?? ''
+    ),
+    'a definition the conditional points at changed'
+  )
 })
 
 test('operation changes under the same major are reported', function (t) {

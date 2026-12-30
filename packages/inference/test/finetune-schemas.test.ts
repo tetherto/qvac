@@ -5,16 +5,6 @@ import {
   finetuneResponseSchema,
   finetuneValidationSchema
 } from '@/schemas'
-import {
-  LEGACY_FINETUNE_PROGRESS_KEYS,
-  LEGACY_FINETUNE_STATS_KEYS,
-  withLegacyResponseKeys
-} from '@/schemas/legacy-response-keys'
-
-// Stats as the engine sends them, under both names.
-function sentStats<T extends object>(stats: T) {
-  return withLegacyResponseKeys(stats, LEGACY_FINETUNE_STATS_KEYS)
-}
 
 test('finetuneValidationSchema: defaults split validation fraction', (t) => {
   const result = finetuneValidationSchema.parse({
@@ -121,26 +111,21 @@ test('finetuneRequestSchema: rejects dataset validation without path', (t) => {
 })
 
 test('finetuneProgressResponseSchema: parses nullable progress fields', (t) => {
-  const progress = finetuneProgressResponseSchema.parse(
-    withLegacyResponseKeys(
-      {
-        type: 'finetune:progress',
-        modelId: 'model-progress',
-        isTrain: true,
-        loss: 1.25,
-        lossUncertainty: null,
-        accuracy: 0.75,
-        accuracyUncertainty: null,
-        globalSteps: 3,
-        currentEpoch: 1,
-        currentBatch: 2,
-        totalBatches: 9,
-        elapsedMs: 1500,
-        etaMs: 2500
-      },
-      LEGACY_FINETUNE_PROGRESS_KEYS
-    )
-  )
+  const progress = finetuneProgressResponseSchema.parse({
+    type: 'finetune:progress',
+    modelId: 'model-progress',
+    isTrain: true,
+    loss: 1.25,
+    lossUncertainty: null,
+    accuracy: 0.75,
+    accuracyUncertainty: null,
+    globalSteps: 3,
+    currentEpoch: 1,
+    currentBatch: 2,
+    totalBatches: 9,
+    elapsedMs: 1500,
+    etaMs: 2500
+  })
 
   t.is(progress.type, 'finetune:progress')
   t.is(progress.modelId, 'model-progress')
@@ -154,12 +139,12 @@ test('finetuneResponseSchema: parses terminal stats payload', (t) => {
   const response = finetuneResponseSchema.parse({
     type: 'finetune',
     status: 'COMPLETED',
-    stats: sentStats({
+    stats: {
       trainLoss: 0.8,
       trainAccuracy: 0.9,
       globalSteps: 12,
       epochsCompleted: 2
-    })
+    }
   })
 
   t.is(response.type, 'finetune')
@@ -202,7 +187,7 @@ test('finetuneResponseSchema: accepts NaN terminal uncertainties', (t) => {
   const response = finetuneResponseSchema.parse({
     type: 'finetune',
     status: 'COMPLETED',
-    stats: sentStats({
+    stats: {
       trainLoss: 0.8,
       trainLossUncertainty: Number.NaN,
       valLoss: 0.7,
@@ -213,7 +198,7 @@ test('finetuneResponseSchema: accepts NaN terminal uncertainties', (t) => {
       valAccuracyUncertainty: Number.NaN,
       globalSteps: 3,
       epochsCompleted: 1
-    })
+    }
   })
 
   t.ok(Number.isNaN(response.stats?.trainLossUncertainty))
@@ -226,7 +211,7 @@ test('finetuneResponseSchema: accepts null terminal uncertainties', (t) => {
   const response = finetuneResponseSchema.parse({
     type: 'finetune',
     status: 'COMPLETED',
-    stats: sentStats({
+    stats: {
       trainLoss: 0.8,
       trainLossUncertainty: null,
       valLoss: 0.7,
@@ -237,7 +222,7 @@ test('finetuneResponseSchema: accepts null terminal uncertainties', (t) => {
       valAccuracyUncertainty: null,
       globalSteps: 3,
       epochsCompleted: 1
-    })
+    }
   })
 
   t.is(response.stats?.trainLossUncertainty, null)

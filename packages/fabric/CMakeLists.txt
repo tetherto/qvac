@@ -481,6 +481,7 @@ install(FILES
   cmake/qvac-fabric-port.cmake
   cmake/qvac-fabric-shared-core.cmake
   cmake/qvac-fabric-translation.cmake
+  cmake/translation-source.json
   ../../cmake/qvac-addon/windows-runtime.cmake
   ../../cmake/qvac-addon/check-windows-runtime.ps1
   DESTINATION share/qvac-fabric/cmake)

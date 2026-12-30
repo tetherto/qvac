@@ -765,6 +765,8 @@ uint32_t ContinuousBatchScheduler::submitLocked(QueuedRequest&& queued) {
   // `json_schema` / `tool_choice` shape the chat-template render, not the
   // sampler, so they travel separately from the `tmpParams` overrides above.
   driver->setRenderOverrides(renderOverridesFrom(request.overrides));
+  driver->setTokenLogprobs(
+      request.overrides.top_logprobs.value_or(0), request.streams.onLogprobs);
 
   // Donors are offered under this lock, during `preparePrefill` only. A
   // request the generation budget below refuses is offered none: the

@@ -70,6 +70,9 @@ test('benchmark shards and desktop-only tests are exempt from coverage', () => {
   assert.equal(isOverrideOnly('runXdnaTest'), true)
   assert.equal(isOverrideOnly('runKvCacheExtendedTest'), true)
   assert.equal(isOverrideOnly('runQwen35MultimodalCacheStressTest'), true)
+  assert.equal(isOverrideOnly('runOcrLightonTest'), true)
+  assert.equal(isOverrideOnly('runGemma4ImageHighResAuroraPerfTest', 'android'), true)
+  assert.equal(isOverrideOnly('runGemma4ImageHighResAuroraPerfTest', 'ios'), false)
   assert.equal(isOverrideOnly('runBrandNewTest'), false)
   assert.deepEqual(
     validateTestGroups(groups, [

@@ -56,7 +56,7 @@ export const downloadAssetOptionsToRequestSchema = downloadAssetOptionsBaseSchem
   })
 
 export const downloadAssetRequestSchema = z
-  .object({
+  .strictObject({
     type: z.literal('downloadAsset'),
     assetSrc: z.string().describe(ASSET_SRC_DESCRIPTION),
     withProgress: z.boolean().optional(),

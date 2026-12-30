@@ -39,6 +39,20 @@ import Testing
             ])
     }
 
+    @Test func sendsEmptyTokensAndMaskForModelsWithoutAnInstruction() async throws {
+        let transport = FakeTransport(replies: [
+            [#"{"type":"pluginInvoke","result":{"actions":"AAAAPwAAgL8=","actionDim":2,"chunkSize":1}}"#]
+        ])
+        let client = QvacClient(transport: transport)
+
+        _ = try await client.vla.run(
+            modelId: "v1", images: [[1]], imgWidth: 1, imgHeight: 1, state: [], tokens: [], mask: Data(),
+            noise: [0, 0])
+
+        #expect(transport.sent.first?["params"]?.objectValue?["tokens"] == "")
+        #expect(transport.sent.first?["params"]?.objectValue?["mask"] == "")
+    }
+
     @Test func refusesActionsThatDoNotFillTheChunk() async throws {
         let transport = FakeTransport(replies: [
             [#"{"type":"pluginInvoke","result":{"actions":"AAAAPw==","actionDim":2,"chunkSize":1}}"#]

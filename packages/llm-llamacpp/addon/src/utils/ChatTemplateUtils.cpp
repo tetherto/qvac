@@ -478,6 +478,95 @@ void markResponseFormat(
 
 } // namespace
 
+void requireContinuableMessage(
+    const std::vector<common_chat_msg>& messages, bool useJinja,
+    const std::optional<ReasoningTags>& reasoningTags) {
+  using qvac_errors::general_error::InvalidArgument;
+  if (messages.empty() || messages.back().role != "assistant") {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires the last message "
+        "to be an assistant message");
+  }
+  const common_chat_msg& last = messages.back();
+  if (!last.tool_calls.empty()) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "with tool_calls");
+  }
+  // Only the content is continued, so an empty one leaves nothing to continue.
+  const bool hasText =
+      !last.content.empty() ||
+      std::ranges::any_of(
+          last.content_parts, [](const common_chat_msg_content_part& part) {
+            return part.type == "text" && !part.text.empty();
+          });
+  if (!hasText) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "with empty content");
+  }
+  // The legacy renderer ignores `continue_final_message`.
+  if (!useJinja) {
+    throw qvac_errors::StatusError(
+        InvalidArgument,
+        "generationParams.continue_final_message requires Jinja");
+  }
+  // The render closes reasoning before the content, so an opener the content
+  // leaves open ends the prompt inside a second block.
+  if (reasoningTags.has_value() && !reasoningTags->open.empty()) {
+    // Text parts are joined only when there are any.
+    std::string joined;
+    if (!last.content_parts.empty()) {
+      joined = last.content;
+      for (const common_chat_msg_content_part& part : last.content_parts) {
+        if (part.type == "text") {
+          joined += part.text;
+        }
+      }
+    }
+    const std::string_view text =
+        last.content_parts.empty() ? last.content : joined;
+    const size_t open = text.rfind(reasoningTags->open);
+    if (open != std::string_view::npos &&
+        (reasoningTags->close.empty() ||
+         text.find(reasoningTags->close, open + reasoningTags->open.size()) ==
+             std::string_view::npos)) {
+      throw qvac_errors::StatusError(
+          InvalidArgument,
+          "generationParams.continue_final_message cannot continue a message "
+          "whose reasoning block is not closed");
+    }
+  }
+}
+
+void requireNoLoadedOutputGrammar(const common_grammar& loaded) {
+  if ((loaded.type == COMMON_GRAMMAR_TYPE_USER ||
+       loaded.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT) &&
+      !loaded.grammar.empty()) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot be combined with a "
+        "grammar or json_schema set at load");
+  }
+}
+
+void continueFinalMessage(common_chat_templates_inputs& inputs) {
+  requireContinuableMessage(inputs.messages, inputs.use_jinja);
+  inputs.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
+}
+
+void requireClosedReasoning(const PromptRenderResult& rendered) {
+  if (rendered.thinkingForcedOpen) {
+    throw ContinuationRefusal(
+        qvac_errors::general_error::InvalidArgument,
+        "generationParams.continue_final_message cannot continue a message "
+        "whose reasoning block is not closed");
+  }
+}
+
 PromptRenderResult getPrompt(
     const struct common_chat_templates* tmpls,
     struct common_chat_templates_inputs& inputs, bool forRequest) {
@@ -560,6 +649,14 @@ PromptRenderResult getPrompt(
     }
   }
 
+  // The legacy renderer ignores it.
+  if (inputs.continue_final_message != COMMON_CHAT_CONTINUATION_NONE) {
+    throw ContinuationRefusal(
+        qvac_errors::general_error::InvalidArgument,
+        "the chat template could not render the request with "
+        "continue_final_message: " +
+            forLogMessage(firstError, K_MAX_LOG_DIAGNOSTIC));
+  }
   QLOG_IF(
       fallbackPriority,
       string_format(

@@ -15,22 +15,10 @@ const tick = {
   etaMs: 2700
 }
 
-const legacyTick = {
-  is_train: true,
-  loss_uncertainty: null,
-  accuracy_uncertainty: null,
-  global_steps: 3,
-  current_epoch: 1,
-  current_batch: 2,
-  total_batches: 8,
-  elapsed_ms: 900,
-  eta_ms: 2700
-}
-
 mock.module('@/client/rpc/rpc-client', {
   namedExports: {
     stream: async function* () {
-      yield { type: 'finetune:progress', modelId: 'llm', ...tick, ...legacyTick }
+      yield { type: 'finetune:progress', modelId: 'llm', ...tick }
       yield { type: 'finetune', status: 'COMPLETED' }
     },
     send: async () => {
@@ -41,7 +29,7 @@ mock.module('@/client/rpc/rpc-client', {
 
 const { finetune } = await import('@/client/api/finetune')
 
-test('finetune progressStream keeps the deprecated progress fields next to the new ones', async () => {
+test('finetune progressStream yields each progress tick', async () => {
   const handle = finetune({
     modelId: 'llm',
     options: {
@@ -52,6 +40,6 @@ test('finetune progressStream keeps the deprecated progress fields next to the n
   })
   const ticks = []
   for await (const progress of handle.progressStream) ticks.push(progress)
-  assert.deepEqual(ticks, [{ ...tick, ...legacyTick }])
+  assert.deepEqual(ticks, [tick])
   assert.equal((await handle.result).status, 'COMPLETED')
 })

@@ -83,8 +83,10 @@ const hfModels = await client.findModels({
   - `options`:
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
+    - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
+    - `linear`: With `outputFile`, `true` downloads blocks from the start of the file to its end (default: `false`, random order), so the file is written and hashed as they arrive. `artifact.sha256` is the digest of the written bytes; compare it with the registry's. If the registry has a `sha256` for the model, blocks also leave the corestore every 64 MB, and the next download with the same file name continues the partial `outputFile`, which stays after a failure or a full disk. A cancel that clears blocks deletes it. Only the file name is compared, not the folder: while a partial file is kept, do not pass an `outputFile` in another folder where a different file has that name, because a cancel can delete that file
     - `clearBlocksOnCancel`: `boolean` or `() => boolean`, read when `signal` aborts (default: `true`). Applies with `outputFile`: pass `false` to keep a cancelled download's blocks in the corestore, so the next download of the same model resumes from them. A failed download always keeps its blocks; a successful one drops them once the file is written. Reclaim kept blocks with `clearBlob`. Without `outputFile`, destroying `artifact.stream` always drops the blocks
   - Returns: `{ model: QVACModelEntry, artifact: QVACDownloadedArtifact }`
     - If `outputFile` provided: `artifact = { path: '/path/to/file' }`
@@ -116,8 +118,10 @@ result.artifact.stream.pipe(fs.createWriteStream('./model.ggml'))
   - `options`:
     - `timeout`: Download timeout in ms (default: 30000)
     - `outputFile`: Optional file path to save directly to disk
+    - `maxRetries`: With `outputFile`, the most attempts for a download that times out, including the first (default: 3, also when `null`; `Infinity` retries until it succeeds; any other value that doesn't convert to a number of at least 1 means one attempt). A timed-out attempt that lifts the peer cap (see `swarm.maxPeers`) gets one more
     - `onProgress`: Callback `({ downloaded, total, cachedBlocks, totalBlocks }) => void`
     - `signal`: `AbortSignal` for cancellation
+    - `linear`: Same as for `downloadModel`; needs `blobBinding.sha256` to continue a partial file
     - `clearBlocksOnCancel`: Same as for `downloadModel`
   - Returns: `{ artifact: { path, totalSize } | { stream, totalSize } }`
 
@@ -318,10 +322,14 @@ node examples/profile-download.js "model/path"
 - `logger`: Logger configuration object
   - `level`: Log level ('debug', 'info', 'warn', 'error')
   - `name`: Logger name for identification
+- `swarm`: Hyperswarm limits. The defaults keep the number of UDP NAT mappings low enough for phone hotspots and carrier NATs; raise them for faster downloads on unrestricted networks.
+  - `maxPeers`: Most peers to stay connected to (default `8`). A download stalled at this cap (an `outputFile` attempt that times out with no new blocks since the previous timeout, or a stream with nothing after half its `timeout`) lifts it to the number of registry peers found (at most `64`) until that download ends, in case none of the connected peers holds the model. Connections made meanwhile stay open until they close, so after a lift the client can stay connected to up to `64` peers.
+  - `maxParallel`: Most peer connections attempted at once (default `3`)
+  - `dhtConcurrency`: Most DHT queries in flight during a lookup (default `3`)
 
 ### Storage Configuration
 
-By default, the client uses a temporary directory created in `os.tmpdir()` with a unique name. Temporary storage is used for replicating registry metadata and is separate from downloaded model files. The temporary storage is not automatically cleaned up on exit and should be manually removed if needed. If you need persistent storage or want to control the location:
+By default, the client uses a temporary directory created in `os.tmpdir()` with a unique name. Temporary storage is used for replicating registry metadata and is separate from downloaded model files. `close()` removes it, and a failed `ready()` removes it itself; it stays if closing the corestore fails, and a process that exits without closing the client leaves it behind. If you need persistent storage or want to control the location:
 
 ```javascript
 const client = new QVACRegistryClient({
@@ -337,15 +345,17 @@ const client = new QVACRegistryClient({
 
 ## Error Handling
 
-The client uses custom error codes in the range 19001-20000. All errors extend `QvacErrorRegistryClient`.
+The client uses custom error codes in the range 19001-20000. Registry errors, including an invalid `swarm` option, are `QvacErrorRegistryClient` instances; invalid download or lookup arguments and cancelled downloads throw a plain `Error`.
 
 ### Error Codes
 
-| Code  | Name              | Description                      | When Thrown                                            |
-| ----- | ----------------- | -------------------------------- | ------------------------------------------------------ |
-| 19001 | FAILED_TO_CONNECT | Connection to registry failed    | Missing core key, network issues during initialization |
-| 19002 | FAILED_TO_CLOSE   | Failed to close registry cleanly | Resource cleanup errors during shutdown                |
-| 19003 | MODEL_NOT_FOUND   | Model not found or invalid       | Model doesn't exist or missing blob binding            |
+| Code  | Name                  | Description                      | When Thrown                                                                              |
+| ----- | --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| 19001 | FAILED_TO_CONNECT     | Connection to registry failed    | Missing core key, network issues during initialization, or a call on a closed client     |
+| 19002 | FAILED_TO_CLOSE       | Failed to close registry cleanly | Resource cleanup errors during shutdown                                                  |
+| 19003 | MODEL_NOT_FOUND       | Model not found or invalid       | Model doesn't exist or missing blob binding                                              |
+| 19004 | INVALID_SWARM_OPTIONS | Invalid `swarm` option           | `swarm` isn't an object, has an unknown key, or a field isn't a positive integer         |
+| 19005 | STORAGE_FULL          | Not enough disk space            | The disk filled up during a download; not retried, and a partial `outputFile` is removed |
 
 ### Error Handling Example
 

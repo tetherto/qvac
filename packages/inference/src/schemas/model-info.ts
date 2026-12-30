@@ -6,7 +6,7 @@ import { decisionInfoSchema } from '@/schemas/decision'
 
 // ============== Model info (catalog) ==============
 
-export const getModelInfoParamsSchema = z.object({
+export const getModelInfoParamsSchema = z.strictObject({
   name: z.string().describe("The model's registry name (as found in QVAC's built-in catalog).")
 })
 
@@ -118,7 +118,7 @@ export type GetModelInfoResponse = z.infer<typeof getModelInfoResponseSchema>
 
 // ============== Loaded model info ==============
 
-export const getLoadedModelInfoParamsSchema = z.object({
+export const getLoadedModelInfoParamsSchema = z.strictObject({
   modelId: z.string()
 })
 

@@ -1,12 +1,10 @@
 import {
   diffusionStreamResponseSchema,
-  renameLegacyDiffusionParams,
+  type DiffusionClientParams,
   type DiffusionStreamRequest,
-  type LegacyDiffusionClientParams,
   type DiffusionStats,
   type RPCOptions
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import { decodeBase64, encodeBase64 } from '@/utils/encoding'
@@ -162,11 +160,8 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(
-  params: LegacyDiffusionClientParams,
-  options?: RPCOptions
-): DiffusionResult {
-  const { initImage, initImages, ...rest } = renameLegacyDiffusionParams(params, warnLegacyKey)
+export function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult {
+  const { initImage, initImages, ...rest } = params
 
   const requestId = generateClientRequestId()
   const request: DiffusionStreamRequest = {

@@ -21,6 +21,8 @@ export interface ParakeetFitRequest extends AsrFitCommon {
   threads?: number
   longFormWindowFrames?: number
   longFormContextFrames?: number
+  /** Projects the Clean Mode load, as parakeetConfig.cleanMode requests it. */
+  cleanMode?: boolean
   /**
    * Nemotron only: the streaming operating point whose live session the
    * projection must also cover. 0 projects the largest allowed one.

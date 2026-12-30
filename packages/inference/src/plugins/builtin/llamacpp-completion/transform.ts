@@ -51,6 +51,8 @@ const NATIVE_KEYS: Partial<Record<keyof LlmConfig, string>> = {
   specDraftNMax: 'spec_draft_n_max',
   specDraftNMin: 'spec_draft_n_min',
   specDraftPMin: 'spec_draft_p_min',
+  specDraftTypeK: 'spec-draft-type-k',
+  specDraftTypeV: 'spec-draft-type-v',
   imageTileMode: 'image_tile_mode',
   imageNoUpscale: 'image_no_upscale',
   mmprojUseGpu: 'mmproj-use-gpu'

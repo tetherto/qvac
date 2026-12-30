@@ -1,5 +1,11 @@
 import type RPC from 'bare-rpc'
-import type { RPCOptions } from '@qvac/inference/surface'
+import {
+  createSessionHandleRecord,
+  endSessionHandle,
+  type RPCOptions,
+  type SessionEndReason,
+  type SessionHandleRecord
+} from '@qvac/inference/surface'
 import { ModelHandleInvalidatedError, SessionInvalidatedError } from '@/utils/errors-client'
 
 /**
@@ -16,8 +22,6 @@ import { ModelHandleInvalidatedError, SessionInvalidatedError } from '@/utils/er
  * sessions that are still open, so it needs no cap: an ended session's record
  * goes away with its handle.
  */
-
-export type SessionEndReason = 'closed' | 'shutdown' | 'crashed' | 'disconnected'
 
 /** The owner's id in errors about its own model handles. It never goes on the wire. */
 export const OWNER_HANDLE_ID = 'owner'
@@ -40,9 +44,7 @@ export interface SessionConnection {
   onLost(listener: () => void): () => void
 }
 
-export interface SessionRecord {
-  readonly sessionId: string
-  readonly opened: Promise<void>
+export interface SessionRecord extends SessionHandleRecord {
   /**
    * Set for a session from `connectSession()`: its requests go over this
    * connection instead of to this process's worker.
@@ -50,7 +52,6 @@ export interface SessionRecord {
   readonly connection?: SessionConnection
   /** Why the open failed; every later call on the handle fails with it. */
   openError: unknown
-  ended: SessionEndReason | undefined
   /**
    * Model ids this session loaded and has not unloaded. Kept after the
    * session ends, so a call naming one of them fails with
@@ -89,11 +90,9 @@ export function createSessionRecord(
   connection?: SessionConnection
 ): SessionRecord {
   const record: SessionRecord = {
-    sessionId,
-    opened,
+    ...createSessionHandleRecord(sessionId, opened),
     ...(connection && { connection }),
     openError: undefined,
-    ended: undefined,
     heldModels: new Set()
   }
   // A session the worker refused never opened: the handle keeps the error for
@@ -108,7 +107,7 @@ export function createSessionRecord(
 
 export function endSession(record: SessionRecord, reason: SessionEndReason): void {
   openSessions.delete(record)
-  if (record.ended === undefined) record.ended = reason
+  endSessionHandle(record, reason)
 }
 
 /**
@@ -135,10 +134,6 @@ export function hasClientSessions(): boolean {
     if (record.openError === undefined && !record.connection) return true
   }
   return false
-}
-
-export function isSessionEnded(record: SessionRecord): boolean {
-  return record.ended !== undefined
 }
 
 /** Binds the session behind a call's options; the handle calls it for every option object it stamps. */

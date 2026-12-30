@@ -10,6 +10,7 @@ import type { AbortSignalLike } from '@/schemas/common'
 import { aggregateEvents } from '@/utils/aggregate-events'
 import { CompletionFailedError, InferenceCancelledError } from '@/errors/index'
 import { dispatchPluginStream } from '@/handlers/plugin-dispatch'
+import { attachRequestProfilingMeta, readRequestProfilingMeta } from '@/profiling/index'
 import { executeToolSearch, TOOL_SEARCH_NAME } from '@/utils/tools/defer'
 import { getRequestRegistry } from '@/runtime/request-context'
 import type { ManagedRequestContext } from '@/runtime/request-registry'
@@ -329,6 +330,7 @@ export async function* handleCompletionOrchestrate(
   const reader = new ToolResultReader(inputStream)
   await using completion = await beginOrchestratedCompletion(request)
   const registry = getRequestRegistry()
+  const profilingMeta = readRequestProfilingMeta(request)
   let turnIndex = 0
   const runTurn: RunTurn = async function* (innerRequest) {
     const first = turnIndex === 0
@@ -342,7 +344,7 @@ export async function* handleCompletionOrchestrate(
       yield* dispatchPluginStream<CompletionStreamRequest, CompletionStreamResponse>(
         innerRequest.modelId,
         'completionStream',
-        { ...innerRequest, requestId: turnId }
+        attachRequestProfilingMeta({ ...innerRequest, requestId: turnId }, profilingMeta)
       )
     } finally {
       unbind()

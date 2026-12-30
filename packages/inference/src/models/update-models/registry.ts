@@ -1,46 +1,63 @@
 import env from 'bare-env'
-import { QVACRegistryClient } from '@qvac/registry-client'
-import { groupShardedModels } from './shards'
-import { groupCompanionSets } from './companions'
-import { keepNewestCoremlBuilds } from './coreml-builds'
+import { QVACRegistryClient, type QVACModelEntry } from '@qvac/registry-client'
 import { processRegistryModel } from './processing'
+import { keepPublishedDeprecated } from './deprecation'
+import { activeEntries, groupRegistryRows } from './grouping'
 import type { CollectOptions, ProcessedModel } from './types'
 import { DEFAULT_REGISTRY_CORE_KEY } from '../../surface'
 
 // Re-export for backward compat
 export { processRegistryModel, extractModelName, toHexString } from './processing'
 
-export async function collectModels(options: CollectOptions = {}): Promise<ProcessedModel[]> {
-  const { showDuplicates = false, noDedup = false } = options
-  const models: ProcessedModel[] = []
+type FindModelsWithDeprecated = (
+  query: object,
+  opts: { includeDeprecated: boolean }
+) => Promise<QVACModelEntry[]>
 
+export async function collectModels(options: CollectOptions = {}): Promise<ProcessedModel[]> {
+  const { showDuplicates = false, noDedup = false, published = [] } = options
+  const entries = groupRegistryRows(await fetchRegistryModels())
+  const activeCatalog = buildActiveCatalog(activeEntries(entries), showDuplicates, noDedup)
+  const retained = keepPublishedDeprecated(entries, activeCatalog, published)
+  if (retained.length > 0) {
+    console.log(`🕰️  Kept ${retained.length} deprecated model(s) with a published constant`)
+  }
+  return [...activeCatalog, ...retained]
+}
+
+async function fetchRegistryModels(): Promise<ProcessedModel[]> {
   const registryCoreKey: string = env['QVAC_REGISTRY_CORE_KEY'] ?? DEFAULT_REGISTRY_CORE_KEY
   const client = new QVACRegistryClient({ registryCoreKey })
 
   try {
     await client.ready()
-
-    const registryModels = await client.findModels({})
-
-    console.log(`📦 Found ${registryModels.length} entries in registry`)
-
-    for (const registryModel of registryModels) {
-      const processed = processRegistryModel(registryModel)
-      if (processed) models.push(processed)
-    }
+    const findModels = client.findModels.bind(client) as FindModelsWithDeprecated
+    const registryModels = await findModels({}, { includeDeprecated: true })
+    console.log(`📦 Found ${registryModels.length} entries in registry, deprecated included`)
+    return processRegistryModels(registryModels)
   } finally {
     await client.close()
   }
+}
 
-  const groupedModels = groupShardedModels(keepNewestCoremlBuilds(models))
-  const withCompanions = groupCompanionSets(groupedModels)
+function processRegistryModels(registryModels: QVACModelEntry[]): ProcessedModel[] {
+  return registryModels.flatMap((registryModel) => {
+    const processed = processRegistryModel(registryModel)
+    return processed ? [processed] : []
+  })
+}
 
+function buildActiveCatalog(
+  models: ProcessedModel[],
+  showDuplicates: boolean,
+  noDedup: boolean
+): ProcessedModel[] {
   if (noDedup) {
     console.log(`\n⏭️  Skipping deduplication (--no-dedup flag set)`)
-    return withCompanions
+    return models
   }
 
-  return deduplicateModels(withCompanions, showDuplicates)
+  return deduplicateModels(models, showDuplicates)
 }
 
 export function deduplicateModels(

@@ -7,6 +7,7 @@ import {
 import { type Expectation, type TestResult } from '@qvac/test-suite'
 import { AbstractModelExecutor } from './abstract-model-executor.js'
 import {
+  sharedRuntimeReplaced,
   sharedRuntimeTests,
   sharedRuntimeTwoCallers
 } from '../../../../catalog/shared-runtime-tests.js'
@@ -74,7 +75,11 @@ export class CallerEvents {
 
 /** Code outside the runtime owner that connects with a session descriptor. */
 export interface Caller {
-  /** Sends one line: a JSON object `{ prompt }` to run a completion with, or `CLOSE`. */
+  /**
+   * Sends one line: `CLOSE`, or a JSON object: `{ prompt }` runs a completion,
+   * `{ watch: true }` opens a readiness watch, `{ heartbeat: true }` makes one
+   * call, and `{ connect }` connects again with that descriptor.
+   */
   send(line: string): void
   /** The next event the caller reports, which must be `expected`. */
   next(expected: string): Promise<CallerEvent>
@@ -92,7 +97,8 @@ export abstract class SharedRuntimeExecutor extends AbstractModelExecutor<
   pattern = /^shared-runtime-/
 
   protected handlers = {
-    [sharedRuntimeTwoCallers.testId]: this.twoCallers.bind(this)
+    [sharedRuntimeTwoCallers.testId]: this.twoCallers.bind(this),
+    [sharedRuntimeReplaced.testId]: this.runtimeReplaced.bind(this)
   } as never
 
   /**
@@ -103,6 +109,109 @@ export abstract class SharedRuntimeExecutor extends AbstractModelExecutor<
 
   /** Worker processes of this process. */
   protected abstract countOwnWorkers(): number
+
+  /** Ends the runtime of this process without warning, as a crash does. */
+  protected abstract endOwnRuntime(): Promise<void>
+
+  // A caller is connected when the owner's runtime ends. Its watch and its next call report the
+  // loss. The owner's next call starts a replacement, which refuses a descriptor of the first
+  // runtime and accepts one minted on itself, from the same caller process.
+  async runtimeReplaced(_params: unknown, _expectation: Expectation): Promise<TestResult> {
+    const callers: Caller[] = []
+    try {
+      const first = await mintSessionToken({ name: 'e2e-first-runtime', grant: [] })
+      const unused = await mintSessionToken({ name: 'e2e-first-runtime-unused', grant: [] })
+
+      const caller = this.startCaller('none', first.descriptor)
+      callers.push(caller)
+      const connected = await caller.next('connected')
+      if (connected['runtimeId'] !== first.runtimeId) {
+        return {
+          passed: false,
+          output: `the caller's session names runtime ${String(connected['runtimeId'])}, the owner's token ${first.runtimeId}`
+        }
+      }
+      caller.send(JSON.stringify({ watch: true }))
+      await caller.next('watching')
+
+      await this.endOwnRuntime()
+      // Every model the owner had loaded went with the runtime.
+      this.resources.forgetAll()
+
+      const stopped = await caller.next('stopped')
+      if (
+        stopped['reason'] !== 'runtime-disconnected' ||
+        stopped['recoverable'] !== false ||
+        stopped['runtimeId'] !== first.runtimeId
+      ) {
+        return {
+          passed: false,
+          output: `the caller's readiness watch ended with ${JSON.stringify(stopped)}, expected a runtime ${first.runtimeId} that stopped with reason runtime-disconnected and is not recoverable`
+        }
+      }
+      caller.send(JSON.stringify({ heartbeat: true }))
+      const lost = (await caller.next('heartbeat'))['error'] as Record<string, unknown> | undefined
+      if (lost?.['className'] !== 'SessionInvalidatedError' || lost['reason'] !== 'disconnected') {
+        return {
+          passed: false,
+          output: `a call on the lost session was not refused as disconnected: ${JSON.stringify(lost)}`
+        }
+      }
+
+      // The owner's next call starts the replacement.
+      const second = await mintSessionToken({ name: 'e2e-second-runtime', grant: [] })
+      if (second.runtimeId === first.runtimeId) {
+        return { passed: false, output: `the replacement kept runtime id ${first.runtimeId}` }
+      }
+
+      caller.send(JSON.stringify({ connect: unused.descriptor }))
+      const stale = (await caller.next('connectFailed'))['error'] as Record<string, unknown>
+      if (
+        stale['className'] !== 'EndpointConnectFailedError' &&
+        stale['className'] !== 'SessionTokenRejectedError'
+      ) {
+        return {
+          passed: false,
+          output: `an unused descriptor of the first runtime was not refused: ${JSON.stringify(stale)}`
+        }
+      }
+
+      caller.send(JSON.stringify({ connect: second.descriptor }))
+      const reconnected = await caller.next('connected')
+      if (
+        reconnected['runtimeId'] !== second.runtimeId ||
+        reconnected['sessionId'] !== second.sessionId
+      ) {
+        return {
+          passed: false,
+          output: `the caller did not get the session of the replacement's token: ${JSON.stringify(reconnected)}`
+        }
+      }
+      caller.send(JSON.stringify({ heartbeat: true }))
+      const answered = await caller.next('heartbeat')
+      if (answered['error'] !== undefined) {
+        return {
+          passed: false,
+          output: `a call on the replacement failed: ${JSON.stringify(answered['error'])}`
+        }
+      }
+
+      caller.send('CLOSE')
+      if ((await caller.next('closed'))['workers'] !== 0) {
+        return { passed: false, output: 'the caller process started a worker of its own' }
+      }
+
+      return {
+        passed: true,
+        output:
+          `the caller lost runtime ${first.runtimeId} with reason runtime-disconnected, was refused ` +
+          `with ${String(stale['className'])} for a descriptor of that runtime, and connected to its ` +
+          `replacement ${second.runtimeId} with a new one`
+      }
+    } finally {
+      for (const caller of callers) await caller.stop()
+    }
+  }
 
   // The owner loads one model. Two callers connect with a token each: one may run
   // completions and does so on the owner's model; the other has an empty grant and is refused.

@@ -191,13 +191,13 @@ End-to-end trace of a single `classifier.classify(buffer)` call:
 | GGUF weights file missing                   | `ImageClassifier._load` (JS)                  | `Error("MobileNet GGUF weights not found at: …")` |
 | GGUF `mobilenet.num_classes` mismatch       | `MobileNetGraph::loadWeights` (C++)           | `StatusError(InvalidArgument)` — "does not match the addon's compiled-in class count" |
 | Compute graph output shape mismatch         | `MobileNetGraph::buildGraph` (C++)            | `StatusError(InternalError)` — defence-in-depth, never seen in practice |
-| `ggml_backend_graph_compute` non-success    | `ClassificationModel::process` (C++)          | `StatusError(InternalError)` |
+| `ggml_backend_graph_compute` non-success    | `ClassificationModel::load` warm-up or `process` (C++) | `StatusError(InternalError)` |
 
 All errors are wrapped by the existing `qvac-lib-inference-addon-cpp`
 error infrastructure and reach the caller as structured JS Errors. Native
 code never aborts on bad input — this is validated by the error-case
 integration tests in `test/integration/error-cases.test.js` and by the
-preprocessor / model unit tests in `test/unit/*.cpp`.
+preprocessor and model tests in the pinned Fabric `engines/vision/test/unit/` directory.
 
 ## MegaLoc error paths
 

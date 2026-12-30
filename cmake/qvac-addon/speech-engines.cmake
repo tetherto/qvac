@@ -40,6 +40,41 @@ function(qvac_addon_speech_engines)
   endforeach()
 endfunction()
 
+# Qwen3-TTS runs its talker on Fabric's libllama and its speaker encoder, code
+# predictor and waveform decoder on libmtmd. Both are in the shared
+# @qvac/fabric runtime, so tts-cpp gets their headers as `llama` and `mtmd`,
+# as it gets ggml's. The engine needs the Qwen3-TTS generation API of libmtmd
+# (ABI 2, with transcript-conditioned cloning), which older runtimes lack; the
+# headers ship with the runtime they were built with, so they tell.
+# Only an addon that sets QVAC_SPEECH_TTS_QWEN3 before
+# qvac_addon_speech_engines(tts) builds it.
+macro(qvac_addon_speech_fabric_mtmd)
+  get_target_property(_qvac_fabric_include_dirs qvac-fabric::headers INTERFACE_INCLUDE_DIRECTORIES)
+  set(_qvac_fabric_mtmd_abi FALSE)
+  foreach(_qvac_fabric_include_dir IN LISTS _qvac_fabric_include_dirs)
+    set(_qvac_fabric_mtmd_header "${_qvac_fabric_include_dir}/llama/mtmd/mtmd.h")
+    if(EXISTS "${_qvac_fabric_mtmd_header}")
+      file(STRINGS "${_qvac_fabric_mtmd_header}" _qvac_fabric_mtmd_marker
+        REGEX "mtmd_gen_audio_supports_reference_transcript")
+      if(_qvac_fabric_mtmd_marker)
+        set(_qvac_fabric_mtmd_abi TRUE)
+      endif()
+    endif()
+  endforeach()
+  if(NOT _qvac_fabric_mtmd_abi)
+    message(FATAL_ERROR
+      "Qwen3-TTS needs an @qvac/fabric whose libmtmd has the Qwen3-TTS "
+      "generation API (ABI 2); the installed one does not. Install a newer "
+      "@qvac/fabric.")
+  endif()
+  if(NOT TARGET llama)
+    add_library(llama ALIAS qvac-fabric::headers)
+  endif()
+  if(NOT TARGET mtmd)
+    add_library(mtmd ALIAS qvac-fabric::headers)
+  endif()
+endmacro()
+
 function(qvac_addon_speech_engine engine source_dir binary_dir)
   if(engine STREQUAL "whisper")
     set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -68,12 +103,45 @@ function(qvac_addon_speech_engine engine source_dir binary_dir)
     set(${prefix}_CCACHE OFF)
     set(${prefix}_USE_SYSTEM_GGML ON)
     set(${prefix}_COREML ${APPLE})
+    if(engine STREQUAL "tts" AND QVAC_SPEECH_TTS_QWEN3)
+      qvac_addon_speech_fabric_mtmd()
+      set(TTS_CPP_QWEN3_TTS ON)
+    endif()
     set(PARAKEET_FORWARD_GGML_LOG OFF)
     set(AUDIOGEN_MINIMAX_COREML OFF)
     if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
       set(AUDIOGEN_MINIMAX_COREML ON)
     endif()
     add_subdirectory("${source_dir}/${engine}" "${binary_dir}/${engine}" EXCLUDE_FROM_ALL)
+  elseif(engine STREQUAL "conversation")
+    # Use the packaged llama and common headers with the shared Fabric runtime.
+    if(NOT TARGET llama)
+      add_library(llama ALIAS qvac-fabric::headers)
+    endif()
+    get_target_property(fabric_includes qvac-fabric::headers INTERFACE_INCLUDE_DIRECTORIES)
+    find_path(fabric_common_include chat.h
+      PATHS ${fabric_includes} PATH_SUFFIXES common
+      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
+    set(fabric_chat_header "${fabric_common_include}/chat.h")
+    set(conversation_chat_header "${source_dir}/../../common/chat.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${fabric_chat_header}" "${conversation_chat_header}")
+    file(SHA256 "${fabric_chat_header}" fabric_chat_hash)
+    file(SHA256 "${conversation_chat_header}" conversation_chat_hash)
+    if(NOT fabric_chat_hash STREQUAL conversation_chat_hash)
+      message(FATAL_ERROR
+        "Build @qvac/fabric from the revision in speech-source.json for the conversation chat ABI")
+    endif()
+    add_library(qvac-conversation-common INTERFACE)
+    target_link_libraries(qvac-conversation-common INTERFACE qvac-fabric::headers)
+    target_include_directories(qvac-conversation-common INTERFACE "${fabric_common_include}")
+    add_library(llama-common ALIAS qvac-conversation-common)
+    set(CONVERSATION_BUILD_ADAPTERS ON)
+    # The audio target is gated with the CLI. EXCLUDE_FROM_ALL keeps the
+    # executable itself out of the addon build.
+    set(CONVERSATION_BUILD_EXECUTABLES ON)
+    set(CONVERSATION_BUILD_TESTS OFF)
+    add_subdirectory("${source_dir}/conversation" "${binary_dir}/conversation" EXCLUDE_FROM_ALL)
   else()
     message(FATAL_ERROR "Unknown speech engine: ${engine}")
   endif()

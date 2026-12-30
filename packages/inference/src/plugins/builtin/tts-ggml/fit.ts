@@ -171,6 +171,9 @@ export function ttsFitRequest(load: FitLoad): FitRequestPlan {
     case 'moss-speech':
       return { unknown: 'MOSS-Speech has no fitter' }
 
+    case 'qwen3-tts':
+      return { unknown: 'Qwen3-TTS has no fitter' }
+
     default: {
       const s3genPath = artifacts['s3genPath']
       if (s3genPath === undefined) {

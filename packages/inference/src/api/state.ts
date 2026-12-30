@@ -1,5 +1,5 @@
 import { send } from '@/dispatch'
-import type { LifecycleState } from '@/schemas/index'
+import type { LifecycleState, RPCOptions } from '@/schemas/index'
 import { InvalidResponseError } from '@/errors/index'
 
 /**
@@ -22,8 +22,8 @@ import { InvalidResponseError } from '@/errors/index'
  *   await resume();
  * }
  */
-export async function state(): Promise<LifecycleState> {
-  const response = await send({ type: 'state' })
+export async function state(options?: RPCOptions): Promise<LifecycleState> {
+  const response = await send({ type: 'state' }, options)
   if (response.type !== 'state') {
     throw new InvalidResponseError('state')
   }

@@ -20,4 +20,5 @@ struct RenderOverrides {
   // whose answer opens a block before the JSON (see `isInklingTemplate`);
   // every other template gets the sampler-side OUTPUT_FORMAT grammar alone.
   std::optional<std::string> jsonSchema;
+  bool continueFinalMessage = false;
 };

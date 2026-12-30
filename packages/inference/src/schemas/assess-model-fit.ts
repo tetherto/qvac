@@ -58,7 +58,7 @@ export type TtsFitWorkload = z.infer<typeof ttsFitWorkloadSchema>
  * Each source resolves to the registry's weightless description of the
  * artifact, or to the file itself where it is already on disk.
  */
-export const modelFitCandidateSchema = z.object({
+export const modelFitCandidateSchema = z.strictObject({
   transcriptionWorkload: transcriptionFitWorkloadSchema
     .optional()
     .describe('MOSS fit-only workload. Required for a MOSS verdict; does not configure loading.'),
@@ -83,7 +83,7 @@ export const modelFitCandidateSchema = z.object({
     .describe('The config `loadModel` would be given, including any companion model sources.')
 })
 
-export const assessModelFitInputSchema = z.object({
+export const assessModelFitInputSchema = z.strictObject({
   models: z
     .array(modelFitCandidateSchema)
     .min(1)

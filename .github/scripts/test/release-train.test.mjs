@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   changelogSection,
@@ -426,4 +428,32 @@ test('repackMismatches reports a package that cannot be packed, such as one with
   assert.deepEqual(repackMismatches(projects, noDist, () => 'aaa'), [
     '@qvac/sdk@0.24.2: packages/sdk/dist is empty; build it first',
   ])
+})
+
+// The checkout keeps no credentials, so the tag step must hand git the token
+// itself, and must not write it into the repository's config.
+test('the tag step gives git the job token without writing it to the config', (t) => {
+  const workflow = readFileSync(join(repoRoot, '.github/workflows/release-train.yml'), 'utf8')
+  const step = workflow.split('      - name: Tag\n')[1].split('\n\n')[0]
+  const run = step.split('        run: |\n')[1].split('\n').map((line) => line.slice(10)).join('\n')
+  const cwd = mkdtempSync(join(tmpdir(), 'qvac-train-tag-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const repo = join(cwd, 'repo')
+  const bin = join(cwd, 'bin')
+  assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0)
+  spawnSync('mkdir', [bin])
+  // Stands in for release-train.mjs: records the header git would send.
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\ngit config --get http.https://github.com/.extraheader > "$SEEN"\n')
+  chmodSync(join(bin, 'node'), 0o755)
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', run], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', MOVED: '[]', TOKEN: 'fake-token', SEEN: join(cwd, 'seen') },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:fake-token').toString('base64')}`
+  assert.equal(readFileSync(join(cwd, 'seen'), 'utf8').trim(), header)
+  const config = readFileSync(join(repo, '.git/config'), 'utf8')
+  assert.doesNotMatch(config, /extraheader|AUTHORIZATION/i)
+  assert.ok(!config.includes(Buffer.from('x-access-token:fake-token').toString('base64')))
 })

@@ -20,7 +20,11 @@ import {
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { downloadModelFromHttp } from '@/handlers/load-model/http'
+import {
+  downloadModelFromHttp,
+  getHttpModelCachePath,
+  isStorageFullError
+} from '@/handlers/load-model/http'
 import { downloadModelFromHyperdrive } from '@/handlers/load-model/hyperdrive'
 import { downloadModelFromRegistry } from '@/handlers/load-model/registry'
 import { getExplicitRegistryMetadata } from '@/handlers/load-model/registry-metadata'
@@ -50,6 +54,7 @@ import {
 } from '@/errors/index'
 import { validateAndJoinPath } from '@/utils/path-security'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
+import { getRunDir } from '@/runtime/app-storage'
 import { getEngineLogger } from '@/logging/index'
 import {
   holdModelsWhileResolving,
@@ -192,10 +197,12 @@ export async function resolveFallbackModel(
 }
 
 // Registry download with optional fallback. A user-initiated cancel always
-// propagates. On any other primary failure: a fallback is taken when present;
-// otherwise a known model surfaces a neutral error and an unknown one rethrows.
+// propagates. On any other primary failure: a fallback is taken when present, unless
+// the disk is full and the fallback would download to it; otherwise a known model
+// surfaces a neutral error and an unknown one rethrows.
 export async function resolveRegistryModel(params: {
   hasFallback: boolean
+  fallbackFillsDisk?: () => Promise<boolean>
   isKnownModel: boolean
   downloadPrimary: () => Promise<ResolveResult>
   resolveFallback: () => Promise<ResolveResult>
@@ -207,14 +214,17 @@ export async function resolveRegistryModel(params: {
     if (error instanceof InferenceCancelledError || error instanceof DownloadCancelledError) {
       throw error
     }
-    if (params.hasFallback) {
+    const skipFallback = isStorageFullError(error) && (await params.fallbackFillsDisk?.()) === true
+    if (params.hasFallback && !skipFallback) {
       return params.resolveFallback()
     }
-    const isCorrectnessError =
+    // A full disk is not a network problem, so it gets no "pass a fallbackSrc" advice.
+    const isLocalError =
       error instanceof ChecksumValidationFailedError ||
       error instanceof ModelNotFoundError ||
-      error instanceof ModelFileNotFoundError
-    if (params.isKnownModel && !isCorrectnessError) {
+      error instanceof ModelFileNotFoundError ||
+      isStorageFullError(error)
+    if (params.isKnownModel && !isLocalError) {
       throw params.buildUnreachableError(error)
     }
     throw error
@@ -223,6 +233,26 @@ export async function resolveRegistryModel(params: {
 
 function isHttpSource(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://')
+}
+
+// A local or cached fallback writes nothing. An HTTP download goes to the models folder,
+// which can be on another disk than the registry store, so it may still fit.
+async function fallbackFillsSameDisk(fallbackSrc: string): Promise<boolean> {
+  if (!isHttpSource(fallbackSrc)) return false
+  try {
+    await fsPromises.access(getHttpModelCachePath(fallbackSrc))
+    return false
+  } catch {}
+  try {
+    const [models, registry] = await Promise.all([
+      fsPromises.stat(getModelsCacheDir()),
+      fsPromises.stat(getRunDir())
+    ])
+    return models.dev === registry.dev
+  } catch {
+    // An HTTP download stops on a full disk, so trying it costs little.
+    return false
+  }
 }
 
 /** The HTTP downloader fetches any URL, a trailing slash or `.mlmodelc` included, as one file. */
@@ -373,6 +403,8 @@ async function resolveModelPathInner(
 
     const resolved = await resolveRegistryModel({
       hasFallback: fallbackSrc !== undefined,
+      fallbackFillsDisk: () =>
+        fallbackSrc === undefined ? Promise.resolve(false) : fallbackFillsSameDisk(fallbackSrc),
       isKnownModel: modelMetadata !== undefined,
       downloadPrimary: async () => {
         const result = await downloadForOwnChecksum(expectedChecksum, hooks, (downloadHooks) =>

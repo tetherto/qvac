@@ -7,6 +7,8 @@ SECURITY.md
 ci/validator.cjs
 ci/e2e-inference.mjs
 ci/e2e-test-suite.mjs
+# npm writes this lockfile; under its fixture name Prettier would reformat it
+ci/browser-smoke/package-lock.fixture.json
 
 # User documentation: MDX for the docs site, checked by docs/website
 docs/users/

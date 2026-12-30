@@ -33,7 +33,9 @@ Use this package directly when you build against the addon-level Bare API.
 - **Live streaming:** Whisper splits live audio into utterances with Silero
   VAD, and Parakeet keeps one native session open for the whole stream, with
   native end-of-turn from EOU models. Whisper streaming timestamps and segment
-  ids count from the start of the session, not from each utterance. See
+  ids count from the start of the session, not from each utterance; with
+  `no_timestamps`, segment `start` and `end` are `0` and caption mode adds no
+  time tags. See
   [Streaming](docs/streaming.md) and
   [Whisper timestamps](docs/whisper.md#timestamps-and-segment-ids).
 - **Speaker diarization:** Sortformer (four speakers) and Nemotron 3
@@ -61,7 +63,7 @@ Use this package directly when you build against the addon-level Bare API.
 | Engine | Models | Task | Guide |
 | --- | --- | --- | --- |
 | Whisper (`whisper`) | GGML `.bin` checkpoints from tiny to large-v3-turbo, plus the Silero VAD model | Multilingual transcription, translation to English, VAD-segmented live capture | [Whisper](docs/whisper.md) |
-| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
+| Parakeet (`parakeet`) | Parakeet TDT, CTC, Unified and EOU, TranscribePsy EU and EU-sub, TranscribePsy 2 with Clean Mode, Indic Conformer CTC; Sortformer and Nemotron 3 Diarization | Low-latency streaming ASR, native end-of-turn detection, diarization of up to eight speakers | [Parakeet](docs/parakeet.md) |
 | MOSS-Transcribe-Diarize (`moss-transcribe`) | One MOSS-Transcribe-Diarize GGUF | One-pass transcription of whole recordings with speaker labels, timestamps and hotwords (Spanish and Chinese) | [MOSS-Transcribe-Diarize](docs/moss-transcribe.md) |
 
 The addon loads models from local paths and never downloads them: stage them
@@ -216,6 +218,159 @@ npm test
 
 Building from source needs CMake, a C++20 compiler and vcpkg; see
 [Development](docs/development.md) for the prerequisites, tests and benchmarks.
+
+### Experimental speech conversation build
+
+Desktop prebuilds include Fabric's speech-to-speech engine, and Android and iOS
+prebuilds do not. Pass `-D ASR_BUILD_CONVERSATION=OFF` to `bare-make generate`
+to leave it out of a desktop build. Build `@qvac/fabric` from the revision in
+[`speech-source.json`](../../cmake/qvac-addon/speech-source.json), the source
+every ASR build uses, so its headers and host prebuild provide the matching
+chat ABI. The `run-cpp-addon-tests` stage builds
+the matching Fabric runtime and runs the model-free conversation suite on ARM64 macOS.
+
+Run `npm run test:integration:conversation` from this package with
+`QVAC_ASR_CONVERSATION_ADDON` set to the absolute path of the resulting
+`.bare` file. On Windows, set `QVAC_FABRIC_BACKENDS_DIR` to a directory
+containing only the Fabric CPU backend DLLs before starting Bare. The
+prototype rejects a loaded Vulkan device in CPU mode because the LLM can
+schedule Vulkan work even with zero GPU layers. For a CPU round trip, set the
+following variables to local files.
+
+| Variable | Input |
+| --- | --- |
+| `QVAC_ASR_CONVERSATION_ASR` | TranscribePsy EU GGUF |
+| `QVAC_ASR_CONVERSATION_LLM` | BotPsy 0.8B GGUF |
+| `QVAC_ASR_CONVERSATION_TTS` | Supertonic 3 GGUF |
+| `QVAC_ASR_CONVERSATION_PCM` | Raw mono 16 kHz float32 little-endian speech, up to 30 seconds |
+
+The experimental native verb `runConversationTurn()` accepts a recorded turn
+and returns its transcript, reply, and synthesized PCM. Recorded requests accept an ordinary `Float32Array` and
+reject additional requests while one recorded turn is pending. Both recorded and
+live requests accept `useGpu: true` for GPU inference across the three models.
+The optional `llmGpuLayers` controls layer offload and must be positive in GPU
+mode. The default is zero for CPU mode and 999 for GPU mode.
+Both modes accept the optional `ttsPace` values `slow`, `moderate`, and `fast`.
+
+Build with `-D ASR_CONVERSATION_TEST_HOOKS=ON` to run the simulated interruption
+and delayed-startup lifecycle tests. On Windows, set
+`QVAC_ASR_CONVERSATION_VULKAN_DLL` to the path of the Fabric Vulkan backend DLL
+to also verify that the CPU override wins when Vulkan is visible in the
+working directory. Set `QVAC_ASR_CONVERSATION_GPU_BACKENDS_DIR` to a directory
+with the Fabric CPU and GPU backends to also test inference with the models above.
+
+#### Talk through the JavaScript binding
+
+With the addon, model and backend variables from the setup above, run
+`bare examples/conversation-mic.js`. Wait for **Ready. Listening now.**, then
+speak and pause. In a terminal, `You:` updates while you speak and `Bot:` grows
+as the reply is generated. Redirected output contains the finished lines.
+The addon detects the end of your turn and plays the reply as it is synthesized.
+Start speaking during a reply to interrupt it.
+The models and conversation history stay loaded until you press Ctrl+C.
+
+Set `QVAC_ASR_CONVERSATION_TTS_PACE=fast` for quicker Supertonic speech. Use
+`slow` or `moderate` to change the cadence, or leave it unset for the model's
+default pace. The setting also applies to recorded audio.
+
+To use the GPU for speech recognition, language generation, and speech synthesis,
+set `QVAC_ASR_CONVERSATION_GPU=1` and point `QVAC_FABRIC_BACKENDS_DIR` to a directory
+with the Fabric CPU and GPU backends. Audio capture, playback, and voice activity
+detection run on the CPU. The model backends may also schedule unsupported
+operations on the CPU. For LLM-only offload, set
+`QVAC_ASR_CONVERSATION_LLM_GPU_LAYERS=99` with `QVAC_ASR_CONVERSATION_GPU` unset.
+
+The live session uses the default microphone and speakers. Set
+`QVAC_ASR_CONVERSATION_CAPTURE_DEVICE` and `QVAC_ASR_CONVERSATION_PLAYBACK_DEVICE`
+to select by numeric index. Set `QVAC_ASR_CONVERSATION_VAD` to a local Silero
+GGML model to improve speech detection in noisy environments.
+
+For a separate recorded-audio smoke test, run
+`bare examples/conversation-mic.js --file speech.wav` with `ffmpeg` and
+`ffplay` on PATH. The input must be a local file.
+
+Desktop hosts can run `examples/conversation-events.js` under Bare for the live
+JSON event stream and device listing. `openLiveConversation()` accepts
+`emitInputLevel` and optional `captureOutputPath` and `replyOutputPath` WAV paths.
+Use distinct files when setting both recording paths. The capture file contains
+accepted user turns. The reply file contains audio submitted for playback. Stop
+the session to finalize both files.
+
+#### Conversation settings, tools and AmphionLive
+
+Both `runConversationTurn()` and `openLiveConversation()` accept these optional
+settings:
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `systemPrompt` | Fabric's voice-assistant prompt | Replaces the system prompt |
+| `asrLanguage` | `auto` | Recognition language |
+| `ttsLanguage`, `ttsVoice` | `en`, model default | Synthesis language and voice |
+| `llmTemperature`, `llmTopP`, `llmTopK`, `llmRepeatPenalty`, `llmSeed` | Fabric defaults | Sampling |
+| `llmMaxTokens`, `llmContextTokens` | 768, 4096 | Spoken-reply and context limits |
+| `llmReasoning` | `false` | Bounded private reasoning on templates that support it |
+
+The binding applies Fabric's limits before any model loads:
+
+- `llmTopP` must be above 0 and at most 1.
+- `llmTopK` must be an integer from 1 to 1000.
+- `llmRepeatPenalty` must be from 1 to 2.
+- `llmContextTokens` must be at least 128.
+- `llmMaxTokens` must be less than `llmContextTokens`, defaults included. With
+  `llmReasoning`, it must be less by more than the 80-token reasoning reserve.
+
+A live session also accepts:
+
+- `tools`: up to 16 `{ name, description, parameters, readOnly }` entries, where
+  `parameters` is a JSON object schema as a string.
+  - Names are unique and use at most 64 letters, digits, `_` or `-`.
+  - The names, descriptions and `parameters` of all tools are limited to 32 KiB
+    together.
+  - Fabric validates the schema and the model's arguments.
+
+  When the model calls a tool, the session emits
+  `{"type":"tool_call","id","name","arguments"}` with the arguments as a JSON
+  string. Answer it with `respondLiveConversationTool(session, id, result)`,
+  where `result` is a string of at most 24 KiB. Generation waits for the
+  answer. An interruption or `stopLiveConversation()` ends the wait without a
+  result. After that, the call's `tool_call` event is dropped if it was not
+  polled yet, and the verb returns `false` for its id, as for any id that is
+  not waiting.
+- `amphionLiveEncoderModelPath` and `amphionLiveYieldModelPath`: the
+  Fabric-converted Nemotron streaming encoder and AmphionLive yield head. With
+  both set, a learned barge-in model decides whether speech during a reply
+  interrupts it, so coughs, humming and backchannels do not. See the Fabric
+  conversation README for the conversion. `amphionLiveBackend` (default `cpu`)
+  and `amphionLiveYieldThreshold` (default 0.005, above 0 and below 1) tune it.
+- `playbackBargeInMs` (default 0, at most 5000), `interruptionSpeechMs`
+  (default 200, at least 1) and `speechVadThreshold` (default 0.6, above 0 and
+  below 1) tune the interruption gates.
+
+Speech during a reply interrupts it through two gates:
+
+- **Duration gate.** Speech interrupts once it lasts long enough.
+  - The length is 200 ms. With `speechVadModelPath` set, it is
+    `interruptionSpeechMs` instead, so without that model
+    `interruptionSpeechMs` has no effect.
+  - A positive `playbackBargeInMs` raises the length to at least that many
+    milliseconds when the speech starts while the reply is audible.
+- **Learned gate.** With AmphionLive, speech interrupts once the yield score
+  reaches `amphionLiveYieldThreshold` after 60 ms of speech.
+  - While the reply is audible, the learned gate alone decides, which ignores
+    coughs, humming and backchannels.
+  - The duration gate also applies if `playbackBargeInMs` is positive, or if
+    AmphionLive falls behind the microphone. Speech can then interrupt even
+    when its learned score stays below the threshold.
+
+`speechVadThreshold` is the speech probability the `speechVadModelPath`
+classifier needs before a frame counts as speech. It has no effect without
+that model.
+
+`examples/conversation-mic.js` registers a `get_current_time` tool when
+`QVAC_ASR_CONVERSATION_TOOLS=1`, enables AmphionLive when
+`QVAC_ASR_CONVERSATION_AMPHIONLIVE_ENCODER` and
+`QVAC_ASR_CONVERSATION_AMPHIONLIVE_YIELD` are set, and takes a
+`QVAC_ASR_CONVERSATION_SYSTEM_PROMPT`.
 
 ## License
 

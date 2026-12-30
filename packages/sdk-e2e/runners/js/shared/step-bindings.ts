@@ -36,6 +36,7 @@ import {
   ocr,
   rerank,
   resume,
+  setHuggingFaceToken,
   state,
   suspend,
   textToSpeech,
@@ -178,6 +179,8 @@ const CALLS: Record<string, (params: never) => Promise<unknown>> = {
   cancel: (params) => cancel(params),
   deleteCache: (params) => deleteCache(params),
   downloadAsset: async (params) => ({ path: await downloadAsset(params) }),
+  setHuggingFaceToken: (params: never) =>
+    setHuggingFaceToken((params as unknown as { token: string | null }).token),
   getSystemResources: (params) => getSystemResources(params),
   heartbeat: () => heartbeat(),
   suspend: async () => {

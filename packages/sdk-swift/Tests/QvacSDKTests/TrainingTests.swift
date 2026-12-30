@@ -7,9 +7,7 @@ import Testing
         let progress = """
             {"type":"finetune:progress","modelId":"m1","isTrain":true,"loss":null,"lossUncertainty":null,\
             "accuracy":null,"accuracyUncertainty":null,"globalSteps":3,"currentEpoch":0,"currentBatch":3,\
-            "totalBatches":10,"elapsedMs":30,"etaMs":70,"is_train":true,"loss_uncertainty":null,\
-            "accuracy_uncertainty":null,"global_steps":3,"current_epoch":0,"current_batch":3,\
-            "total_batches":10,"elapsed_ms":30,"eta_ms":70}
+            "totalBatches":10,"elapsedMs":30,"etaMs":70}
             """
         let transport = FakeTransport(replies: [[progress, #"{"type":"finetune","status":"COMPLETED"}"#]])
         let client = QvacClient(transport: transport)

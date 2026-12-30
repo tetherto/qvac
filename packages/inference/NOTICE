@@ -63,6 +63,10 @@ Third-Party Model Licenses
 
   abot-world-0-5b-lf-dit-q8_0
     https://huggingface.co/acvlab/ABot-World-0-5B-LF
+  AmphionLive-1.0-0.6B-Thinker-BF16
+    https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B
+  AmphionLive-1.0-0.6B-Thinker-Q8_0
+    https://huggingface.co/AmphionLive/AmphionLive-1.0-0.6B
   audio8-codec-decoder-f16
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   audio8-codec-encoder-f16
@@ -80,7 +84,13 @@ Third-Party Model Licenses
   coremldata
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   coremldata
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  coremldata
+    https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub
+  coremldata
     https://huggingface.co/qvac/TranscribePsy-250M-EU
+  coremldata
+    https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
   cosyvoice3-campplus-f32
     https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512
   cosyvoice3-flow-bf16
@@ -184,7 +194,13 @@ Third-Party Model Licenses
   model
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   model
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  model
+    https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub
+  model
     https://huggingface.co/qvac/TranscribePsy-250M-EU
+  model
+    https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
   moss-codec-decoder-f16
     https://huggingface.co/OpenMOSS-Team/MOSS-TTS
   moss-codec-encoder-f16
@@ -219,6 +235,12 @@ Third-Party Model Licenses
     https://huggingface.co/lerobot/pi05_base
   pt-base-ggml-model-f16
     https://huggingface.co/mariana-coelho-9/whisper-base-pt
+  Qwen-Qwen3-TTS-12Hz-0.6B-Base-GGUF-llama.cpp
+    https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-0.6B-Base-GGUF-llama.cpp
+  Qwen-Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF-llama.cpp
+    https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF-llama.cpp
+  Qwen-Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF-llama.cpp
+    https://huggingface.co/Flexan/Qwen-Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF-llama.cpp
   Qwen3-0.6B-GGUF
     https://huggingface.co/unsloth/Qwen3-0.6B-GGUF
   Qwen3-1.7B-GGUF
@@ -235,6 +257,8 @@ Third-Party Model Licenses
     https://huggingface.co/Qwen/Qwen3-8B-GGUF
   Qwen3-Embedding-0.6B-Q8_0
     https://huggingface.co/Qwen/Qwen3-Embedding-0.6B
+  Qwen3-TTS-12Hz-1.7B-Base-GGUF
+    https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF
   Qwen3-VL-2B-Instruct-GGUF
     https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF
   Qwen3.5-0.8B-GGUF
@@ -278,7 +302,9 @@ Third-Party Model Licenses
   Qwen3.8-Flash-Next-DFlash2-GGUF
     https://huggingface.co/incoai/Qwen3.8-Flash-Next-DFlash2-GGUF
   Qwen4-35B-A3B-GGUF
-    https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF
+    https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF
+  rtmdet-ins-m-coco-f16
+    https://huggingface.co/LibreYOLO/LibreRTMDetm-seg
   ru-base-ggml-model-f16
     https://huggingface.co/CheeLi03/whisper-base-rus-8
   ru-tiny-ggml-model-f16
@@ -295,6 +321,8 @@ Third-Party Model Licenses
     https://huggingface.co/HuggingFaceVLA/smolvla_libero
   SmolVLM2-500M-Video-Instruct-GGUF
     https://huggingface.co/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF
+  Swift-Qwen4-35B-A3B-GGUF
+    https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GGUF
   Ternary-Bonsai-2-27B-gguf
     https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf
   Ternary-Bonsai-2.5-27B-GGUF
@@ -305,6 +333,16 @@ Third-Party Model Licenses
     https://huggingface.co/qvac/TranscribePsy-250M-EU-sub-coreml
   TranscribePsy-250M-EU-sub-gguf
     https://huggingface.co/qvac/TranscribePsy-250M-EU-sub-gguf
+  transcribepsy2-0.6b-cleanmode-f16
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  transcribepsy2-0.6b-cleanmode-q4_0-imat
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  transcribepsy2-0.6b-cleanmode-q5_0-imat
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  TranscribePsy2-0.6B-ggufs
+    https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs
+  TranscribePsy2-250M-EU-sub-ggufs
+    https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs
   TranslatePsy-AfriNano
     https://huggingface.co/qvac/TranslatePsy-AfriNano
   TranslatePsy-AfriSLM-0.8B-Q4-GGUF
@@ -360,7 +398,13 @@ Third-Party Model Licenses
   weight
     https://huggingface.co/Audio8/Audio8-TTS-Preview-0.6b
   weight
+    https://huggingface.co/qvac/TranscribePsy2-0.6B
+  weight
+    https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub
+  weight
     https://huggingface.co/qvac/TranscribePsy-250M-EU
+  weight
+    https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
 
 --- bsd-3-clause (BSD 3-Clause License) ---
 
@@ -526,10 +570,8 @@ Third-Party Model Licenses
     https://huggingface.co/aware-ai/whisper-base-german
   DeepSeek-V4-Flash-0731-GGUF
     https://huggingface.co/unsloth/DeepSeek-V4-Flash-0731-GGUF
-  DeepSeek-V4.1-Flash-1017-GGUF
-    https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF
-  DeepSeek-V4.1-Flash-1017-Q4_K_M-00001-of-00008
-    https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017
+  DeepSeek-V4.1-Flash-1214-GGUF
+    https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF
   es-tiny-ggml-model-f16
     https://huggingface.co/JaepaX/whisper-tiny-es
   ggml-indictrans2-en-indic-1B-f16
@@ -578,6 +620,8 @@ Third-Party Model Licenses
     https://huggingface.co/ACE-Step/Ace-Step1.5
   pt-tiny-ggml-model-f16
     https://huggingface.co/DavyCosta701/whisper-tiny-pt-bpra
+  taef2
+    https://huggingface.co/madebyollin/taef2
   taesd
     https://huggingface.co/gpustack/stable-diffusion-v2-1-GGUF
   taesdxl
@@ -959,7 +1003,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-env
   bare-events@2.10.3
     https://github.com/holepunchto/bare-events
-  bare-fs@4.8.8
+  bare-fs@4.10.0
     https://github.com/holepunchto/bare-fs
   bare-gpu-info@0.1.4
     https://github.com/holepunchto/bare-gpu-info
@@ -1011,7 +1055,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/bare-url
   bare-zlib@1.4.2
     https://github.com/holepunchto/bare-zlib
-  blind-relay@1.6.1
+  blind-relay@1.6.3
     https://github.com/holepunchto/blind-relay
   compact-encoding@3.7.1
     https://github.com/holepunchto/compact-encoding
@@ -1035,13 +1079,13 @@ JavaScript Dependencies
     https://github.com/holepunchto/hypercore-id-encoding
   hypercore-stats@2.6.0
     https://github.com/holepunchto/hypercore-stats
-  hypercore-storage@3.5.0
+  hypercore-storage@3.6.0
     https://github.com/holepunchto/hypercore-storage
   hyperdb@6.11.2
     https://github.com/holepunchto/hyperdb
   hyperdht-address@1.1.1
     https://github.com/holepunchto/hyperdht-address
-  hyperdht-stats@1.11.1
+  hyperdht-stats@1.12.0
     https://github.com/holepunchto/hyperdht-stats
   hyperdispatch@1.6.0
     https://github.com/holepunchto/hyperdispatch
@@ -1118,7 +1162,7 @@ JavaScript Dependencies
 
 --- mit (MIT License) ---
 
-  @noble/hashes@2.5.0
+  @noble/hashes@2.5.1
     https://github.com/paulmillr/noble-hashes
   base64-js@1.5.1
     https://github.com/beatgammit/base64-js
@@ -1126,7 +1170,7 @@ JavaScript Dependencies
     https://github.com/mafintosh/big-sparse-array
   binary-stream-equals@1.0.0
     https://github.com/mafintosh/binary-stream-equals
-  bogon@1.3.0
+  bogon@1.3.1
     https://github.com/mafintosh/bogon
   buffer@6.0.3
     https://github.com/feross/buffer
@@ -1136,7 +1180,7 @@ JavaScript Dependencies
     https://github.com/holepunchto/corestore
   debounceify@1.1.0
     https://github.com/mafintosh/debounceify
-  dht-rpc@6.31.0
+  dht-rpc@6.31.1
     https://github.com/holepunchto/dht-rpc
   fast-fifo@1.3.2
     https://github.com/mafintosh/fast-fifo
@@ -1150,7 +1194,7 @@ JavaScript Dependencies
     https://github.com/mafintosh/generate-string
   hyperbee@2.27.3
     https://github.com/holepunchto/hyperbee
-  hypercore@11.41.4
+  hypercore@11.43.0
     https://github.com/holepunchto/hypercore
   hypercore-crypto@3.7.0
     https://github.com/mafintosh/hypercore-crypto

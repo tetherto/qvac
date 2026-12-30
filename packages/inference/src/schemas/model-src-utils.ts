@@ -16,7 +16,7 @@ const addonSchema = z.union([modelTypeInputSchema, z.literal('vad'), z.literal('
 export const MODEL_SOURCE_URI_HINT =
   'a local file path, an HTTP(S) URL, or a `registry://` / `pear://` URI'
 
-export const modelDescriptorSchema = z.object({
+export const modelDescriptorSchema = z.strictObject({
   src: z.string().describe(`Location of the model file: ${MODEL_SOURCE_URI_HINT}.`),
   name: z
     .string()
@@ -32,6 +32,15 @@ export const modelDescriptorSchema = z.object({
     .describe('Registry-relative path to the model (set for registry-backed models).'),
   registrySource: z.string().optional().describe('Registry source identifier, e.g. `huggingface`.'),
   blobCoreKey: z.string().optional().describe('Hyperdrive blob core key for the model file.'),
+  blobBlockOffset: z
+    .number()
+    .optional()
+    .describe('Starting block offset of the model file in the blob.'),
+  blobBlockLength: z.number().optional().describe('Number of blocks occupied by the model file.'),
+  blobByteOffset: z
+    .number()
+    .optional()
+    .describe('Starting byte offset of the model file within its block.'),
   blobIndex: z
     .number()
     .optional()
@@ -51,7 +60,9 @@ export const modelDescriptorSchema = z.object({
     ),
   addon: addonSchema
     .optional()
-    .describe('Inference addon / capability category this model belongs to.')
+    .describe('Inference addon / capability category this model belongs to.'),
+  quantization: z.string().optional().describe('Quantization identifier, e.g. `Q4_K_M`.'),
+  params: z.string().optional().describe('Parameter-count label for the model, e.g. `7B`.')
 })
 
 export const modelSrcInputSchema = z.union([z.string(), modelDescriptorSchema])

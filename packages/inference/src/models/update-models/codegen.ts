@@ -1,5 +1,5 @@
 import { addDistinguishingTags, addFilenameTokens, baseExportName } from './naming'
-import type { ProcessedModel } from './types'
+import type { DeprecationNotice, ProcessedModel } from './types'
 
 // Published names that were renamed, each mapped to the constant for the file
 // it loaded before the rename. Generated as deprecated exports. No catalog
@@ -40,6 +40,19 @@ function catalogAliasSpecifier(modulePath: string) {
   return ['@', '/', modulePath].join('')
 }
 
+function docText(value: string): string {
+  return value.replace(/\*\//g, '* /').replace(/\s+/g, ' ').trim()
+}
+
+export function deprecationDoc(notice: DeprecationNotice | undefined): string {
+  if (!notice) return ''
+  const instead = notice.replacement
+    ? `Use \`${assertExportName(notice.replacement)}\`.`
+    : 'Deprecated in the model registry.'
+  const reason = notice.reason ? ` ${docText(notice.reason)}` : ''
+  return `/** @deprecated ${instead}${reason} */\n`
+}
+
 function jsString(value: string): string {
   return JSON.stringify(value)
 }
@@ -70,12 +83,14 @@ interface NamedEntry {
  */
 export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & { name: string })[] {
   const named = new Map<ProcessedModel, NamedEntry>()
-  const exported = models.filter((m) => !m.isCompanionOnly)
+  const retained = models.filter(isRetainedDeprecated)
+  const exported = models.filter((m) => !m.isCompanionOnly && !isRetainedDeprecated(m))
 
-  nameTier(exported, new Set(), named)
+  nameTier(exported, new Set(), named, retained)
+  keepRetainedNames(retained, named)
   nameTier(
     models.filter((m) => m.isCompanionOnly),
-    new Set(exported.map((m) => named.get(m)!.name)),
+    new Set([...exported, ...retained].map((m) => named.get(m)!.name)),
     named
   )
 
@@ -83,29 +98,82 @@ export function nameCatalogModels(models: ProcessedModel[]): (ProcessedModel & {
   return models.map((m) => ({ ...m, name: named.get(m)!.name }))
 }
 
-function nameTier(
-  tier: ProcessedModel[],
-  taken: ReadonlySet<string>,
+export function nameActiveExports(
+  activeCatalog: ProcessedModel[],
+  retained: readonly ProcessedModel[]
+): Map<ProcessedModel, string> {
+  const named = new Map<ProcessedModel, NamedEntry>()
+  nameTier(
+    activeCatalog.filter((m) => !m.isCompanionOnly),
+    new Set(),
+    named,
+    retained
+  )
+  return new Map([...named].map(([model, entry]) => [model, entry.name]))
+}
+
+function isRetainedDeprecated(model: ProcessedModel): boolean {
+  return model.deprecation !== undefined && model.name !== undefined
+}
+
+function keepRetainedNames(
+  retained: ProcessedModel[],
   named: Map<ProcessedModel, NamedEntry>
 ): void {
-  const bases = tier.map((m) => ({
-    model: m,
-    ...baseExportName({
-      path: m.registryPath,
-      engine: m.engine,
-      name: m.modelName,
-      quantization: m.quantization,
-      params: m.params,
-      tags: m.tags
-    })
-  }))
+  for (const model of retained) {
+    named.set(model, { name: model.name!, fromPath: false })
+  }
+}
+
+function baseNameOf(model: ProcessedModel): { name: string; fromPath: boolean } {
+  return baseExportName({
+    path: model.registryPath,
+    engine: model.engine,
+    name: model.modelName,
+    quantization: model.quantization,
+    params: model.params,
+    tags: model.tags
+  })
+}
+
+function tagsApartFrom(model: ProcessedModel, retained: ProcessedModel): boolean {
+  const { name } = baseNameOf(model)
+  return (
+    model.modelId !== retained.modelId ||
+    addDistinguishingTags(name, model.quantization, model.tags, [retained.tags]) !== name
+  )
+}
+
+function groupSharers(
+  bases: readonly { model: ProcessedModel; name: string }[]
+): Map<string, ProcessedModel[]> {
   const sharersByName = new Map<string, ProcessedModel[]>()
   for (const { model, name } of bases) {
     sharersByName.set(name, [...(sharersByName.get(name) ?? []), model])
   }
+  return sharersByName
+}
+
+function sharersThatTagApart(
+  model: ProcessedModel,
+  sharers: readonly ProcessedModel[],
+  unnamedSharers: readonly ProcessedModel[]
+): ProcessedModel[] {
+  return sharers.filter((other) => !unnamedSharers.includes(other) || tagsApartFrom(model, other))
+}
+
+function nameTier(
+  tier: ProcessedModel[],
+  taken: ReadonlySet<string>,
+  named: Map<ProcessedModel, NamedEntry>,
+  unnamedSharers: readonly ProcessedModel[] = []
+): void {
+  const bases = tier.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharerBases = unnamedSharers.map((m) => ({ model: m, ...baseNameOf(m) }))
+  const sharersByName = groupSharers([...bases, ...sharerBases])
 
   for (const { model, name, fromPath } of bases) {
-    const sharers = sharersByName.get(name)!
+    const sharers = sharersThatTagApart(model, sharersByName.get(name)!, unnamedSharers)
     if (fromPath || (sharers.length === 1 && !taken.has(name))) {
       named.set(model, { name, fromPath })
       continue
@@ -208,7 +276,7 @@ function generateFileContentWithNames(
     .map((m) => {
       const i = modelsWithNames.indexOf(m)
       const exportName = assertExportName(m.name)
-      return `export const ${exportName} = {
+      return `${deprecationDoc(m.deprecation)}export const ${exportName} = {
   name: ${jsString(exportName)},
   src: \`registry://\${models[${i}].registrySource}/\${models[${i}].registryPath}\`,
   registryPath: models[${i}].registryPath,

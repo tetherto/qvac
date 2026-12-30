@@ -10,7 +10,7 @@ import { ModelType } from '@/schemas/model-types'
 // field missing one shows up as a property without `description` here.
 //
 // The schemas checked are the single source of truth in
-// MODEL_CONFIG_SCHEMA_BY_TYPE — the same map tools (the CLI's `qvac configure`)
+// MODEL_CONFIG_SCHEMA_BY_TYPE — the same map tools (the CLI's `qvac sdk configure`)
 // read to render field docs. Its `satisfies Record<...>` type already forces a
 // new model type to be added, so this file only has to prove the described-ness
 // of the surface and that no type was silently exempted at runtime.

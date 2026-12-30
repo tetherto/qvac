@@ -2,6 +2,7 @@ import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { getClientLogger } from '@/logging'
 import {
   completionStreamResponseSchema,
+  withWireToolCalls,
   type CompletionClientParams,
   type CompletionEvent,
   type CompletionFinal,
@@ -12,11 +13,8 @@ import {
   type Tool,
   type ToolCallEvent,
   type ToolCallWithCall,
-  type RPCOptions,
-  type CamelCaseCompletionParams,
-  renameLegacyCompletionParams
+  type RPCOptions
 } from '@qvac/inference/surface'
-import { warnLegacyKey } from '@/utils/legacy-keys'
 import { CompletionFailedError, InferenceCancelledError } from '@/utils/errors-server'
 import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
 import { validateTools, type ToolHandlerMap, type ToolInput } from '@/utils/tool-helpers'
@@ -100,6 +98,9 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  *     back will miss the cache. Push the canonical string unchanged.
  *   - `cacheableAssistantContent` is omitted on tool-call turns - those
  *     can't be auto-cached today.
+ *   - Send the turn's reasoning back with it as `reasoning:
+ *     final.assistantReasoning`. Models whose chat templates keep past
+ *     reasoning (such as Qwen 4) then see it; the cache key ignores it.
  * @returns A CompletionRun — consume via `events` / `final`.
  * @example
  * ```typescript
@@ -139,10 +140,6 @@ type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
  * ```
  */
 export function completion(params: CompletionParams): CompletionRun {
-  return runCompletion(renameLegacyCompletionParams(params, warnLegacyKey))
-}
-
-function runCompletion(params: CamelCaseCompletionParams<CompletionParams>): CompletionRun {
   // Stable identity for this run, generated client-side so it's
   // available synchronously the moment we return — before the first
   // network round-trip and therefore before the user could possibly
@@ -234,7 +231,10 @@ function runCompletion(params: CamelCaseCompletionParams<CompletionParams>): Com
       const request: CompletionStreamRequest = {
         type: 'completionStream',
         modelId: params.modelId,
-        history: params.history.map((message) => ({ ...message, content: message.content ?? '' })),
+        history: params.history.map((message) => ({
+          ...withWireToolCalls(message),
+          content: message.content ?? ''
+        })),
         kvCache: params.kvCache,
         prefill: params.prefill,
         seedFrom: params.seedFrom,

@@ -11,7 +11,6 @@ const { builtinModules } = require('node:module')
 
 const PACKAGE_ROOT = path.resolve(__dirname, '..', '..')
 const PACKAGE_NAME = '@qvac/translation-nmtcpp'
-const FABRIC_PACKAGE_ROOT = path.join(PACKAGE_ROOT, '..', 'fabric')
 const PATCHED_BROTLI_BASELINE = '61d7eaeb094a6acbc23d9c2e54de9208175fda47'
 const NPM_COMMAND = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const BARE_COMMAND = process.platform === 'win32' ? 'bare.cmd' : 'bare'
@@ -68,16 +67,7 @@ function run(command, args, cwd) {
   return result.stdout
 }
 
-function packTarball(packageRoot, packDestination) {
-  const output = run(
-    NPM_COMMAND,
-    ['pack', '--json', '--ignore-scripts', '--pack-destination', packDestination],
-    packageRoot
-  )
-  return JSON.parse(output)[0]
-}
-
-function installTarball(consumerRoot, tarballPath, fabricTarballPath) {
+function installTarball(consumerRoot, tarballPath) {
   fs.mkdirSync(consumerRoot)
   fs.writeFileSync(
     path.join(consumerRoot, 'package.json'),
@@ -93,7 +83,6 @@ function installTarball(consumerRoot, tarballPath, fabricTarballPath) {
       '--no-audit',
       '--no-fund',
       '--no-package-lock',
-      ...(fabricTarballPath ? [fabricTarballPath] : []),
       tarballPath
     ],
     consumerRoot
@@ -309,18 +298,19 @@ test('packed tarball preserves the public package contract', () => {
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'translation-package-'))
 
   try {
-    const packed = packTarball(PACKAGE_ROOT, temporaryRoot)
+    const packOutput = run(
+      NPM_COMMAND,
+      ['pack', '--json', '--ignore-scripts', '--pack-destination', temporaryRoot],
+      PACKAGE_ROOT
+    )
+    const [packed] = JSON.parse(packOutput)
     const packedFiles = packed.files.map((entry) => entry.path)
     const packedFileSet = new Set(packedFiles)
     REQUIRED_FILES.forEach((filePath) => assert.ok(packedFileSet.has(filePath), filePath))
 
     const consumerRoot = path.join(temporaryRoot, 'consumer')
     const tarballPath = path.join(temporaryRoot, packed.filename)
-    // A Fabric version introduced alongside the addon may not be on npm yet.
-    const fabricTarballPath = fs.existsSync(path.join(FABRIC_PACKAGE_ROOT, 'package.json'))
-      ? path.join(temporaryRoot, packTarball(FABRIC_PACKAGE_ROOT, temporaryRoot).filename)
-      : undefined
-    installTarball(consumerRoot, tarballPath, fabricTarballPath)
+    installTarball(consumerRoot, tarballPath)
 
     const installedRoot = path.join(consumerRoot, 'node_modules', '@qvac', 'translation-nmtcpp')
     const packageJson = JSON.parse(

@@ -537,6 +537,14 @@ export function parseIndexStatus(params: unknown): string {
   return parsed.data.namespace
 }
 
+const compactSchema = z.object({ storage: z.boolean().optional() }).strict().optional()
+
+export function parseCompact(params: unknown): boolean {
+  const parsed = compactSchema.safeParse(params)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  return parsed.data?.storage === true
+}
+
 export function parseDropNamespace(params: unknown): string {
   const parsed = dropSchema.safeParse(params)
   if (!parsed.success) throw invalidInput(parsed.error)

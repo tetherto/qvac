@@ -50,6 +50,8 @@ export const SDK_CLIENT_ERROR_CODES = {
   BUNDLE_FAILED: 50621,
   BUNDLE_TARGET_NOT_INSTALLED: 50622,
   BUNDLE_TARGET_UNSUPPORTED: 50623,
+  UNKNOWN_CAPABILITY: 50624,
+  NATIVE_DEPENDENCY_CONFLICT: 50626,
 
   // Profiler Errors (50,800-50,899)
   PROFILER_INVALID_CAPACITY: 50800
@@ -255,6 +257,16 @@ const clientErrorDefinitions: ErrorCodesMap = {
     ) =>
       `The ${target} target needs ${packageName} ${requiredRange}; found ${installedVersion}. ` +
       `Upgrade ${packageName} and run the bundle again.`
+  },
+  [SDK_CLIENT_ERROR_CODES.UNKNOWN_CAPABILITY]: {
+    name: 'UNKNOWN_CAPABILITY',
+    message: (unknown: string, known: string) =>
+      `No built-in plugin provides ${unknown}. Built-in capability IDs: ${known}`
+  },
+  [SDK_CLIENT_ERROR_CODES.NATIVE_DEPENDENCY_CONFLICT]: {
+    name: 'NATIVE_DEPENDENCY_CONFLICT',
+    message: (conflicts: string) =>
+      `Native addons that an app holds one copy of differ between workers:\n${conflicts}`
   },
 
   // Profiler Errors (50,800-50,899)

@@ -1,6 +1,7 @@
 .vs/
 build/
 build-fuzz/
+build-fuzz-source/
 node_modules/
 config.cmake
 .idea/

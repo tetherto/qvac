@@ -288,6 +288,31 @@ std::function<void(const std::string&)> outputCallback(
       };
 }
 
+// Same payload as JsTokenLogprobsOutputHandler in AddonJs.hpp.
+TokenLogprobsCallback logprobsCallback(int handle, int jobId) {
+  return [handle, jobId](const TokenLogprobs& logprobs) {
+    const auto entry = [](const TokenLogprob& token) {
+      return json{
+          {"id", token.id}, {"text", token.text}, {"logprob", token.logprob}};
+    };
+    json payload = entry(logprobs.token);
+    payload["type"] = "token_logprobs";
+    payload["topLogprobs"] = json::array();
+    for (const TokenLogprob& token : logprobs.top) {
+      payload["topLogprobs"].push_back(entry(token));
+    }
+    const std::string text =
+        payload.dump(-1, ' ', false, json::error_handler_t::replace);
+    qvac_web_emit(
+        handle,
+        jobId,
+        "Logprobs",
+        sizeof("Logprobs") - 1,
+        text.data(),
+        static_cast<int>(text.size()));
+  };
+}
+
 void emitError(int handle, int jobId, const std::exception& error) {
   const std::string payload = errorJson(error).dump();
   qvac_web_emit(
@@ -432,7 +457,9 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_validate_fit(
     const char* path, const char* config, int hasMinCtxSize, double minCtxSize,
     int hasMarginBytes, double marginBytes) {
   try {
-    const common_params params = normalizeFitLoad(path, parseConfig(config));
+    std::optional<GdnDeferredLease> gdnDeferredLease;
+    const common_params params =
+        normalizeFitLoad(path, parseConfig(config), gdnDeferredLease);
     std::optional<std::string> reason = fitUnknownReason(
         params,
         hasMinCtxSize != 0 ? std::optional<double>{minCtxSize} : std::nullopt,
@@ -558,6 +585,8 @@ qvac_web_run(int handle, int jobId, const char* messages) {
           if (stop)
             model.cancel();
         };
+    if (prompt.generationParams.top_logprobs.has_value())
+      prompt.logprobsCallback = logprobsCallback(handle, jobId);
     model.process(std::any(std::move(prompt)));
     const std::string payload = statsJson(model.runtimeStats()).dump();
     qvac_web_emit(
@@ -629,6 +658,12 @@ qvac_web_submit(int handle, int jobId, int isBatch, const char* data) {
             item["messages"], index < media.size() && !media[index].empty());
         if (index < media.size())
           prependMedia(prompt, std::move(media[index]));
+        if (prompt.generationParams.top_logprobs.has_value()) {
+          throw qvac_errors::StatusError(
+              qvac_errors::general_error::InvalidArgument,
+              "generationParams.top_logprobs is not supported in a batch "
+              "run()");
+        }
         prompt.outputCallback = outputCallback(handle, jobId, promptId);
         prompts.push_back(std::move(prompt));
       }
@@ -638,6 +673,8 @@ qvac_web_submit(int handle, int jobId, int isBatch, const char* data) {
       if (!media.empty())
         prependMedia(prompt, std::move(media.front()));
       prompt.outputCallback = outputCallback(handle, jobId);
+      if (prompt.generationParams.top_logprobs.has_value())
+        prompt.logprobsCallback = logprobsCallback(handle, jobId);
       prompts.push_back(std::move(prompt));
     }
     if (media.size() > prompts.size()) {

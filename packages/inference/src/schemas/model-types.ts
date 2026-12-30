@@ -24,6 +24,8 @@ export const ModelType = {
   ggmlVla: 'ggml-vla',
   ggmlImageEmbedding: 'ggml-image-embedding',
   ggmlStereoDepth: 'ggml-stereo-depth',
+  ggmlObjectPose: 'ggml-object-pose',
+  ggmlInstanceSegmentation: 'ggml-instance-segmentation',
   ggmlClassification: 'ggml-classification'
 } as const
 

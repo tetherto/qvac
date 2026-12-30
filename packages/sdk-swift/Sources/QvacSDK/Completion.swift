@@ -23,6 +23,9 @@ public struct QvacMessage: Sendable {
     public let toolCallId: String?
     public let toolName: String?
     public let parts: [QvacContentPart]
+    /// An assistant turn's reasoning (`QvacCompletionFinal.reasoning`). Templates
+    /// that keep past reasoning render it; it is not part of the auto-cache key.
+    public let reasoning: String?
 
     private init(
         role: QvacRole,
@@ -30,7 +33,8 @@ public struct QvacMessage: Sendable {
         toolCalls: [QvacToolCall] = [],
         toolCallId: String? = nil,
         toolName: String? = nil,
-        parts: [QvacContentPart] = []
+        parts: [QvacContentPart] = [],
+        reasoning: String? = nil
     ) {
         self.role = role
         self.content = content
@@ -38,6 +42,7 @@ public struct QvacMessage: Sendable {
         self.toolCallId = toolCallId
         self.toolName = toolName
         self.parts = parts
+        self.reasoning = reasoning
     }
 
     public static func system(_ content: String) -> QvacMessage {
@@ -52,8 +57,10 @@ public struct QvacMessage: Sendable {
         QvacMessage(role: .user, content: "", parts: parts)
     }
 
-    public static func assistant(_ content: String, toolCalls: [QvacToolCall] = []) -> QvacMessage {
-        QvacMessage(role: .assistant, content: content, toolCalls: toolCalls)
+    public static func assistant(
+        _ content: String, toolCalls: [QvacToolCall] = [], reasoning: String? = nil
+    ) -> QvacMessage {
+        QvacMessage(role: .assistant, content: content, toolCalls: toolCalls, reasoning: reasoning)
     }
 
     public static func tool(_ content: String, toolCallId: String? = nil, toolName: String? = nil) -> QvacMessage {
@@ -329,6 +336,8 @@ public struct QvacCompletionFinal: Sendable {
     /// cached chat. Nil when the turn made tool calls.
     public let cacheableAssistantContent: String?
     public let stopReason: String?
+    /// This turn's reasoning, to send back as the next history turn's `reasoning`.
+    public let reasoning: String?
 }
 
 /// The completion was cancelled; `partial` holds what was generated before.
@@ -702,14 +711,34 @@ func finishCompletion(
     if let error = done?.error { throw QvacFeatureError(message: error) }
     let raw = done?.rawFullText ?? text
     let stopReason = terminalStopReason ?? done?.stopReason
+    let cacheable = calls.isEmpty ? cacheableContent(raw) : nil
+    // The captured thinking is the parser's own split: every reasoning block,
+    // made calls left out. A turn ending inside an open think block has its
+    // calls or its promoted answer in that block, and the captured thinking
+    // holds them too, so only closed raw blocks count then. Without
+    // captureThinking the raw blocks are read; the content keeps their tags.
+    let promotedAnswer = cacheable == "" && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && text.range(of: "^\\s*<think>", options: [.regularExpression, .caseInsensitive]) == nil
+    let closedOnly = !calls.isEmpty || promotedAnswer
+    // Gemma 4 and Harmony frame reasoning in channels: a <think> there is text.
+    let channelFramed = raw.range(of: "^\\s*<think>", options: [.regularExpression, .caseInsensitive]) == nil
+        && channelThinkingOpeners.contains { raw.contains($0) }
+    let openTail = !channelFramed && raw.replacingOccurrences(
+        of: "<think>[\\s\\S]*?</think>", with: "", options: [.regularExpression, .caseInsensitive]
+    ).range(of: "<think>", options: .caseInsensitive) != nil
+    let extracted = assistantReasoning(raw, closedOnly: closedOnly)
+    let captured = thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+    let reasoning = !captured.isEmpty && !(closedOnly && openTail) ? captured
+        : extracted.isEmpty ? nil : extracted
     let final = QvacCompletionFinal(
         text: text,
         thinking: thinking.isEmpty ? nil : thinking,
         toolCalls: calls,
         stats: stats,
         rawFullText: raw,
-        cacheableAssistantContent: calls.isEmpty ? cacheableContent(raw) : nil,
-        stopReason: stopReason)
+        cacheableAssistantContent: cacheable,
+        stopReason: stopReason,
+        reasoning: reasoning)
     if stopReason != "cancelled", events.isEmpty {
         throw QvacFeatureError(message: "Completion '\(requestId)' ended without events")
     }
@@ -750,6 +779,40 @@ func cacheableContent(_ raw: String) -> String {
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+private let channelThinkingOpeners = ["<|channel>thought", "<|channel|>analysis<|message|>"]
+private let thinkBody = try! NSRegularExpression(
+    pattern: #"<think>([\s\S]*?)(?:</think>|\z)"#, options: [.caseInsensitive])
+private let closedThinkBody = try! NSRegularExpression(
+    pattern: #"<think>([\s\S]*?)</think>"#, options: [.caseInsensitive])
+// The run of think blocks a turn opens with; a later <think> is answer text.
+private let leadingThink = try! NSRegularExpression(
+    pattern: #"^(?:\s*<think>[\s\S]*?(?:</think>|\z))+"#, options: [.caseInsensitive])
+
+// The bodies of a raw turn's think (or Inkling thinking) blocks, in order, by the
+// JS SDK's rules. `closedOnly` leaves out an unclosed trailing block.
+func assistantReasoning(_ raw: String, closedOnly: Bool = false) -> String {
+    let text = raw as NSString
+    let range = NSRange(location: 0, length: text.length)
+    var bodies: [String] = []
+    if raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage) {
+        for match in inklingMarkup.matches(in: raw, range: range) {
+            let kind = match.range(at: 1)
+            if kind.location != NSNotFound, text.substring(with: kind) == "thinking" {
+                bodies.append(text.substring(with: match.range(at: 2)))
+            }
+        }
+    } else {
+        let head = leadingThink.firstMatch(in: raw, range: range).map { text.substring(with: $0.range) } ?? ""
+        let headText = head as NSString
+        let headRange = NSRange(location: 0, length: headText.length)
+        for match in (closedOnly ? closedThinkBody : thinkBody).matches(in: head, range: headRange) {
+            bodies.append(headText.substring(with: match.range(at: 1)))
+        }
+    }
+    return bodies.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }.joined(separator: "\n\n")
+}
+
 extension QvacMessage {
     var wire: CompletionStreamRequestHistoryItem {
         CompletionStreamRequestHistoryItem(
@@ -757,6 +820,7 @@ extension QvacMessage {
             content: parts.isEmpty ? .variant1(content) : .variant2(parts.map(\.wire)),
             toolCalls: toolCalls.isEmpty
                 ? nil : toolCalls.map { .init(id: $0.id, name: $0.name, arguments: $0.arguments) },
+            reasoning: role == .assistant ? reasoning : nil,
             toolCallId: toolCallId,
             toolName: toolName)
     }

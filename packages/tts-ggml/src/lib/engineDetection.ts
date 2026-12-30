@@ -15,6 +15,7 @@ import {
   ENGINE_MOSS_SPEECH,
   ENGINE_PARLER,
   ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
   isEngineType,
   type EngineType,
@@ -44,6 +45,10 @@ import {
 } from "./engines/mossSpeech";
 import { findParlerInDir, resolveParlerModelPaths } from "./engines/parler";
 import {
+  hasQwen3TtsModelDir,
+  resolveQwen3TtsModelPaths,
+} from "./engines/qwen3tts";
+import {
   hasSupertonicModelDir,
   resolveSupertonicModelPaths,
 } from "./engines/supertonic";
@@ -64,7 +69,8 @@ export function detectEngineType(
   if (engine != null && engine !== "") {
     throw new Error(
       "tts-ggml: 'engine' option must be 'chatterbox', 'supertonic', " +
-        `'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech' or 'pocket' (got '${String(engine)}')`,
+        "'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech', " +
+        `'pocket' or 'qwen3-tts' (got '${String(engine)}')`,
     );
   }
   return (
@@ -88,6 +94,7 @@ function engineFromExplicitFiles(files: NormalizedFiles): EngineType | undefined
   if (files.mossBackbone || files.mossCodecDecoder) return ENGINE_MOSS;
   if (files.mossSoundEffect) return ENGINE_MOSS_SFX;
   if (files.mossSpeechModel || files.mossSpeechCodec) return ENGINE_MOSS_SPEECH;
+  if (files.qwen3TtsModel || files.qwen3TtsCodec) return ENGINE_QWEN3_TTS;
   return undefined;
 }
 
@@ -102,6 +109,7 @@ function engineFromModelDir(modelDir: string): EngineType | undefined {
   if (findQuantRankedGguf(modelDir, MOSS_DIALOGUE_BACKBONE_RE)) return ENGINE_MOSS;
   if (findQuantRankedGguf(modelDir, MOSS_SFX_RE)) return ENGINE_MOSS_SFX;
   if (findQuantRankedGguf(modelDir, MOSS_SPEECH_RE)) return ENGINE_MOSS_SPEECH;
+  if (hasQwen3TtsModelDir(modelDir)) return ENGINE_QWEN3_TTS;
   if (fileExistsSafe(path.join(modelDir, POCKET_FLOW_LM))) return ENGINE_POCKET;
   return undefined;
 }
@@ -147,6 +155,8 @@ export function resolveModelPaths(
       return { ...shared, ...resolveMossSoundEffectModelPaths(files) };
     case ENGINE_MOSS_SPEECH:
       return { ...shared, ...resolveMossSpeechModelPaths(files) };
+    case ENGINE_QWEN3_TTS:
+      return { ...shared, ...resolveQwen3TtsModelPaths(files) };
     default:
       return { ...shared, ...resolveChatterboxModelPaths(files) };
   }

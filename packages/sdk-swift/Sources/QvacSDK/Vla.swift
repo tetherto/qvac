@@ -5,6 +5,7 @@ extension QvacClient {
 }
 
 public struct QvacVlaHparams: Sendable, Hashable {
+    public let architecture: String?
     public let chunkSize: Int
     public let actionDim: Int
     public let maxActionDim: Int
@@ -81,7 +82,8 @@ public struct QvacVla: Sendable {
 
     /// Predicts a chunk of actions. Each image is a preprocessed camera
     /// frame, `state` the robot's state, and `tokens` with `mask` the
-    /// tokenized instruction.
+    /// tokenized instruction. Diffusion Policy takes no instruction, so pass
+    /// empty `tokens` and `mask`.
     public func run(
         modelId: String,
         images: [[Float]],
@@ -96,7 +98,6 @@ public struct QvacVla: Sendable {
         guard imgWidth > 0, imgHeight > 0 else {
             throw QvacFeatureError(message: "VLA image width and height must be positive")
         }
-        guard !tokens.isEmpty else { throw QvacFeatureError(message: "VLA tokens must not be empty") }
         var params: [String: JSONValue] = [
             "type": "vlaRun",
             "modelId": .string(modelId),
@@ -236,6 +237,7 @@ private func validateCameraCount(_ count: Int?) throws {
 
 private func vlaHparams(_ object: [String: JSONValue]) throws -> QvacVlaHparams {
     let value = QvacVlaHparams(
+        architecture: object["architecture"]?.stringValue,
         chunkSize: try requiredInt(object, "chunkSize"),
         actionDim: try requiredInt(object, "actionDim"),
         maxActionDim: try requiredInt(object, "maxActionDim"),

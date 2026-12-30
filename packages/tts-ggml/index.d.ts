@@ -6,8 +6,8 @@ import type * as PublicTypes from "./lib/types";
 import type { InferenceState, RunStreamingOptions, SentenceStreamChunkMeta, SentenceStreamOptions, TextStreamInput, TTSGgmlOptions, TTSOutputChunk, TTSRunInput, VoiceControlsCatalog } from "./lib/types";
 /**
  * GGML-backed TTS via the `tts-cpp` library. Wraps the chatterbox,
- * supertonic, parler, cosyvoice3, audio8 and moss engines behind a single
- * engine-agnostic JavaScript surface. Engine type is auto-detected from
+ * supertonic, parler, cosyvoice3, audio8, moss, pocket and qwen3-tts engines
+ * behind a single engine-agnostic JavaScript surface. Engine type is auto-detected from
  * `files` or selected explicitly with `engine`.
  *
  * Owns a persistent native engine: model weights and voice-conditioning
@@ -27,6 +27,7 @@ declare class TTSGgml {
     static readonly ENGINE_MOSS_SFX = "moss-sfx";
     static readonly ENGINE_MOSS_SPEECH = "moss-speech";
     static readonly ENGINE_POCKET = "pocket";
+    static readonly ENGINE_QWEN3_TTS = "qwen3-tts";
     opts: object;
     exclusiveRun: boolean;
     logger: object;

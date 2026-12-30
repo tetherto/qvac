@@ -1,4 +1,3 @@
-import { randomUUID } from 'bare-crypto'
 import type {
   CapabilityReadiness,
   ModelReadiness,
@@ -11,6 +10,7 @@ import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
 import { getAllModelIds, getModelEntry } from '@/runtime/model-registry'
 import { getLifecycleState } from '@/runtime/runtime-lifecycle'
 import { notifyReadinessChanged, notifyReadinessClosed } from '@/runtime/readiness-events'
+import { getRuntimeId, resetRuntimeId, startRuntimeId } from '@/runtime/runtime-id'
 
 /** Failed and unloaded entries kept so a caller that polls after the change still sees why. */
 const MAX_ENDED_MODELS = 32
@@ -23,7 +23,6 @@ interface ModelRecord {
   changedAt: number
 }
 
-let runtimeId: string | null = null
 const loading = new Map<string, ModelRecord & { count: number }>()
 const ended = new Map<string, ModelRecord>()
 const readySince = new Map<string, number>()
@@ -32,7 +31,7 @@ const unloading = new Map<string, { modelType: string; changedAt: number }>()
 
 /** Starts a new runtime identity. Called when the engine initializes. */
 export function startReadiness(): void {
-  runtimeId = randomUUID()
+  startRuntimeId()
   loading.clear()
   ended.clear()
   readySince.clear()
@@ -42,17 +41,12 @@ export function startReadiness(): void {
 
 /** Ends every readiness watch and forgets this runtime's model history. Called on engine close. */
 export function stopReadiness(): void {
-  runtimeId = null
+  resetRuntimeId()
   loading.clear()
   ended.clear()
   readySince.clear()
   unloading.clear()
   notifyReadinessClosed()
-}
-
-export function getRuntimeId(): string {
-  runtimeId ??= randomUUID()
-  return runtimeId
 }
 
 function errorCodeOf(error: unknown): number | undefined {

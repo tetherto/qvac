@@ -44,7 +44,7 @@ test('engine detection: an explicit engine option wins over every file hint', (t
   }
   t.exception(
     () => detectEngineType('kokoro', {}),
-    /'engine' option must be 'chatterbox', 'supertonic', 'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech' or 'pocket' \(got 'kokoro'\)/
+    /'engine' option must be 'chatterbox', 'supertonic', 'cosyvoice3', 'parler', 'audio8', 'moss', 'moss-sfx', 'moss-speech', 'pocket' or 'qwen3-tts' \(got 'kokoro'\)/
   )
 })
 
@@ -58,7 +58,8 @@ test('engine detection: explicit file keys are ranked, and nothing at all means 
     [ids.ENGINE_AUDIO8, { audio8CodecDecoder: '/m/a8-dec.gguf' }],
     [ids.ENGINE_MOSS, { mossCodecDecoder: '/m/moss-dec.gguf' }],
     [ids.ENGINE_MOSS_SFX, { mossSoundEffect: '/m/sfx.gguf' }],
-    [ids.ENGINE_MOSS_SPEECH, { mossSpeechCodec: '/m/speech-codec.gguf' }]
+    [ids.ENGINE_MOSS_SPEECH, { mossSpeechCodec: '/m/speech-codec.gguf' }],
+    [ids.ENGINE_QWEN3_TTS, { qwen3TtsCodec: '/m/mmproj-qwen3-tts.gguf' }]
   ]
   // Each entry wins against every key ranked below it.
   for (let i = 0; i < ranked.length; i++) {
@@ -75,6 +76,7 @@ test('engine detection: a shared modelDir is sniffed in a fixed order', (t) => {
     t.is(detect(files), ids.ENGINE_CHATTERBOX, 'an empty directory defaults to chatterbox')
     const expectations = [
       ['flow-lm.gguf', ids.ENGINE_POCKET],
+      ['Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf', ids.ENGINE_QWEN3_TTS],
       ['moss-speech-q8_0.gguf', ids.ENGINE_MOSS_SPEECH],
       ['moss-sfx-v2-q8_0.gguf', ids.ENGINE_MOSS_SFX],
       ['moss-ttsd-f16.gguf', ids.ENGINE_MOSS],
