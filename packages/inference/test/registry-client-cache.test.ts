@@ -78,6 +78,50 @@ test('downloadSingleFileFromRegistry: clearCache reaches the client as clearBloc
   t.is(seen, true, 'client reads clearCache at cancel time')
 })
 
+test('downloadSingleFileFromRegistry: the digest the client returns decides without reading the file', async (t) => {
+  const contents = Buffer.from('data')
+  const good = crypto.createHash('sha-256').update(contents).digest('hex') as string
+  let digest = 'c'.repeat(64)
+  const home = stubClient(t, {
+    downloadBlob: async (_binding: unknown, opts: { outputFile: string }) => {
+      fs.writeFileSync(opts.outputFile, contents)
+      return { artifact: { path: opts.outputFile, totalSize: contents.length, sha256: digest } }
+    }
+  })
+  const modelPath = path.join(home, 'models', 'model.gguf')
+  const createReadStream = fs.createReadStream
+  let reads = 0
+  fs.createReadStream = (...args: Parameters<typeof createReadStream>) => {
+    reads++
+    return createReadStream(...args)
+  }
+  t.teardown(() => {
+    fs.createReadStream = createReadStream
+  })
+  const download = () =>
+    downloadSingleFileFromRegistry(
+      'model.gguf',
+      's3',
+      modelPath,
+      'model.gguf',
+      'key',
+      contents.length,
+      good,
+      undefined,
+      undefined,
+      binding
+    )
+
+  await t.exception(download(), /checksum/i)
+  t.absent(fs.existsSync(modelPath), 'a wrong digest publishes nothing')
+  t.absent(fs.existsSync(`${modelPath}.part`), 'and removes the partial file')
+
+  digest = good
+  await download()
+  t.ok(fs.existsSync(modelPath))
+  t.is(reads, 0)
+})
+
 test('downloadModelFromRegistry: a bad cached shard is reported once', async (t) => {
   const { getEngineLogger } = await import('@/logging/index')
   const sharded = (models as readonly RegistryItem[]).find((model) => model.shardMetadata?.length)!
