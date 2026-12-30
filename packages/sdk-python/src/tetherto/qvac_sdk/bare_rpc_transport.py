@@ -204,8 +204,7 @@ class BareRpcTransport:
         self._recovery = Recovery(
             automatic=merged_config.get("recovery") != "manual",
             connect=self._reconnect,
-            send=self._send,
-            on_session_lost=self._end_session,
+            stream=self._send_stream,
             on_ended=self._worker_not_replaced,
         )
         self._timeout: float | None = None
@@ -234,11 +233,6 @@ class BareRpcTransport:
         for session in list(self._sessions):
             session.end(reason)
         self._sessions.clear()
-
-    def _end_session(self, session_id: str) -> None:
-        for session in list(self._sessions):
-            if getattr(session, "session_id", None) == session_id:
-                session.end("crashed")
 
     def _check_session(self, payload: dict) -> None:
         """Refuses a call whose session ended while the call waited."""
@@ -510,25 +504,17 @@ class BareRpcTransport:
         lost = self._lost is not None and self.rpc is self._lost
         return lost or self._reconnecting is not None
 
-    async def _send(self, payload: dict) -> dict:
-        """Unary, via bare_rpc.RPC.request, without waiting for a recovery."""
-        rpc = self._require_rpc()
+    async def call(self, payload: dict) -> dict:
+        """Unary, via bare_rpc.RPC.request."""
+        rpc = await self._ready(payload)
+        if payload.get("type") == "closeSession":
+            self._recovery.forget_session(payload["sessionId"])
         with self._session_errors(rpc):
             data = await rpc.request(
                 command=0, data=json.dumps(payload).encode("utf-8")
             )
-        return _json_or_raise(data)
-
-    async def call(self, payload: dict) -> dict:
-        """Unary, via bare_rpc.RPC.request."""
-        response = self._recovery.unload_without_worker(payload)
-        if response is None:
-            await self._ready(payload)
-            if payload.get("type") == "closeSession":
-                self._recovery.forget_session(payload["sessionId"])
-            with self._recovery.track(payload) as completed:
-                response = await self._send(self._recovery.with_current_ids(payload))
-                completed(response)
+        response = _json_or_raise(data)
+        self._recovery.completed(payload, response)
         self._track_owner_model(payload, response)
         return response
 
@@ -569,21 +555,28 @@ class BareRpcTransport:
                 return
 
     async def _stream(self, payload: dict) -> AsyncGenerator[dict, None]:
-        rpc = await self._ready(payload)
-        with self._recovery.track(payload) as completed, self._session_errors(rpc):
+        await self._ready(payload)
+        value: Any = None
+        async with contextlib.aclosing(self._send_stream(payload)) as frames:
+            async for value in frames:
+                self._track_owner_model(payload, value)
+                if isinstance(value, dict) and held_model_change(payload, value):
+                    # The reader of a load stops at the frame that ends it.
+                    self._recovery.completed(payload, value)
+                yield value
+        if isinstance(value, dict):
+            self._recovery.completed(payload, value)
+
+    async def _send_stream(self, payload: dict) -> AsyncGenerator[dict, None]:
+        """Server-stream, without waiting for a recovery."""
+        rpc = self._require_rpc()
+        with self._session_errors(rpc):
             stream = await rpc.request_with_response_stream(
                 command=0, data=json.dumps(payload).encode("utf-8")
             )
-            value: Any = None
             try:
                 async for value in _iter_json_lines(stream):
-                    self._track_owner_model(payload, value)
-                    if isinstance(value, dict) and held_model_change(payload, value):
-                        # The reader of a load stops at the frame that ends it.
-                        completed(value)
                     yield value
-                if isinstance(value, dict):
-                    completed(value)
             finally:
                 # A reader that stops early destroys the stream, and the
                 # worker stops the request. Does nothing once the stream ended.
@@ -619,12 +612,12 @@ class BareRpcTransport:
 
         pump_task = asyncio.ensure_future(_pump_up())
         try:
-            with self._recovery.track(payload) as completed, self._session_errors(rpc):
+            with self._session_errors(rpc):
                 value: Any = None
                 async for value in _iter_json_lines(incoming):
                     yield value
                 if isinstance(value, dict):
-                    completed(value)
+                    self._recovery.completed(payload, value)
         finally:
             # As in call_stream: a reader that stops early stops the request.
             incoming.destroy()

@@ -68,6 +68,14 @@ export function summarizeRequest(request: Request): Record<string, unknown> {
     return summary
   }
 
+  // It repeats requests that can hold the token and private URLs.
+  if (request.type === 'restore') {
+    summary['models'] = request.models.map(({ modelId }) => modelId)
+    summary['sessions'] = request.sessions.length
+    summary['servers'] = request.servers.length
+    return summary
+  }
+
   // Only summarize requests with large payloads
   if (request.type === 'transcribe') {
     const chunk = request['audioChunk']

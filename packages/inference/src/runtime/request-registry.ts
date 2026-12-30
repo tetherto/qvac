@@ -1195,7 +1195,9 @@ export function createRequestRegistry(options?: {
         }
       }
       disposingEntries.delete(entry)
-      if (entry.ctx.modelId !== undefined) recordRequestEnded(entry.ctx.modelId)
+      if (entry.ctx.modelId !== undefined) {
+        recordRequestEnded(entry.ctx.modelId, outcome === 'completed')
+      }
       // The id is free for reuse only now that native teardown is complete.
       disposingIds.delete(entry.ctx.registryKey)
       entry.ctx.overdue = false

@@ -2,20 +2,18 @@ import {
   UNTRACKED_REQUEST_TYPES,
   type OpenSessionRequest,
   type Request,
-  type Response,
-  type RPCOptions
+  type RestoreRequest,
+  type Response
 } from '@qvac/inference/surface'
 import type { SessionRecord } from '@/client/session-registry'
 import { getClientLogger } from '@/logging'
-import { generateClientRequestId } from '@/client/api/client-request-id'
 import { ModelHandleInvalidatedError, WorkerCrashedError } from '@/utils/errors-client'
 
 /**
- * Brings the runtime back after its worker is lost: starts a worker, repeats
- * the owner's runtime settings, opens the sessions again under their ids and
- * loads the models that were loaded, one at a time. Calls wait for what they
- * need. A call in flight when the worker was lost has failed and is not sent
- * again.
+ * Brings the runtime back after its worker is lost: starts a worker and sends
+ * it one `restore` request with the owner's settings, the open sessions and
+ * the loads of the models that were loaded. Calls wait for what they need. A
+ * call in flight when the worker was lost has failed and is not sent again.
  *
  * Load requests stay in memory only: they can hold private URLs.
  */
@@ -24,8 +22,6 @@ import { ModelHandleInvalidatedError, WorkerCrashedError } from '@/utils/errors-
 const MAX_LOSSES = 3
 /** Wait before each start, by the number of losses in a row. */
 const RESTART_DELAYS_MS = [0, 0, 2000]
-/** Losses in a row a model was loading or busy in, after which it is not loaded again. */
-const MAX_MODEL_LOSSES = 2
 
 type Holder = SessionRecord | 'owner'
 type LoadRequest = Extract<Request, { type: 'loadModel' }>
@@ -37,29 +33,20 @@ interface HeldModel {
   /** The last configuration change since the load. */
   reload: LoadRequest | undefined
   loggers: Map<Holder, () => void>
-  /** Requests running on the model, one entry each. */
-  running: Set<object>
-  /** Losses in a row the model may have caused. */
-  losses: number
 }
 
-export interface RecoveryTransport {
-  /** Starts the worker, or returns once it runs. */
-  connect(): Promise<unknown>
-  /** Sends a request without waiting for the recovery. */
-  send(request: Request): Promise<Response>
-}
+/** Starts a worker and sends it the request, without waiting for the recovery. */
+export type SendRestore = (request: RestoreRequest) => AsyncGenerator<Response>
 
 interface Recovery {
   /** The worker runs, with its settings and sessions. */
   runtime: Deferred
   models: Map<string, Deferred>
-  sessions: Array<{ record: SessionRecord; request: OpenSessionRequest }>
-  loading: string | undefined
+  sessions: readonly OpenSessionRequest[]
 }
 
 let automatic = true
-let transport: RecoveryTransport | null = null
+let sendRestore: SendRestore | null = null
 let recovery: Recovery | null = null
 // Bumped by each loss and by close, so an earlier attempt stops where it is.
 let attempt = 0
@@ -70,8 +57,8 @@ let endTimer: (() => void) | undefined
 const models = new Map<string, HeldModel>()
 /** Models recovery did not bring back, with the reason. */
 const failed = new Map<string, unknown>()
-const servers = new Map<string, { request: StartServerRequest; currentId: string }>()
-let hubToken: Request | undefined
+const servers = new Map<string, StartServerRequest>()
+let hubToken: string | undefined
 let suspended = false
 
 export function setRecoveryMode(mode: 'auto' | 'manual' | undefined): void {
@@ -79,8 +66,8 @@ export function setRecoveryMode(mode: 'auto' | 'manual' | undefined): void {
 }
 
 /** Set once by the RPC layer, which this module cannot import. */
-export function setRecoveryTransport(value: RecoveryTransport): void {
-  transport = value
+export function setSendRestore(value: SendRestore): void {
+  sendRestore = value
 }
 
 /** Whether the SDK replaces a worker lost with `error`. */
@@ -103,13 +90,7 @@ export function recordLoad(
     return
   }
   if (!model) {
-    model = {
-      loads: new Map(),
-      reload: undefined,
-      loggers: new Map(),
-      running: new Set(),
-      losses: 0
-    }
+    model = { loads: new Map(), reload: undefined, loggers: new Map() }
     models.set(modelId, model)
   }
   model.loads.set(holder, request)
@@ -122,7 +103,9 @@ export function recordUnload(holder: Holder, modelId: string): void {
   if (!model) return
   model.loads.delete(holder)
   model.loggers.delete(holder)
-  if (model.loads.size === 0) models.delete(modelId)
+  if (model.loads.size > 0) return
+  models.delete(modelId)
+  settleModel(modelId)
 }
 
 /** The session ended: nothing is restored for it. */
@@ -130,9 +113,11 @@ export function forgetSession(record: SessionRecord): void {
   for (const modelId of [...models.keys()]) recordUnload(record, modelId)
 }
 
-function recordSetting(request: Request, response: Response): void {
+/** A request to the worker completed. */
+export function recordCompleted(request: Request, response: Response | undefined): void {
+  if (!response) return
   if (request.type === 'setHuggingFaceToken') {
-    hubToken = request.token === null ? undefined : request
+    hubToken = request.token ?? undefined
   } else if (request.type === 'suspend') {
     suspended = true
   } else if (request.type === 'resume') {
@@ -140,39 +125,14 @@ function recordSetting(request: Request, response: Response): void {
   } else if (request.type === 'startRpcServer' && response.type === 'startRpcServer') {
     // The same port again: other machines and loaded models use the address.
     const port = Number(/:(\d+)$/.exec(response.url)?.[1])
-    servers.set(response.serverId, {
-      request: port ? { ...request, port } : request,
-      currentId: response.serverId
-    })
+    servers.set(response.serverId, port ? { ...request, port } : request)
   } else if (request.type === 'stopRpcServer') {
-    for (const [id, server] of servers) {
-      if (id === request.serverId || server.currentId === request.serverId) servers.delete(id)
-    }
+    servers.delete(request.serverId)
   }
-}
-
-/**
- * Counts a request from its send to its end. Call the result with the
- * response, or with nothing when the request did not complete.
- */
-export function trackRequest(request: Request): (response?: Response) => void {
-  const isWork = !UNTRACKED_REQUEST_TYPES.has(request.type)
-  const model =
-    isWork && request.type !== 'loadModel' && 'modelId' in request && request.modelId !== undefined
-      ? models.get(request.modelId)
-      : undefined
-  const entry = {}
-  model?.running.add(entry)
-  let ended = false
-  return (response) => {
-    if (ended) return
-    ended = true
-    model?.running.delete(entry)
-    if (!response) return
-    recordSetting(request, response)
-    if (!isWork || ('success' in response && response.success === false)) return
-    if (model) model.losses = 0
-    if (model || request.type === 'loadModel') losses = 0
+  if ('success' in response && response.success === false) return
+  const usesModel = 'modelId' in request && models.has(request.modelId ?? '')
+  if (request.type === 'loadModel' || (usesModel && !UNTRACKED_REQUEST_TYPES.has(request.type))) {
+    losses = 0
   }
 }
 
@@ -204,44 +164,14 @@ export function assertModelRecovered(request: Request, holder: string): void {
   throw new ModelHandleInvalidatedError(modelId, holder, failed.get(modelId))
 }
 
-/** The request as the running worker knows it: a server started again has a new id there. */
-export function withCurrentIds(request: Request): Request {
-  if (request.type !== 'stopRpcServer') return request
-  const server = servers.get(request.serverId)
-  return server ? { ...request, serverId: server.currentId } : request
-}
-
-/**
- * An unload of a model that is not in the worker's memory: one waiting to be
- * loaded again, or set aside. It is dropped here and no request is sent.
- */
-export function unloadWithoutWorker(
-  request: Request,
-  options: RPCOptions | undefined,
-  holder: Holder
-): Response | undefined {
-  if (request.type !== 'unloadModel' || request.clearStorage) return undefined
-  if (options?.sessionId !== undefined && holder === 'owner') return undefined
-  const { modelId } = request
-  const waiting = recovery?.models.has(modelId) === true && recovery.loading !== modelId
-  if (!waiting && !failed.has(modelId)) return undefined
-  recordUnload(holder, modelId)
-  if (!models.has(modelId)) settleModel(modelId)
-  return {
-    type: 'unloadModel',
-    success: true,
-    released: true,
-    unloaded: !models.has(modelId),
-    hasActiveModels: models.size > 0
-  }
-}
-
 // `deleteCache` finds files on disk by the id, a `cancel` has nothing left to
 // cancel, and a load creates the model.
 const NEED_NO_MODEL: ReadonlySet<string> = new Set(['deleteCache', 'cancel'])
 
 function modelNeededBy(request: Request): string | undefined {
   if (NEED_NO_MODEL.has(request.type) || !('modelId' in request)) return undefined
+  // The worker answers an unload of a model that is not loaded yet, or was set aside.
+  if (request.type === 'unloadModel' && !request.clearStorage) return undefined
   return request.modelId
 }
 
@@ -252,20 +182,13 @@ function modelNeededBy(request: Request): string | undefined {
  * every session and model it held is gone. Runs before any call in flight
  * fails, so an error that ends recovery says so to each of them.
  */
-export function onWorkerLost(
-  error: unknown,
-  sessions: ReadonlyArray<{ record: SessionRecord; request: OpenSessionRequest }>
-): boolean {
-  if (!transport || !recoversAfter(error)) {
+export function onWorkerLost(error: unknown, sessions: readonly OpenSessionRequest[]): boolean {
+  if (!sendRestore || !recoversAfter(error)) {
     stopRecovery(error)
     return false
   }
 
   losses++
-  for (const [modelId, model] of models) {
-    if (model.running.size > 0 || recovery?.loading === modelId) model.losses++
-    model.running.clear()
-  }
   if (losses >= MAX_LOSSES) {
     if (error instanceof WorkerCrashedError) {
       ;(error as { recoverable: boolean }).recoverable = false
@@ -277,16 +200,11 @@ export function onWorkerLost(
     return false
   }
 
-  recovery ??= { runtime: deferred(), models: new Map(), sessions: [], loading: undefined }
+  recovery ??= { runtime: deferred(), models: new Map(), sessions }
   if (recovery.runtime.settled) recovery.runtime = deferred()
-  recovery.loading = undefined
-  recovery.sessions = [...sessions]
-  for (const [modelId, model] of models) {
-    if (model.losses >= MAX_MODEL_LOSSES) {
-      setAside(modelId, error)
-    } else if (!recovery.models.has(modelId)) {
-      recovery.models.set(modelId, deferred())
-    }
+  recovery.sessions = sessions
+  for (const modelId of models.keys()) {
+    if (!recovery.models.has(modelId)) recovery.models.set(modelId, deferred())
   }
   if (nothingToRestore(recovery)) {
     // The next call starts a worker, as the first one did.
@@ -301,7 +219,12 @@ export function onWorkerLost(
 }
 
 function nothingToRestore(state: Recovery): boolean {
-  return state.models.size === 0 && state.sessions.length === 0 && servers.size === 0 && !hubToken
+  return (
+    state.models.size === 0 &&
+    state.sessions.length === 0 &&
+    servers.size === 0 &&
+    hubToken === undefined
+  )
 }
 
 /** Ends a recovery and forgets what it would restore. Calls waiting on it fail with `error`. */
@@ -354,83 +277,40 @@ export function onRecoveryGivenUp(listener: () => void): void {
 
 async function restore(current: number): Promise<void> {
   const state = recovery
-  const { connect, send } = transport!
   if (!state) return
-  await connect()
-  if (current !== attempt) return
-
-  if (hubToken) await send(hubToken)
-  for (const server of servers.values()) {
-    try {
-      const response = await send(withNewRequestId(server.request))
-      if (response.type === 'startRpcServer') server.currentId = response.serverId
-    } catch (error) {
-      if (current !== attempt) return
-      getClientLogger().warn('An RPC server could not be started again', { error })
-    }
-  }
-  for (const { record, request } of state.sessions) {
+  for await (const response of sendRestore!(restoreRequest(state))) {
     if (current !== attempt) return
-    try {
-      await send(request)
-    } catch (error) {
-      if (current !== attempt) return
-      record.openError = error
+    if (response.type !== 'restore') continue
+    const { modelId, error } = response
+    if (modelId === undefined) {
+      state.runtime.resolve()
+    } else if (error !== undefined) {
+      setAside(modelId, new Error(error))
+    } else {
+      for (const restart of models.get(modelId)?.loggers.values() ?? []) restart()
+      settleModel(modelId)
     }
   }
   if (current !== attempt) return
-  state.runtime.resolve()
-
-  for (const modelId of loadOrder(state)) {
-    // Unloaded, or loaded by the app, while it waited.
-    if (!state.models.has(modelId)) continue
-    state.loading = modelId
-    let failure: { error: unknown } | undefined
-    try {
-      await loadAgain(modelId, send)
-    } catch (error) {
-      failure = { error }
-    }
-    if (current !== attempt) return
-    state.loading = undefined
-    if (failure) setAside(modelId, failure.error)
-    else settleModel(modelId)
-  }
-
-  if (suspended) {
-    await send({ type: 'suspend' }).catch((error: unknown) => {
-      getClientLogger().warn('The runtime could not be suspended again', { error })
-    })
-  }
-  if (current === attempt) recovery = null
+  recovery = null
+  for (const model of state.models.values()) model.resolve()
 }
 
-/** Models that did not run anything first, so a model that crashes again delays no other. */
-function loadOrder(state: Recovery): string[] {
-  const waiting = [...state.models.keys()]
-  const suspect = (modelId: string) => (models.get(modelId)?.losses ?? 0) > 0
-  return [...waiting.filter((id) => !suspect(id)), ...waiting.filter(suspect)]
-}
-
-async function loadAgain(modelId: string, send: RecoveryTransport['send']): Promise<void> {
-  const model = models.get(modelId)
-  if (!model) return
-  for (const [holder, request] of [...model.loads]) {
-    if (holder !== 'owner' && holder.ended !== undefined) continue
-    const response = await send({
-      ...withNewRequestId(request),
-      withProgress: false,
-      ...(holder !== 'owner' && { sessionId: holder.sessionId })
-    } as LoadRequest)
-    if (response.type !== 'loadModel' || !response.success || response.modelId !== modelId) {
-      throw new Error(
-        (response.type === 'loadModel' ? response.error : undefined) ??
-          `Model ${modelId} did not load again`
-      )
-    }
+function restoreRequest(state: Recovery): RestoreRequest {
+  return {
+    type: 'restore',
+    ...(hubToken !== undefined && { huggingFaceToken: hubToken }),
+    servers: [...servers].map(([serverId, request]) => ({ serverId, request })),
+    sessions: [...state.sessions],
+    models: [...models].map(([modelId, { loads, reload }]) => ({
+      modelId,
+      loads: [...loads].map(([holder, request]) =>
+        holder === 'owner' ? request : { ...request, sessionId: holder.sessionId }
+      ),
+      ...(reload && { reload })
+    })),
+    suspended
   }
-  if (model.reload) await send(withNewRequestId(model.reload))
-  for (const restart of model.loggers.values()) restart()
 }
 
 /** The model is not loaded again until the app loads it. */
@@ -445,10 +325,6 @@ function settleModel(modelId: string): void {
   const waiting = recovery?.models.get(modelId)
   recovery?.models.delete(modelId)
   waiting?.resolve()
-}
-
-function withNewRequestId<T extends { requestId?: string | undefined }>(request: T): T {
-  return { ...request, requestId: generateClientRequestId() }
 }
 
 interface Deferred {

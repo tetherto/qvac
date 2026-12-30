@@ -1,8 +1,7 @@
-"""Brings the runtime back after its worker is lost: starts a worker, repeats
-the owner's runtime settings, opens the sessions again under their ids and
-loads the models that were loaded, one at a time. Calls wait for what they
-need. A call in flight when the worker was lost has failed and is not sent
-again.
+"""Brings the runtime back after its worker is lost: starts a worker and sends
+it one `restore` request with the owner's settings, the open sessions and the
+loads of the models that were loaded. Calls wait for what they need. A call in
+flight when the worker was lost has failed and is not sent again.
 
 Ports the JS SDK's `client/recovery.ts`; `BareRpcTransport` drives it. Load
 requests stay in memory only: they can hold private URLs.
@@ -14,12 +13,11 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._api import generate_client_request_id
 from ._transport import held_model_change
 from .deadlines import UNTRACKED_REQUEST_TYPES
 from .errors import OWNER_HANDLE_ID, ModelHandleInvalidatedError, WorkerCrashedError
@@ -31,10 +29,6 @@ MAX_LOSSES = 3
 recovery stops."""
 RESTART_DELAYS = (0.0, 0.0, 2.0)
 """Seconds before each start, by the number of losses in a row."""
-MAX_MODEL_LOSSES = 2
-"""Losses in a row a model was loading or busy in, after which it is not
-loaded again."""
-
 REQUESTS_WITHOUT_MODEL = frozenset({"deleteCache", "cancel"})
 """Requests whose `modelId` does not need the model loaded: `deleteCache` uses
 it only to locate cache files on disk, and a `cancel` by model on a runtime
@@ -74,15 +68,6 @@ class _HeldModel:
     creates the model, the others share it."""
     reload: Payload | None = None
     """The last configuration change since the load."""
-    running: set[object] = field(default_factory=set)
-    losses: int = 0
-    """Losses in a row the model may have caused."""
-
-
-@dataclass
-class _Server:
-    request: Payload
-    current_id: str
 
 
 @dataclass
@@ -92,11 +77,14 @@ class _Progress:
     runtime: _Gate = field(default_factory=_Gate)
     """Opens once the worker runs, with its settings and sessions."""
     models: dict[str, _Gate] = field(default_factory=dict)
-    loading: str | None = None
 
 
 def _needed_model(payload: Payload) -> str | None:
     if payload.get("type") in REQUESTS_WITHOUT_MODEL:
+        return None
+    # The worker answers an unload of a model that is not loaded yet, or was
+    # set aside.
+    if payload.get("type") == "unloadModel" and not payload.get("clearStorage"):
         return None
     model_id = payload.get("modelId")
     return model_id if isinstance(model_id, str) else None
@@ -108,17 +96,14 @@ class Recovery:
         *,
         automatic: bool,
         connect: Callable[[], Awaitable[Any]],
-        send: Callable[[Payload], Awaitable[Payload]],
-        on_session_lost: Callable[[str], None],
+        stream: Callable[[Payload], AsyncIterator[Payload]],
         on_ended: Callable[[], None],
     ) -> None:
-        """`send` sends a request without waiting for the recovery. `on_ended`
-        runs when a lost worker's sessions and models are not coming back, and
-        `on_session_lost` when one session is not."""
+        """`stream` sends a request without waiting for the recovery. `on_ended`
+        runs when a lost worker's sessions and models are not coming back."""
         self.automatic = automatic
         self._connect = connect
-        self._send = send
-        self._on_session_lost = on_session_lost
+        self._stream = stream
         self._on_ended = on_ended
         self._progress: _Progress | None = None
         self._task: asyncio.Task[None] | None = None
@@ -129,47 +114,17 @@ class Recovery:
         self._models: dict[str, _HeldModel] = {}
         # Models recovery did not bring back, with the reason.
         self._failed: dict[str, Exception] = {}
-        self._servers: dict[str, _Server] = {}
-        self._hub_token: Payload | None = None
+        self._servers: dict[str, Payload] = {}
+        self._hub_token: str | None = None
         self._suspended = False
 
     # ---- What to restore ---------------------------------------------------
 
-    @contextmanager
-    def track(self, payload: Payload) -> Iterator[Callable[[Payload], None]]:
-        """Counts a request from its send to its end. Call the yielded function
-        with the last response when the request completed."""
-        kind = payload.get("type")
-        is_work = kind not in UNTRACKED_REQUEST_TYPES
-        model_id = _needed_model(payload)
-        model = (
-            self._models.get(model_id)
-            if is_work and kind != "loadModel" and model_id is not None
-            else None
-        )
-        entry = object()
-        if model is not None:
-            model.running.add(entry)
-
-        def completed(response: Payload) -> None:
-            self._record(payload, response)
-            if not is_work or response.get("success") is False:
-                return
-            if model is not None:
-                model.losses = 0
-            if model is not None or kind == "loadModel":
-                self._losses = 0
-
-        try:
-            yield completed
-        finally:
-            if model is not None:
-                model.running.discard(entry)
-
-    def _record(self, request: Payload, response: Payload) -> None:
+    def completed(self, request: Payload, response: Payload) -> None:
+        """A request to the worker completed."""
         kind = request.get("type")
         if kind == "setHuggingFaceToken":
-            self._hub_token = request if request.get("token") is not None else None
+            self._hub_token = request.get("token")
         elif kind in ("suspend", "resume"):
             self._suspended = kind == "suspend"
         elif kind == "openSession":
@@ -178,13 +133,18 @@ class Recovery:
             # The same port again: other machines and loaded models use the address.
             port = re.search(r":(\d+)$", response.get("url", ""))
             again = {**request, "port": int(port[1])} if port else request
-            server_id = response["serverId"]
-            self._servers[server_id] = _Server(again, server_id)
+            self._servers[response["serverId"]] = again
         elif kind == "stopRpcServer":
-            stopped = request.get("serverId")
-            for server_id, server in list(self._servers.items()):
-                if stopped in (server_id, server.current_id):
-                    del self._servers[server_id]
+            self._servers.pop(request.get("serverId", ""), None)
+
+        if response.get("success") is not False and (
+            kind == "loadModel"
+            or (
+                kind not in UNTRACKED_REQUEST_TYPES
+                and request.get("modelId") in self._models
+            )
+        ):
+            self._losses = 0
 
         change = held_model_change(request, response)
         if change is None:
@@ -212,6 +172,7 @@ class Recovery:
         model.loads.pop(holder, None)
         if not model.loads:
             del self._models[model_id]
+            self._settle(model_id)
 
     def forget_session(self, session_id: str) -> None:
         """The session is closing: nothing is restored for it."""
@@ -239,41 +200,6 @@ class Recovery:
                 cause=self._failed[model_id],
             ) from self._failed[model_id]
 
-    def with_current_ids(self, payload: Payload) -> Payload:
-        """`payload` as the running worker knows it: a server started again has
-        a new id there."""
-        if payload.get("type") != "stopRpcServer":
-            return payload
-        server = self._servers.get(payload.get("serverId", ""))
-        return payload if server is None else {**payload, "serverId": server.current_id}
-
-    def unload_without_worker(self, payload: Payload) -> Payload | None:
-        """The reply to an unload of a model that is not in the worker's
-        memory: one waiting to be loaded again, or set aside. It is dropped
-        here and no request is sent."""
-        if payload.get("type") != "unloadModel" or payload.get("clearStorage"):
-            return None
-        model_id = payload["modelId"]
-        progress = self._progress
-        waiting = (
-            progress is not None
-            and model_id in progress.models
-            and progress.loading != model_id
-        )
-        if not waiting and model_id not in self._failed:
-            return None
-        self._record_unload(model_id, payload.get("sessionId"))
-        unloaded = model_id not in self._models
-        if unloaded:
-            self._settle(model_id)
-        return {
-            "type": "unloadModel",
-            "success": True,
-            "released": True,
-            "unloaded": unloaded,
-            "hasActiveModels": bool(self._models),
-        }
-
     # ---- Recovery ----------------------------------------------------------
 
     def worker_lost(self, error: Exception) -> None:
@@ -283,11 +209,6 @@ class Recovery:
             return
 
         self._losses += 1
-        progress = self._progress
-        for model_id, model in self._models.items():
-            if model.running or (progress and progress.loading == model_id):
-                model.losses += 1
-            model.running.clear()
         if self._losses >= MAX_LOSSES:
             _logger.error(
                 "The worker was lost %d times in a row; its models are not loaded again",
@@ -298,18 +219,21 @@ class Recovery:
             self._end(error)
             return
 
+        progress = self._progress
         if progress is None:
             progress = self._progress = _Progress()
         if progress.runtime.settled:
             progress.runtime = _Gate()
-        progress.loading = None
-        for model_id, model in list(self._models.items()):
-            if model.losses >= MAX_MODEL_LOSSES:
-                self._set_aside(model_id, error)
-            elif model_id not in progress.models:
+        for model_id in self._models:
+            if model_id not in progress.models:
                 progress.models[model_id] = _Gate()
         self._attempt += 1
-        if not (progress.models or self._sessions or self._servers or self._hub_token):
+        if not (
+            progress.models
+            or self._sessions
+            or self._servers
+            or self._hub_token is not None
+        ):
             # Nothing to restore: the next call starts a worker.
             progress.runtime.open()
             self._progress = None
@@ -367,81 +291,42 @@ class Recovery:
         assert progress is not None
         await self._connect()
 
-        if self._hub_token is not None:
-            await self._send(self._hub_token)
-        for server in list(self._servers.values()):
-            try:
-                response = await self._send(_renewed(server.request))
-                server.current_id = response["serverId"]
-            except Exception as error:
-                if attempt != self._attempt:
-                    return
-                _logger.warning("An RPC server could not be started again: %s", error)
-        for session_id, request in list(self._sessions.items()):
-            try:
-                await self._send(request)
-            except Exception as error:
-                if attempt != self._attempt:
-                    return
-                _logger.warning(
-                    "Session %s could not be opened again: %s", session_id, error
-                )
-                self.forget_session(session_id)
-                self._on_session_lost(session_id)
-        if attempt != self._attempt:
-            return
-        progress.runtime.open()
-
-        for model_id in self._load_order(progress):
-            # Unloaded, or loaded by the app, while it waited.
-            if model_id not in progress.models:
-                continue
-            progress.loading = model_id
-            failure: Exception | None = None
-            try:
-                await self._load_again(model_id)
-            except Exception as error:
-                failure = error
+        async for response in self._stream(self._restore_request()):
             if attempt != self._attempt:
                 return
-            progress.loading = None
-            if failure is not None and model_id in self._models:
-                self._set_aside(model_id, failure)
+            model_id = response.get("modelId")
+            if model_id is None:
+                progress.runtime.open()
+            elif "error" in response:
+                self._set_aside(model_id, RuntimeError(response["error"]))
             else:
                 self._settle(model_id)
-
-        if self._suspended:
-            try:
-                await self._send({"type": "suspend"})
-            except Exception as error:
-                _logger.warning("The runtime could not be suspended again: %s", error)
-        if attempt == self._attempt:
-            self._progress = None
-
-    def _load_order(self, progress: _Progress) -> list[str]:
-        """Models that did not run anything first, so a model that crashes
-        again delays no other."""
-
-        def suspect(model_id: str) -> bool:
-            model = self._models.get(model_id)
-            return model is not None and model.losses > 0
-
-        return sorted(progress.models, key=suspect)
-
-    async def _load_again(self, model_id: str) -> None:
-        model = self._models.get(model_id)
-        if model is None:
+        if attempt != self._attempt:
             return
-        for holder, request in list(model.loads.items()):
-            if holder is not None and holder not in self._sessions:
-                continue
-            response = await self._send({**_renewed(request), "withProgress": False})
-            if not response.get("success") or response.get("modelId") != model_id:
-                raise RuntimeError(
-                    response.get("error") or f"Model {model_id} did not load again"
-                )
-        if model.reload is not None:
-            await self._send(_renewed(model.reload))
+        self._progress = None
+        for gate in progress.models.values():
+            gate.open()
+
+    def _restore_request(self) -> Payload:
+        token = self._hub_token
+        return {
+            "type": "restore",
+            **({} if token is None else {"huggingFaceToken": token}),
+            "servers": [
+                {"serverId": server_id, "request": request}
+                for server_id, request in self._servers.items()
+            ],
+            "sessions": list(self._sessions.values()),
+            "models": [
+                {
+                    "modelId": model_id,
+                    "loads": list(model.loads.values()),
+                    **({} if model.reload is None else {"reload": model.reload}),
+                }
+                for model_id, model in self._models.items()
+            ],
+            "suspended": self._suspended,
+        }
 
     def _set_aside(self, model_id: str, error: Exception) -> None:
         """The model is not loaded again until the app loads it."""
@@ -456,10 +341,6 @@ class Recovery:
         gate = self._progress.models.pop(model_id, None)
         if gate is not None:
             gate.open()
-
-
-def _renewed(request: Payload) -> Payload:
-    return {**request, "requestId": generate_client_request_id()}
 
 
 def stopped_readiness(

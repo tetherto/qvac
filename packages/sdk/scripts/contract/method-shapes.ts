@@ -41,6 +41,7 @@ export const methodShapes = {
   getRuntimeCapabilities: 'reply',
   getSessionUsage: 'reply',
   getLastRuntimeExit: 'reply',
+  restore: 'stream',
   setHuggingFaceToken: 'reply',
   getSystemResources: 'reply',
   heartbeat: 'reply',

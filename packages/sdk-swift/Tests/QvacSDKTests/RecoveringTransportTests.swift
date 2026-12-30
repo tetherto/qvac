@@ -71,9 +71,10 @@ struct RecoveringTransportTests {
         await workers.hold()
         await #expect(throws: WorkerGone.self) { try await client.run("kept", "die") }
 
-        _ = try await client.transport.call(
+        async let unloaded = client.transport.call(
             try encodeForWorker(["type": "unloadModel", "modelId": "dropped"] as [String: JSONValue]))
         await workers.release()
+        _ = try await unloaded
 
         _ = try await client.run("kept")
         #expect(await workers.current.loaded == ["kept"])
@@ -142,6 +143,8 @@ private struct WorkerGone: Error {}
 /// Workers in memory: models live and die with the worker that loaded them.
 private actor Workers {
     var crashOnLoad: Set<String> = []
+    /// Workers each model took down in a row, as the engine reads them from its run record.
+    private(set) var crashes: [String: Int] = [:]
     var started = 0
     var isStarting = false
     private var held = false
@@ -150,6 +153,7 @@ private actor Workers {
     var current: Worker { latest! }
 
     func setCrashOnLoad(_ models: Set<String>) { crashOnLoad = models }
+    func setCrashes(_ model: String, _ count: Int) { crashes[model] = count }
     func hold() { held = true }
     func release() { held = false }
 
@@ -190,13 +194,14 @@ private actor Worker: QvacTransport {
         let model = (request["modelSrc"] ?? request["modelId"])?.stringValue ?? ""
         let crashes = await workers.crashOnLoad.contains(model)
         if request["handler"] == "die" || (request["type"] == "loadModel" && crashes) {
-            die()
-            throw WorkerGone()
+            try await crash(model)
         }
         switch request["type"] {
         case "loadModel": loaded.insert(model)
         case "unloadModel": loaded.remove(model)
-        case "pluginInvoke": if !loaded.contains(model) { throw QvacFeatureError(message: "\(model) is not loaded") }
+        case "pluginInvoke":
+            if !loaded.contains(model) { throw QvacFeatureError(message: "\(model) is not loaded") }
+            await workers.setCrashes(model, 0)
         default: break
         }
         var reply: [String: JSONValue] = [
@@ -206,9 +211,53 @@ private actor Worker: QvacTransport {
         return try encodeForWorker(reply)
     }
 
+    private func crash(_ model: String) async throws {
+        await workers.setCrashes(model, (workers.crashes[model] ?? 0) + 1)
+        die()
+        throw WorkerGone()
+    }
+
+    /// Answers `restore` as the engine does.
+    private func restore(
+        _ request: [String: JSONValue], _ continuation: AsyncThrowingStream<Data, Error>.Continuation
+    ) async throws {
+        guard case .array(let sessions)? = request["sessions"], case .array(let models)? = request["models"] else {
+            throw WorkerGone()
+        }
+        for case .object(let session) in sessions { requests.append(session) }
+        continuation.yield(try encodeForWorker(["type": "restore"] as [String: JSONValue]))
+        let crashes = await workers.crashes
+        let ids = models.compactMap { model -> String? in
+            guard case .object(let entry) = model else { return nil }
+            return entry["modelId"]?.stringValue
+        }
+        for id in ids.sorted(by: { crashes[$0] ?? 0 < crashes[$1] ?? 0 }) {
+            var response: [String: JSONValue] = ["type": "restore", "modelId": .string(id)]
+            if crashes[id] ?? 0 >= 2 {
+                response["error"] = "it crashed the worker twice"
+            } else if await workers.crashOnLoad.contains(id) {
+                try await crash(id)
+            } else {
+                loaded.insert(id)
+            }
+            continuation.yield(try encodeForWorker(response))
+        }
+        continuation.finish()
+    }
+
     nonisolated func stream(_ payload: Data) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
+                if case .object(let request) = try JSONDecoder().decode(JSONValue.self, from: payload),
+                    request["type"] == "restore"
+                {
+                    do {
+                        try await restore(request, continuation)
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
+                    return
+                }
                 let state: [String: JSONValue] = [
                     "type": "watchReadiness",
                     "readiness": [

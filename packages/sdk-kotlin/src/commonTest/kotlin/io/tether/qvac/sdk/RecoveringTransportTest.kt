@@ -20,6 +20,7 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -97,8 +98,9 @@ class RecoveringTransportTest {
         workers.holdStart = CompletableDeferred()
         assertFailsWith<WorkerGone> { client.run("kept", "die") }
 
-        client.unloadModel(UnloadModelRequest(modelId = "dropped"))
+        val unload = async { client.unloadModel(UnloadModelRequest(modelId = "dropped")) }
         workers.holdStart!!.complete(Unit)
+        unload.await()
 
         client.run("kept")
         assertEquals(setOf("kept"), workers.current.loaded)
@@ -162,6 +164,9 @@ private class WorkerGone : Exception("the worker is gone")
 /** Workers in memory: models live and die with the worker that loaded them. */
 private class Workers {
     val crashOnLoad = HashSet<String>()
+
+    /** Workers each model took down in a row, as the engine reads them from its run record. */
+    val crashes = HashMap<String, Int>()
     var started = 0
     var holdStart: CompletableDeferred<Unit>? = null
     val starting = CompletableDeferred<Unit>()
@@ -191,13 +196,15 @@ private class Worker(private val workers: Workers, private val number: Int) : Qv
         val type = payload.text("type")!!
         val model = payload.text("modelSrc") ?: payload.text("modelId")
         if (payload.text("handler") == "die" || (type == "loadModel" && model in workers.crashOnLoad)) {
-            die()
-            throw WorkerGone()
+            crash(model!!)
         }
         when (type) {
             "loadModel" -> loaded += model!!
             "unloadModel" -> loaded -= model!!
-            "pluginInvoke" -> check(model in loaded) { "$model is not loaded" }
+            "pluginInvoke" -> {
+                check(model in loaded) { "$model is not loaded" }
+                workers.crashes.remove(model)
+            }
         }
         return buildJsonObject {
             put("type", type)
@@ -209,8 +216,35 @@ private class Worker(private val workers: Workers, private val number: Int) : Qv
         }
     }
 
+    private fun crash(model: String): Nothing {
+        workers.crashes[model] = (workers.crashes[model] ?: 0) + 1
+        die()
+        throw WorkerGone()
+    }
 
-    override fun stream(payload: JsonObject): Flow<JsonObject> = flow {
+    /** Answers `restore` as the engine does. */
+    private fun restore(request: JsonObject): Flow<JsonObject> = flow {
+        requests += request.getValue("sessions").jsonArray.map { it.jsonObject }
+        emit(request("restore"))
+        val models = request.getValue("models").jsonArray.map { it.jsonObject.text("modelId")!! }
+        for (model in models.sortedBy { it in workers.crashes }) {
+            val setAside = (workers.crashes[model] ?: 0) >= 2
+            if (!setAside && model in workers.crashOnLoad) crash(model)
+            if (!setAside) loaded += model
+            emit(
+                buildJsonObject {
+                    put("type", "restore")
+                    put("modelId", model)
+                    if (setAside) put("error", "it crashed the worker twice")
+                },
+            )
+        }
+    }
+
+    override fun stream(payload: JsonObject): Flow<JsonObject> =
+        if (payload.text("type") == "restore") restore(payload) else readiness()
+
+    private fun readiness(): Flow<JsonObject> = flow {
         emit(
             buildJsonObject {
                 put("type", "watchReadiness")

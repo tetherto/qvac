@@ -123,14 +123,9 @@ export function endSession(record: SessionRecord, reason: SessionEndReason): voi
   endSessionHandle(record, reason)
 }
 
-/** The open sessions of this process's worker, with the requests that open them again. */
-export function sessionsToRestore(): Array<{
-  record: SessionRecord
-  request: OpenSessionRequest
-}> {
-  return [...openSessions].flatMap((record) =>
-    record.openRequest ? [{ record, request: record.openRequest }] : []
-  )
+/** The requests that open the sessions of this process's worker again. */
+export function sessionsToRestore(): OpenSessionRequest[] {
+  return [...openSessions].flatMap(({ openRequest }) => openRequest ?? [])
 }
 
 /**

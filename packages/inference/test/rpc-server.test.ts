@@ -356,3 +356,11 @@ test('RPC rollback stalled in native stop does not prevent stopping other owned 
   await closing
   t.is(manager.size, 0)
 })
+
+test('RPC server started again keeps its id', async (t) => {
+  const { manager, registry } = fixture()
+  await using ctx = await registry.begin({ requestId: 'again', kind: 'rpcServer' })
+  t.is((await manager.start({}, ctx, 'before')).serverId, 'before')
+  await manager.stop('before')
+  t.is(manager.size, 0)
+})

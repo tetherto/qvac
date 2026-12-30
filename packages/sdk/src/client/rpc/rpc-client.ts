@@ -60,11 +60,9 @@ import {
   isRecovering,
   onRecoveryGivenUp,
   onWorkerLost as recoverWorker,
-  setRecoveryTransport,
-  stopRecovery,
-  trackRequest,
-  unloadWithoutWorker,
-  withCurrentIds
+  recordCompleted,
+  setSendRestore,
+  stopRecovery
 } from '@/client/recovery'
 import { formatZodError } from '@/utils/zod-error'
 import { z } from 'zod'
@@ -433,9 +431,8 @@ function onWorkerLost(this: AbortSignal | void): void {
   if (!recoverWorker(reason, sessionsToRestore())) endAllSessions('crashed')
 }
 
-setRecoveryTransport({
-  connect: getRPCInstance,
-  send: async (request) => sendBase(request, (await getRPCInstance()).rpc)
+setSendRestore(async function* (request) {
+  yield* streamBase(request, (await getRPCInstance()).rpc)
 })
 onRecoveryGivenUp(() => endAllSessions('crashed'))
 
@@ -603,17 +600,6 @@ export async function send<T extends Request>(
   options?: RPCOptions,
   rpc?: RPC
 ): Promise<Response> {
-  if (rpc || connectedSession(options)) return sendRequest(input, options, rpc)
-  const local = unloadWithoutWorker(input, options, sessionOf(options) ?? 'owner')
-  if (local) return local
-  return sendRequest(input, options)
-}
-
-async function sendRequest<T extends Request>(
-  input: T,
-  options?: RPCOptions,
-  rpc?: RPC
-): Promise<Response> {
   const stamped = stampSession(stampDeadline(input, options), options)
   const request = isPromise(stamped) ? await stamped : stamped
   assertStampedSessionUsable(request, options)
@@ -623,17 +609,11 @@ async function sendRequest<T extends Request>(
     rpc ?? connectedSession(options)?.connection?.rpc
   )
 
-  const ended = connectedSession(options) ? () => {} : trackRequest(request)
-  try {
-    const current = withCurrentIds(request)
-    const response = ctx.profilingEnabled
-      ? await sendProfiled(current, ctx.rpc, options)
-      : await sendBase(current, ctx.rpc, options, ctx.signalDisable)
-    ended(response)
-    return response
-  } finally {
-    ended()
-  }
+  const response = ctx.profilingEnabled
+    ? await sendProfiled(request, ctx.rpc, options)
+    : await sendBase(request, ctx.rpc, options, ctx.signalDisable)
+  if (!connectedSession(options)) recordCompleted(request, response)
+  return response
 }
 
 async function sendBase<T extends Request>(
@@ -743,20 +723,15 @@ export async function* stream<T extends Request>(
   )
   if (options.signal?.aborted) return
 
-  const ended = connectedSession(options) ? () => {} : trackRequest(request)
   let last: Response | undefined
-  try {
-    const responses = ctx.profilingEnabled
-      ? streamProfiled(request, ctx.rpc, options)
-      : streamBase(request, ctx.rpc, options, ctx.signalDisable)
-    for await (const response of responses) {
-      last = response
-      yield response
-    }
-    if (!options.signal?.aborted) ended(last)
-  } finally {
-    ended()
+  const responses = ctx.profilingEnabled
+    ? streamProfiled(request, ctx.rpc, options)
+    : streamBase(request, ctx.rpc, options, ctx.signalDisable)
+  for await (const response of responses) {
+    last = response
+    yield response
   }
+  if (!options.signal?.aborted && !connectedSession(options)) recordCompleted(request, last)
 }
 
 async function* streamBase<T extends Request>(
@@ -983,34 +958,10 @@ export async function duplex<T extends Request>(
     ? (payload, commandId) => connectionDuplex(connection.rpc, payload, commandId)
     : createDuplexSession
 
-  const ended = connection ? () => {} : trackRequest(request)
-  try {
-    const session = await (ctx.profilingEnabled
-      ? duplexProfiled(request, openDuplex, options)
-      : duplexBase(request, ctx.signalDisable, openDuplex, options))
-    return { ...session, responseStream: untilEnd(session.responseStream, ended) }
-  } catch (error) {
-    ended()
-    throw error
+  if (!ctx.profilingEnabled) {
+    return duplexBase(request, ctx.signalDisable, openDuplex, options)
   }
-}
-
-/** Calls `ended` once the caller has read `source` to its end, destroyed it or stopped reading. */
-function untilEnd(source: DuplexReadable, ended: () => void): DuplexReadable {
-  const generator = (async function* () {
-    try {
-      yield* source
-    } finally {
-      ended()
-    }
-  })()
-  return {
-    [Symbol.asyncIterator]: () => generator,
-    destroy() {
-      ended()
-      source.destroy()
-    }
-  }
+  return duplexProfiled(request, openDuplex, options)
 }
 
 async function duplexBase<T extends Request>(

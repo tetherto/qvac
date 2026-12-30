@@ -24,9 +24,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -34,6 +34,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -54,9 +55,9 @@ fun recoveryOf(config: JsonObject): QvacRecovery =
 
 /**
  * Brings the runtime back after its worker is lost: starts a worker with
- * [QvacTransport.replacement], repeats the owner's runtime settings, opens the
- * sessions again under their ids and loads the models that were loaded, one at
- * a time. Calls wait for what they need. A call in flight when the worker was
+ * [QvacTransport.replacement] and sends it one `restore` request with the
+ * owner's settings, the open sessions and the loads of the models that were
+ * loaded. Calls wait for what they need. A call in flight when the worker was
  * lost has failed and is not sent again.
  *
  * [lost] completes only when the runtime is not coming back.
@@ -73,19 +74,12 @@ internal class RecoveringTransport(
 
         /** The last configuration change since the load. */
         var reload: JsonObject? = null
-        val running = HashSet<Any>()
-
-        /** Losses in a row the model may have caused. */
-        var losses = 0
     }
-
-    private class Server(val request: JsonObject, var currentId: String)
 
     private class Progress {
         /** Completes once the worker runs, with its settings and sessions. */
         var runtime = CompletableDeferred<Unit>()
         val models = LinkedHashMap<String, CompletableDeferred<Unit>>()
-        var loading: String? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -107,8 +101,8 @@ internal class RecoveringTransport(
     private val sessions = LinkedHashMap<String, JsonObject>()
     private val models = LinkedHashMap<String, HeldModel>()
     private val setAside = HashSet<String>()
-    private val servers = LinkedHashMap<String, Server>()
-    private var hubToken: JsonObject? = null
+    private val servers = LinkedHashMap<String, JsonObject>()
+    private var hubToken: String? = null
     private var suspended = false
 
     override val runtimeProfile: QvacRuntimeProfile? = first.runtimeProfile
@@ -119,20 +113,18 @@ internal class RecoveringTransport(
     }
 
     override suspend fun call(payload: JsonObject): JsonObject {
-        unloadWithoutWorker(payload)?.let { return it }
         val connection = ready(payload)
         if (payload.string("type") == "closeSession") {
             payload.string("sessionId")?.let { mutex.withLock { forgetSession(it) } }
         }
-        val request = Tracked(payload).also { it.start() }
-        try {
-            return connection.call(withCurrentIds(payload)).also { request.completed(it) }
+        val response = try {
+            connection.call(payload)
         } catch (error: Throwable) {
             noticeLoss(connection, error)
             throw error
-        } finally {
-            request.end()
         }
+        completed(payload, response)
+        return response
     }
 
     override fun stream(payload: JsonObject): Flow<JsonObject> {
@@ -160,22 +152,18 @@ internal class RecoveringTransport(
 
     private suspend fun tracked(payload: JsonObject, open: (QvacTransport) -> Flow<JsonObject>): Flow<JsonObject> {
         val connection = ready(payload)
-        val request = Tracked(payload).also { it.start() }
         var last: JsonObject? = null
         return open(connection)
             .onEach {
                 last = it
                 // The reader of a load stops at the frame that ends it.
-                if (heldModelChange(payload, it) != null) request.completed(it)
+                if (heldModelChange(payload, it) != null) completed(payload, it)
             }
             .catch { error ->
                 noticeLoss(connection, error)
                 throw error
             }
-            .onCompletion { error ->
-                if (error == null) last?.let { request.completed(it) }
-                request.end()
-            }
+            .onCompletion { error -> if (error == null) last?.let { completed(payload, it) } }
     }
 
     /**
@@ -205,44 +193,28 @@ internal class RecoveringTransport(
 
     // ---- What to restore ---------------------------------------------------
 
-    /** A request from its send to its end. */
-    private inner class Tracked(private val payload: JsonObject) {
-        private val type = payload.string("type")
-        private var model: HeldModel? = null
-
-        suspend fun start() = mutex.withLock {
-            if (type == "loadModel" || type in UNTRACKED_REQUEST_TYPES) return@withLock
-            model = neededModel(payload)?.let { models[it] }?.also { it.running += this }
-        }
-
-        suspend fun completed(response: JsonObject) = mutex.withLock {
-            if (response.string("type") == "error") return@withLock
-            record(payload, response)
-            if (type in UNTRACKED_REQUEST_TYPES || response["success"]?.jsonPrimitive?.booleanOrNull == false) return@withLock
-            model?.losses = 0
-            if (model != null || type == "loadModel") losses = 0
-        }
-
-        suspend fun end() = withContext(NonCancellable) {
-            mutex.withLock { model?.running?.remove(this@Tracked) }
-        }
+    /** A request to the worker completed. */
+    private suspend fun completed(request: JsonObject, response: JsonObject) = mutex.withLock {
+        if (response.string("type") == "error") return@withLock
+        record(request, response)
+        if (response["success"]?.jsonPrimitive?.booleanOrNull == false) return@withLock
+        val type = request.string("type")
+        val usesModel = type !in UNTRACKED_REQUEST_TYPES && request.string("modelId") in models
+        if (type == "loadModel" || usesModel) losses = 0
     }
 
     private fun record(request: JsonObject, response: JsonObject) {
         when (request.string("type")) {
-            "setHuggingFaceToken" -> hubToken = request.takeIf { (it["token"] ?: JsonNull) !is JsonNull }
+            "setHuggingFaceToken" -> hubToken = request.string("token")
             "suspend" -> suspended = true
             "resume" -> suspended = false
             "openSession" -> request.string("sessionId")?.let { sessions[it] = request }
             "startRpcServer" -> response.string("serverId")?.let { id ->
                 // The same port again: other machines and loaded models use the address.
                 val port = response.string("url")?.substringAfterLast(':')?.toIntOrNull()
-                servers[id] = Server(if (port == null) request else JsonObject(request + ("port" to JsonPrimitive(port))), id)
+                servers[id] = if (port == null) request else JsonObject(request + ("port" to JsonPrimitive(port)))
             }
-            "stopRpcServer" -> {
-                val stopped = request.string("serverId")
-                servers.entries.removeAll { (id, server) -> id == stopped || server.currentId == stopped }
-            }
+            "stopRpcServer" -> servers.remove(request.string("serverId"))
         }
         val (modelId, held) = heldModelChange(request, response) ?: return
         setAside -= modelId
@@ -257,7 +229,9 @@ internal class RecoveringTransport(
         setAside -= modelId
         val model = models[modelId] ?: return
         model.loads.remove(holder)
-        if (model.loads.isEmpty()) models.remove(modelId)
+        if (model.loads.isNotEmpty()) return
+        models.remove(modelId)
+        settle(modelId)
     }
 
     private fun forgetSession(sessionId: String) {
@@ -281,35 +255,6 @@ internal class RecoveringTransport(
             throw QvacModelHandleInvalidatedException(modelId, payload.string("sessionId") ?: OWNER_HANDLE_ID, "crashed")
         }
         return connected()
-    }
-
-    /** The request as the running worker knows it: a server started again has a new id there. */
-    private suspend fun withCurrentIds(payload: JsonObject): JsonObject {
-        if (payload.string("type") != "stopRpcServer") return payload
-        val server = mutex.withLock { servers[payload.string("serverId")] } ?: return payload
-        return JsonObject(payload + ("serverId" to JsonPrimitive(server.currentId)))
-    }
-
-    /**
-     * The reply to an unload of a model that is not in the worker's memory: one
-     * waiting to be loaded again, or set aside. No request is sent.
-     */
-    private suspend fun unloadWithoutWorker(payload: JsonObject): JsonObject? {
-        if (payload.string("type") != "unloadModel" || payload["clearStorage"]?.jsonPrimitive?.booleanOrNull == true) return null
-        val modelId = payload.string("modelId") ?: return null
-        return mutex.withLock {
-            val waiting = progress?.let { modelId in it.models && it.loading != modelId } == true
-            if (!waiting && modelId !in setAside) return@withLock null
-            dropLoad(modelId, payload.string("sessionId"))
-            if (modelId !in models) settle(modelId)
-            buildJsonObject {
-                put("type", "unloadModel")
-                put("success", true)
-                put("released", true)
-                put("unloaded", modelId !in models)
-                put("hasActiveModels", models.isNotEmpty())
-            }
-        }
     }
 
     // ---- Recovery ----------------------------------------------------------
@@ -337,10 +282,6 @@ internal class RecoveringTransport(
 
     private fun workerLost(error: Throwable) {
         losses++
-        for ((modelId, model) in models) {
-            if (model.running.isNotEmpty() || progress?.loading == modelId) model.losses++
-            model.running.clear()
-        }
         if (losses >= MAX_LOSSES || (error is QvacWorkerStartException && !error.recoverable)) {
             forget(error)
             ended.complete(Unit)
@@ -349,10 +290,7 @@ internal class RecoveringTransport(
 
         val state = progress ?: Progress().also { progress = it }
         if (state.runtime.isCompleted) state.runtime = CompletableDeferred()
-        state.loading = null
-        for ((modelId, model) in models.entries.toList()) {
-            if (model.losses >= MAX_MODEL_LOSSES) putAside(modelId) else state.models.getOrPut(modelId) { CompletableDeferred() }
-        }
+        for (modelId in models.keys) state.models.getOrPut(modelId) { CompletableDeferred() }
         val current = ++attempt
         if (state.models.isEmpty() && sessions.isEmpty() && servers.isEmpty() && hubToken == null) {
             // Nothing to restore: the next call starts a worker.
@@ -420,61 +358,53 @@ internal class RecoveringTransport(
 
     private suspend fun restore(current: Int, state: Progress) {
         val worker = connected()
-        val token = mutex.withLock { hubToken }
-        if (token != null) worker.send(token)
-        for (server in mutex.withLock { servers.values.toList() }) {
-            val reply = runCatching { worker.send(server.request.renewed()) }.getOrNull()
-            if (!isCurrent(current)) return
-            // A server that cannot start again keeps its id; stopping it fails on the worker.
-            reply?.string("serverId")?.let { mutex.withLock { server.currentId = it } }
-        }
-        for ((sessionId, request) in mutex.withLock { sessions.toMap() }) {
-            val opened = runCatching { worker.send(request) }
-            if (!isCurrent(current)) return
-            // Calls on it then fail on the worker, which does not know the session.
-            if (opened.isFailure) mutex.withLock { forgetSession(sessionId) }
-        }
-        val waiting = mutex.withLock {
-            if (current != attempt) return
-            state.runtime.complete(Unit)
-            // Models that did not run anything first, so one that crashes again delays no other.
-            state.models.keys.sortedBy { (models[it]?.losses ?: 0) > 0 }
-        }
-
-        for (modelId in waiting) {
-            val requests = mutex.withLock {
-                // Unloaded, or loaded by the app, while it waited.
-                if (modelId !in state.models) return@withLock null
-                state.loading = modelId
-                val model = models[modelId] ?: return@withLock emptyList()
-                val loads = model.loads.filterKeys { it == null || it in sessions }.values
-                loads.map { JsonObject(it.renewed() + ("withProgress" to JsonPrimitive(false))) } + listOfNotNull(model.reload?.renewed())
-            } ?: continue
-            val loaded = runCatching {
-                for (request in requests) check(worker.send(request).string("modelId") == modelId)
+        try {
+            worker.stream(mutex.withLock { restoreRequest() }).collect { response ->
+                if (response.string("type") == "error") throw QvacException.from(response)
+                mutex.withLock { if (current == attempt) restored(state, response) }
             }
-            mutex.withLock {
-                if (current != attempt) return
-                state.loading = null
-                if (loaded.isFailure && modelId in models) putAside(modelId) else settle(modelId)
-            }
-        }
-
-        if (mutex.withLock { suspended }) runCatching { worker.send(buildJsonObject { put("type", "suspend") }) }
-        mutex.withLock { if (current == attempt) progress = null }
-    }
-
-    /** Sends a request without waiting for the recovery, and fails on an error reply. */
-    private suspend fun QvacTransport.send(payload: JsonObject): JsonObject {
-        val response = try {
-            call(payload)
         } catch (error: Throwable) {
-            noticeLoss(this, error)
+            noticeLoss(worker, error)
             throw error
         }
-        if (response.string("type") == "error") throw QvacException.from(response)
-        check(response["success"]?.jsonPrimitive?.booleanOrNull != false) { response.string("error") ?: "request refused" }
-        return response
+        mutex.withLock {
+            if (current != attempt) return
+            progress = null
+            state.models.values.forEach { it.complete(Unit) }
+        }
+    }
+
+    private fun restored(state: Progress, response: JsonObject) {
+        val modelId = response.string("modelId")
+        when {
+            modelId == null -> state.runtime.complete(Unit)
+            "error" in response -> putAside(modelId)
+            else -> settle(modelId)
+        }
+    }
+
+    private fun restoreRequest() = buildJsonObject {
+        put("type", "restore")
+        hubToken?.let { put("huggingFaceToken", it) }
+        putJsonArray("servers") {
+            for ((id, request) in servers) {
+                addJsonObject {
+                    put("serverId", id)
+                    put("request", request)
+                }
+            }
+        }
+        put("sessions", JsonArray(sessions.values.toList()))
+        putJsonArray("models") {
+            for ((id, model) in models) {
+                addJsonObject {
+                    put("modelId", id)
+                    put("loads", JsonArray(model.loads.values.toList()))
+                    model.reload?.let { put("reload", it) }
+                }
+            }
+        }
+        put("suspended", suspended)
     }
 
     /** The model is not loaded again until the app loads it. */
@@ -491,9 +421,6 @@ internal class RecoveringTransport(
     private companion object {
         /** Losses in a row, with no request completed between them, after which recovery stops. */
         const val MAX_LOSSES = 3
-
-        /** Losses in a row a model was loading or busy in, after which it is not loaded again. */
-        const val MAX_MODEL_LOSSES = 2
 
         /** Wait before each start, by the number of losses in a row. */
         val RESTART_DELAYS = listOf(Duration.ZERO, Duration.ZERO, 2.seconds)
@@ -551,9 +478,11 @@ private val NEED_NO_MODEL = setOf("deleteCache", "cancel")
 private val UNTRACKED_REQUEST_TYPES: Set<String> =
     QvacMethods.all.filterNot { it.takesDeadline }.mapTo(HashSet()) { it.name }
 
-private fun neededModel(payload: JsonObject): String? =
-    if (payload.string("type") in NEED_NO_MODEL) null else payload.string("modelId")
+private fun neededModel(payload: JsonObject): String? = when (payload.string("type")) {
+    in NEED_NO_MODEL -> null
+    // The worker answers an unload of a model that is not loaded yet, or was set aside.
+    "unloadModel" -> payload.string("modelId").takeIf { payload["clearStorage"]?.jsonPrimitive?.booleanOrNull == true }
+    else -> payload.string("modelId")
+}
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-private fun JsonObject.renewed() = JsonObject(this + ("requestId" to JsonPrimitive(qvacRequestId())))

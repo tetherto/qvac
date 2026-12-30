@@ -60,6 +60,7 @@ OWNER_ONLY_OPERATIONS = frozenset(
         "mintSessionToken",
         "getSessionUsage",
         "getLastRuntimeExit",
+        "restore",
         "setHuggingFaceToken",
         "openSession",
         "closeSession",

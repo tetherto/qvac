@@ -30,18 +30,15 @@ package enum UncleanStop {
 
 /// Losses in a row, with no request completed between them, after which recovery stops.
 private let maxLosses = 3
-/// Losses in a row a model was loading or busy in, after which it is not loaded again.
-private let maxModelLosses = 2
 /// Seconds before each start, by the number of losses in a row.
 private let defaultRestartDelays: [Double] = [0, 0, 2]
 
 private typealias Payload = [String: JSONValue]
 
-/// Brings the runtime back after its worker is lost: starts a worker, repeats
-/// the owner's runtime settings, opens the sessions again under their ids and
-/// loads the models that were loaded, one at a time. Calls wait for what they
-/// need. A call in flight when the worker was lost has failed and is not sent
-/// again.
+/// Brings the runtime back after its worker is lost: starts a worker and sends
+/// it one `restore` request with the owner's settings, the open sessions and the
+/// loads of the models that were loaded. Calls wait for what they need. A call
+/// in flight when the worker was lost has failed and is not sent again.
 ///
 /// Load requests stay in memory only: they can hold private URLs.
 package actor RecoveringTransport: QvacTransport {
@@ -51,22 +48,12 @@ package actor RecoveringTransport: QvacTransport {
         var loads: [(holder: String, request: Payload)] = []
         /// The last configuration change since the load.
         var reload: Payload?
-        var running: Set<UUID> = []
-        /// Losses in a row the model may have caused.
-        var losses = 0
     }
 
     private struct Progress {
         /// Opens once the worker runs, with its settings and sessions.
         var runtime = Gate()
         var models: [(id: String, gate: Gate)] = []
-        var loading: String?
-    }
-
-    private struct Server {
-        let id: String
-        let request: Payload
-        var currentId: String
     }
 
     private let start: @Sendable () async throws -> StartedWorker
@@ -86,8 +73,8 @@ package actor RecoveringTransport: QvacTransport {
     private var sessions: [(id: String, request: Payload)] = []
     private var models: [(id: String, model: HeldModel)] = []
     private var setAside: Set<String> = []
-    private var servers: [Server] = []
-    private var hubToken: Payload?
+    private var servers: [(id: String, request: Payload)] = []
+    private var hubToken: String?
     private var isSuspended = false
 
     package init(
@@ -102,14 +89,11 @@ package actor RecoveringTransport: QvacTransport {
 
     package func call(_ payload: Data) async throws -> Data {
         let request = try object(payload)
-        if let reply = unloadWithoutWorker(request) { return try encodeForWorker(reply) }
         let used = try await ready(request)
         if request["type"] == "closeSession", let id = request["sessionId"]?.stringValue { forgetSession(id) }
-        let entry = begin(request)
-        defer { end(request, entry) }
         do {
-            let reply = try await worker.transport.call(try encodeForWorker(withCurrentIds(request)))
-            if let response = try? object(reply) { completed(request, entry, response) }
+            let reply = try await worker.transport.call(payload)
+            if let response = try? object(reply) { completed(request, response, on: used) }
             return reply
         } catch {
             await noticeLoss(used)
@@ -161,8 +145,6 @@ package actor RecoveringTransport: QvacTransport {
     ) async throws {
         let request = try object(payload)
         let used = try await ready(request)
-        let entry = begin(request)
-        defer { end(request, entry) }
         var last: Data?
         do {
             for try await frame in open(worker.transport) {
@@ -171,7 +153,7 @@ package actor RecoveringTransport: QvacTransport {
                 if request["type"] == "loadModel", let response = try? object(frame),
                     heldModelChange(request, response) != nil
                 {
-                    completed(request, entry, response)
+                    completed(request, response, on: used)
                 }
                 continuation.yield(frame)
             }
@@ -179,7 +161,7 @@ package actor RecoveringTransport: QvacTransport {
             await noticeLoss(used)
             throw error
         }
-        if !Task.isCancelled, let last, let response = try? object(last) { completed(request, entry, response) }
+        if !Task.isCancelled, let last, let response = try? object(last) { completed(request, response, on: used) }
     }
 
     /// The watch does not fail with the worker: it yields the runtime as
@@ -207,41 +189,20 @@ package actor RecoveringTransport: QvacTransport {
 
     // MARK: What to restore
 
-    private func begin(_ request: Payload) -> UUID {
-        let entry = UUID()
-        if let index = trackedModel(request) { models[index].model.running.insert(entry) }
-        return entry
-    }
-
-    private func end(_ request: Payload, _ entry: UUID) {
-        if let index = trackedModel(request) { models[index].model.running.remove(entry) }
-    }
-
-    private func trackedModel(_ request: Payload) -> Int? {
-        guard let type = request["type"]?.stringValue, type != "loadModel", !untrackedRequestTypes.contains(type),
-            let id = neededModel(request)
-        else { return nil }
-        return models.firstIndex { $0.id == id }
-    }
-
-    private func completed(_ request: Payload, _ entry: UUID, _ response: Payload) {
+    /// A request to worker `used` completed.
+    private func completed(_ request: Payload, _ response: Payload, on used: Int) {
         guard let type = request["type"]?.stringValue, response["type"] != "error" else { return }
         record(request, response)
-        if untrackedRequestTypes.contains(type) || response["success"] == .bool(false) { return }
-        if let index = trackedModel(request) {
-            // Not a reply of the lost worker, which cleared the entry.
-            guard models[index].model.running.contains(entry) else { return }
-            models[index].model.losses = 0
-            losses = 0
-        } else if type == "loadModel" {
-            losses = 0
-        }
+        if response["success"] == .bool(false) || number != used || isLost { return }
+        let model = request["modelId"]?.stringValue
+        let usesModel = !untrackedRequestTypes.contains(type) && models.contains { $0.id == model }
+        if type == "loadModel" || usesModel { losses = 0 }
     }
 
     private func record(_ request: Payload, _ response: Payload) {
         switch request["type"]?.stringValue {
         case "setHuggingFaceToken":
-            hubToken = request["token"]?.stringValue == nil ? nil : request
+            hubToken = request["token"]?.stringValue
         case "suspend":
             isSuspended = true
         case "resume":
@@ -257,10 +218,9 @@ package actor RecoveringTransport: QvacTransport {
             if let port = response["url"]?.stringValue?.split(separator: ":").last.flatMap({ Double($0) }) {
                 again["port"] = .number(port)
             }
-            servers.append(Server(id: id, request: again, currentId: id))
+            servers.append((id, again))
         case "stopRpcServer":
-            let stopped = request["serverId"]?.stringValue
-            servers.removeAll { $0.id == stopped || $0.currentId == stopped }
+            servers.removeAll { $0.id == request["serverId"]?.stringValue }
         default:
             break
         }
@@ -288,7 +248,9 @@ package actor RecoveringTransport: QvacTransport {
         setAside.remove(id)
         guard let index = models.firstIndex(where: { $0.id == id }) else { return }
         models[index].model.loads.removeAll { $0.holder == holder }
-        if models[index].model.loads.isEmpty { models.remove(at: index) }
+        guard models[index].model.loads.isEmpty else { return }
+        models.remove(at: index)
+        settle(id)
     }
 
     private func forgetSession(_ session: String) {
@@ -318,31 +280,6 @@ package actor RecoveringTransport: QvacTransport {
         return number
     }
 
-    /// The request as the running worker knows it: a server started again has a new id there.
-    private func withCurrentIds(_ request: Payload) -> Payload {
-        guard request["type"] == "stopRpcServer",
-            let server = servers.first(where: { $0.id == request["serverId"]?.stringValue })
-        else { return request }
-        return request.merging(["serverId": .string(server.currentId)]) { $1 }
-    }
-
-    /// The reply to an unload of a model that is not in the worker's memory:
-    /// one waiting to be loaded again, or set aside. No request is sent.
-    private func unloadWithoutWorker(_ request: Payload) -> Payload? {
-        guard request["type"] == "unloadModel", request["clearStorage"] != .bool(true),
-            let id = request["modelId"]?.stringValue
-        else { return nil }
-        let waiting = progress.map { $0.loading != id && $0.models.contains { $0.id == id } } ?? false
-        guard waiting || setAside.contains(id) else { return nil }
-        dropLoad(id, request["sessionId"]?.stringValue ?? "")
-        let unloaded = !models.contains { $0.id == id }
-        if unloaded { settle(id) }
-        return [
-            "type": "unloadModel", "success": .bool(true), "released": .bool(true), "unloaded": .bool(unloaded),
-            "hasActiveModels": .bool(!models.isEmpty),
-        ]
-    }
-
     // MARK: Recovery
 
     private func watch(_ worker: StartedWorker, _ number: Int) async {
@@ -362,12 +299,6 @@ package actor RecoveringTransport: QvacTransport {
 
     private func workerLost(_ error: Error) {
         losses += 1
-        for index in models.indices {
-            if !models[index].model.running.isEmpty || progress?.loading == models[index].id {
-                models[index].model.losses += 1
-            }
-            models[index].model.running.removeAll()
-        }
         if losses >= maxLosses || (error as? QvacWorkerError)?.code == UncleanStop.code {
             isOver = true
             forget(error)
@@ -376,10 +307,8 @@ package actor RecoveringTransport: QvacTransport {
 
         var state = progress ?? Progress()
         if state.runtime.isOpen { state.runtime = Gate() }
-        state.loading = nil
         for (id, _) in models where !state.models.contains(where: { $0.id == id }) { state.models.append((id, Gate())) }
         progress = state
-        for (id, model) in models where model.losses >= maxModelLosses { putAside(id) }
         attempt += 1
         if progress!.models.isEmpty && sessions.isEmpty && servers.isEmpty && hubToken == nil {
             // Nothing to restore: the next call starts a worker.
@@ -444,72 +373,49 @@ package actor RecoveringTransport: QvacTransport {
     private func restore(_ current: Int) async throws {
         try await connect()
         guard current == attempt else { return }
-        if let hubToken { _ = try await send(hubToken) }
-        for server in servers {
-            // A server that cannot start again keeps its id; stopping it fails on the worker.
-            let reply = try? await send(renewed(server.request))
-            guard current == attempt else { return }
-            if let id = reply?["serverId"]?.stringValue, let index = servers.firstIndex(where: { $0.id == server.id }) {
-                servers[index].currentId = id
-            }
-        }
-        for (id, request) in sessions {
-            let reply = try? await send(request)
-            guard current == attempt else { return }
-            // Calls on it then fail on the worker, which does not know the session.
-            if reply == nil { forgetSession(id) }
-        }
-        guard current == attempt else { return }
-        progress?.runtime.open()
-
-        // Models that did not run anything first, so one that crashes again delays no other.
-        let waiting = (progress?.models ?? []).map(\.id)
-        let isSuspect = { (id: String) in (self.models.first { $0.id == id }?.model.losses ?? 0) > 0 }
-        for id in waiting.filter({ !isSuspect($0) }) + waiting.filter(isSuspect) {
-            // Unloaded, or loaded by the app, while it waited.
-            guard progress?.models.contains(where: { $0.id == id }) == true else { continue }
-            progress?.loading = id
-            var isLoaded = true
-            do {
-                try await loadAgain(id)
-            } catch {
-                isLoaded = false
-            }
-            guard current == attempt else { return }
-            progress?.loading = nil
-            if !isLoaded && models.contains(where: { $0.id == id }) { putAside(id) } else { settle(id) }
-        }
-
-        if isSuspended { _ = try? await send(["type": "suspend"]) }
-        if current == attempt { progress = nil }
-    }
-
-    private func loadAgain(_ id: String) async throws {
-        guard let model = models.first(where: { $0.id == id })?.model else { return }
-        for (holder, request) in model.loads where holder.isEmpty || sessions.contains(where: { $0.id == holder }) {
-            let reply = try await send(renewed(request).merging(["withProgress": .bool(false)]) { $1 })
-            guard reply["modelId"]?.stringValue == id else {
-                throw QvacFeatureError(message: "Model \(id) did not load again")
-            }
-        }
-        if let reload = model.reload { _ = try await send(renewed(reload)) }
-    }
-
-    /// Sends a request without waiting for the recovery, and throws on an error reply.
-    private func send(_ request: Payload) async throws -> Payload {
         let used = number
-        let reply: Payload
         do {
-            reply = try object(try await worker.transport.call(try encodeForWorker(request)))
+            for try await frame in worker.transport.stream(try encodeForWorker(restoreRequest())) {
+                let response = try object(frame)
+                if response["type"] == "error" { throw QvacError(payload: response) }
+                guard current == attempt else { return }
+                restored(response)
+            }
         } catch {
             await noticeLoss(used)
             throw error
         }
-        if reply["type"] == "error" { throw QvacError(payload: reply) }
-        if reply["success"] == .bool(false) {
-            throw QvacFeatureError(message: reply["error"]?.stringValue ?? "The worker refused the request")
+        guard current == attempt else { return }
+        let settled = progress
+        progress = nil
+        settled?.models.forEach { $0.gate.open() }
+    }
+
+    private func restored(_ response: Payload) {
+        guard let id = response["modelId"]?.stringValue else {
+            progress?.runtime.open()
+            return
         }
-        return reply
+        if response["error"] == nil { settle(id) } else { putAside(id) }
+    }
+
+    private func restoreRequest() -> Payload {
+        var request: Payload = [
+            "type": "restore",
+            "servers": .array(servers.map { .object(["serverId": .string($0.id), "request": .object($0.request)]) }),
+            "sessions": .array(sessions.map { .object($0.request) }),
+            "models": .array(
+                models.map { id, model in
+                    var entry: Payload = [
+                        "modelId": .string(id), "loads": .array(model.loads.map { .object($0.request) }),
+                    ]
+                    if let reload = model.reload { entry["reload"] = .object(reload) }
+                    return .object(entry)
+                }),
+            "suspended": .bool(isSuspended),
+        ]
+        if let hubToken { request["huggingFaceToken"] = .string(hubToken) }
+        return request
     }
 
     /// The model is not loaded again until the app loads it.
@@ -577,11 +483,9 @@ private func object(_ data: Data) throws -> Payload {
 /// `deleteCache` finds files on disk by the id, and a `cancel` has nothing left to cancel.
 private func neededModel(_ request: Payload) -> String? {
     if request["type"] == "deleteCache" || request["type"] == "cancel" { return nil }
+    // The worker answers an unload of a model that is not loaded yet, or was set aside.
+    if request["type"] == "unloadModel" && request["clearStorage"] != .bool(true) { return nil }
     return request["modelId"]?.stringValue
-}
-
-private func renewed(_ request: Payload) -> Payload {
-    request.merging(["requestId": .string(qvacRequestId())]) { $1 }
 }
 
 /// The last state of a runtime that crashed: nothing it held is ready any more.

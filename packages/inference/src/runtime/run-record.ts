@@ -3,18 +3,23 @@ import os from 'bare-os'
 import { z } from 'zod'
 import { getEngineLogger } from '@/logging/index'
 import { COUNTS_UNKNOWN_EXITS, runRecordSaved, writeRunRecordFile } from '@/runtime/run-record-file'
-import {
-  runtimeExitModelSchema,
-  type ProcessExit,
-  type RuntimeExit,
-  type RuntimeExitReason
-} from '@/schemas/runtime-exit'
+import { type ProcessExit, type RuntimeExit, type RuntimeExitReason } from '@/schemas/runtime-exit'
 
 const logger = getEngineLogger()
 
 // What this run is doing, on disk, so the next one can tell how it ended. The
 // file is written when something changes and never by a handler that runs at
 // the end: a killed process runs none.
+// Its model shape is its own, not the one of `RuntimeExit`: a change to that
+// public shape must not make the file of an earlier version unreadable.
+const recordedModelSchema = z.object({
+  modelId: z.string(),
+  modelType: z.string(),
+  name: z.string().optional(),
+  state: z.enum(['loading', 'ready']),
+  busy: z.boolean()
+})
+
 const runRecordSchema = z.object({
   version: z.literal(1),
   pid: z.number(),
@@ -22,7 +27,9 @@ const runRecordSchema = z.object({
   state: z.enum(['active', 'suspended', 'closed', 'crashed']),
   /** Crashes in a row before this run. */
   crashesBefore: z.number().int().nonnegative(),
-  models: z.array(runtimeExitModelSchema)
+  models: z.array(recordedModelSchema),
+  /** Crashes in a row before this run in which a restored model was loading or busy. */
+  modelCrashes: z.record(z.string(), z.number().int().positive())
 })
 
 type RunRecord = z.infer<typeof runRecordSchema>
@@ -32,6 +39,7 @@ const NORMAL_ENDS: ReadonlySet<RuntimeExitReason> = new Set(['closed', 'suspende
 let file: string | null = null
 let record: RunRecord | null = null
 let lastExit: RuntimeExit | undefined
+let lastModelCrashes: ReadonlyMap<string, number> = new Map()
 let processExits: readonly ProcessExit[] = []
 /** Running requests per model, counted for models the record does not list too. */
 const running = new Map<string, number>()
@@ -52,6 +60,7 @@ export function isEndedRun(path: string): boolean {
 export function startRunRecord(path: string): void {
   const previous = readRecord(path)
   lastExit = previous && exitOf(previous)
+  lastModelCrashes = previous ? modelCrashesOf(previous) : new Map()
   file = path
   record = {
     version: 1,
@@ -59,7 +68,8 @@ export function startRunRecord(path: string): void {
     startedAt: Date.now(),
     state: 'active',
     crashesBefore: lastExit?.consecutiveCrashes ?? 0,
-    models: []
+    models: [],
+    modelCrashes: {}
   }
   write()
 }
@@ -69,6 +79,7 @@ export function endRunRecord(): Promise<void> {
   if (record && record.state !== 'crashed') {
     record.state = 'closed'
     record.models = []
+    record.modelCrashes = {}
     write()
   }
   file = null
@@ -81,6 +92,20 @@ export function recordRunCrashed(): void {
   if (!record) return
   record.state = 'crashed'
   write()
+}
+
+/**
+ * Crashes in a row up to the last run in which each model was loading or busy.
+ * This run keeps the counts of `modelIds`, until a request on the model
+ * completes.
+ */
+export function carryModelCrashes(modelIds: readonly string[]): ReadonlyMap<string, number> {
+  const crashes = new Map([...lastModelCrashes].filter(([modelId]) => modelIds.includes(modelId)))
+  if (record && crashes.size > 0) {
+    record.modelCrashes = Object.fromEntries(crashes)
+    write()
+  }
+  return crashes
 }
 
 export function recordRunSuspended(suspended: boolean): void {
@@ -112,6 +137,7 @@ export function recordModelReady(modelId: string): void {
 
 export function recordModelRemoved(modelId: string): void {
   if (!record?.models.some((model) => model.modelId === modelId)) return
+  if (record.state === 'crashed') return
   record.models = record.models.filter((model) => model.modelId !== modelId)
   write()
 }
@@ -126,10 +152,13 @@ export function recordRequestStarted(modelId: string): void {
   }
 }
 
-export function recordRequestEnded(modelId: string): void {
+export function recordRequestEnded(modelId: string, completed: boolean): void {
+  const ends = completed && record?.state !== 'crashed' && record?.modelCrashes[modelId]
+  if (ends) delete record?.modelCrashes[modelId]
   const count = (running.get(modelId) ?? 0) - 1
   if (count > 0) {
     running.set(modelId, count)
+    if (ends) write()
     return
   }
   running.delete(modelId)
@@ -144,6 +173,8 @@ export function getLastExit(): RuntimeExit | undefined {
 }
 
 function changeModel(modelId: string, change: (model: RunRecord['models'][number]) => void): void {
+  // After an uncaught exception the record keeps what the crash interrupted.
+  if (record?.state === 'crashed') return
   const model = record?.models.find((candidate) => candidate.modelId === modelId)
   if (!model) return
   change(model)
@@ -158,6 +189,14 @@ function exitOf(previous: RunRecord): RuntimeExit {
     consecutiveCrashes: counts ? previous.crashesBefore + 1 : 0,
     models: previous.models
   }
+}
+
+function modelCrashesOf(previous: RunRecord): Map<string, number> {
+  const crashes = new Map(Object.entries(previous.modelCrashes))
+  for (const { modelId, state, busy } of previous.models) {
+    if (state === 'loading' || busy) crashes.set(modelId, (crashes.get(modelId) ?? 0) + 1)
+  }
+  return crashes
 }
 
 function reasonOf(previous: RunRecord): RuntimeExitReason {
