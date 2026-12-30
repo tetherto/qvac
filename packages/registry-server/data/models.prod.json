@@ -13694,5 +13694,69 @@
     "tags": ["grounding-3d", "object-detection", "worldground3d"],
     "notes": "Load the F16 head, Q8_0 text model and F16 projector together. All three GGUFs must share a bundle ID.",
     "link": "https://huggingface.co/VCLab-PolyU/WorldGround3D-2B/tree/d53e3eddc091a01e90921a8e1c5680f51553ebf1"
+  },
+  {
+    "source": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Muse Glimmer 1.5 30B INT4 model, trained for 4-bit weights",
+    "licenseId": "Apache-2.0",
+    "quantization": "INT4-Q4_K",
+    "params": "30B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "muse-glimmer-1.5",
+      "instruct"
+    ],
+    "notes": "Pair with the INT4 mmproj entry for image input. The optional DFlash2 drafter enables speculative decoding. Meta's usage policy applies: https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md",
+    "link": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Muse Glimmer 1.5 30B UD-IQ2_XXS model",
+    "licenseId": "Apache-2.0",
+    "quantization": "UD-IQ2_XXS",
+    "params": "30B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "muse-glimmer-1.5",
+      "instruct"
+    ],
+    "notes": "Pair with the INT4 mmproj entry for image input. The optional DFlash2 drafter enables speculative decoding. Meta's usage policy applies: https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md",
+    "link": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+    "engine": "llamacpp-completion",
+    "description": "DFlash2 draft model for Muse Glimmer 1.5 30B",
+    "licenseId": "Apache-2.0",
+    "quantization": "INT4-Q4_K",
+    "params": "30B",
+    "tags": [
+      "generation",
+      "dflash2",
+      "muse-glimmer-1.5",
+      "draft"
+    ],
+    "notes": "Speculative-decoding drafter, not a standalone model. Load a Muse Glimmer 1.5 30B entry with spec_type draft-dflash and this file as the draft model (draftModelSrc in the SDK). params is the target's size. Meta's usage policy applies: https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md",
+    "link": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
+  },
+  {
+    "source": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+    "engine": "llamacpp-completion",
+    "description": "Vision projector (mmproj) for Muse Glimmer 1.5 30B",
+    "licenseId": "Apache-2.0",
+    "quantization": "INT4",
+    "params": "30B",
+    "tags": [
+      "generation",
+      "multimodal",
+      "muse-glimmer-1.5",
+      "instruct"
+    ],
+    "notes": "Required for image input. Needs a Fabric release with the muse-glimmer-1.5 projector type (llama.cpp #35153). Meta's usage policy applies: https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md",
+    "link": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"
   }
 ]

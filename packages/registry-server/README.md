@@ -411,6 +411,10 @@ Health Regulatory Authorization. Distribution is subject to the
 **Open RAIL-M (Supertonic TTS)** — Use-based restrictions (Attachment A)
 must be propagated to all downstream users in any distribution agreement.
 
+**Muse Glimmer 1.5** — Licensed under Apache-2.0. Meta also publishes the
+[Muse Glimmer Usage Policy](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md),
+which its model card requires users to follow.
+
 ### Downstream consumers
 
 Applications that download models through the SDK inherit the compliance
