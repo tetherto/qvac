@@ -2,7 +2,9 @@ set(translation_sdk_pin "${qvac-fabric_DIR}/translation-source.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${translation_sdk_pin}")
 file(READ "${translation_sdk_pin}" translation_sdk_manifest)
 string(JSON translation_source_version GET "${translation_sdk_manifest}" version)
-if(NOT translation_source_version STREQUAL QVAC_FABRIC_PORT_VERSION)
+# A vcpkg port revision does not change the upstream Fabric source tag.
+string(REGEX REPLACE "#[0-9]+$" "" translation_port_source_version "${QVAC_FABRIC_PORT_VERSION}")
+if(NOT translation_source_version STREQUAL translation_port_source_version)
   message(FATAL_ERROR
     "Fabric translation source is ${translation_source_version}, but the installed port is ${QVAC_FABRIC_PORT_VERSION}. Use a Fabric SDK whose source matches its translation archives.")
 endif()

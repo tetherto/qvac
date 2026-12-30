@@ -360,7 +360,7 @@ imported `absl::` targets. Sourcing any one of them from `FetchContent` while th
 rest come from vcpkg is what would put two Abseils in one link.
 
 Translation's fuzz and native unit tests compile IndicTrans source from the
-installed Fabric SDK's exact port. Run `npm run test:stage-source` in
+upstream tag pinned by the installed Fabric SDK. Run `npm run test:stage-source` in
 `packages/translation-nmtcpp` to verify and stage that source in
 `build-translation-source/` before going offline. The test build scripts stage
 the source automatically. Once the source and vcpkg dependencies are available,
