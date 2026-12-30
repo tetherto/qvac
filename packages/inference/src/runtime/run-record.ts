@@ -25,8 +25,8 @@ const runRecordSchema = z.object({
   pid: z.number(),
   startedAt: z.number(),
   state: z.enum(['active', 'suspended', 'closed', 'crashed']),
-  /** Crashes in a row before this run. */
-  crashesBefore: z.number().int().nonnegative(),
+  /** Runs in a row before this one that ended unexpectedly. */
+  unexpectedExitsBefore: z.number().int().nonnegative(),
   models: z.array(recordedModelSchema),
   /** Crashes in a row before this run in which a restored model was loading or busy. */
   modelCrashes: z.record(z.string(), z.number().int().positive())
@@ -67,7 +67,7 @@ export function startRunRecord(path: string): void {
     pid: os.pid(),
     startedAt: Date.now(),
     state: 'active',
-    crashesBefore: lastExit?.consecutiveCrashes ?? 0,
+    unexpectedExitsBefore: lastExit?.consecutiveUnexpectedExits ?? 0,
     models: [],
     modelCrashes: {}
   }
@@ -186,7 +186,7 @@ function exitOf(previous: RunRecord): RuntimeExit {
   const counts = !NORMAL_ENDS.has(reason) && (reason !== 'unknown' || COUNTS_UNKNOWN_EXITS)
   return {
     reason,
-    consecutiveCrashes: counts ? previous.crashesBefore + 1 : 0,
+    consecutiveUnexpectedExits: counts ? previous.unexpectedExitsBefore + 1 : 0,
     models: previous.models
   }
 }

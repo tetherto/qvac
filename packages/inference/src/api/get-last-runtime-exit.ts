@@ -11,7 +11,7 @@ import { InvalidResponseError } from '@/errors/index'
  *
  * @example
  * const exit = await getLastRuntimeExit()
- * if (exit && exit.consecutiveCrashes >= 2) {
+ * if (exit && exit.consecutiveUnexpectedExits >= 2) {
  *   const suspects = exit.models.filter((model) => model.state === 'loading' || model.busy)
  *   console.warn('Not loading', suspects.map((model) => model.modelId))
  * }

@@ -74,6 +74,7 @@ The `stopped` state carries `runtime.recoverable`, which tells whether recovery 
 | --- | --- | --- |
 | `true` | The worker crashed or was closed, and the process can start another one. | After a crash the SDK starts a new runtime. After a close, or with `recovery: 'manual'`, the next call does. |
 | `false` | The worker crashed three times with no request completed in between. | `loadModel()` starts a new runtime. |
+| `false` | The worker process was told to stop, as by Ctrl-C. | `loadModel()` starts a new runtime. |
 | `false` | Reason `runtime-disconnected`. | The caller needs a new descriptor from the owner. |
 | `false` | A React Native worklet ended before its cleanup finished. | None in this process: the app has to be relaunched. Later calls throw `WorkerStartupError`. |
 
@@ -87,6 +88,7 @@ When the worker crashes or is killed, the SDK starts another one and brings back
 - **Calls made during the recovery** wait, within their own `timeout`, for the worker and for the model they name.
 - **A model that ends the worker twice in a row** while it loads or runs a request is not loaded again. Calls that name it fail with `ModelHandleInvalidatedError` until the app loads it. The other models keep working.
 - **Three crashes with no request completed in between** end the recovery. Open sessions end, and the `WorkerCrashedError` has `recoverable` `false`. `loadModel()` starts a new worker.
+- **Ctrl-C, `SIGTERM` and `SIGHUP`** stop the worker process in order. This is not a crash: the SDK starts no other worker, and open sessions end.
 - **`unloadModel()` and `close()`** work during the recovery: the model does not come back, or the recovery stops.
 - **Not restored:** an open vector index, which the app opens again, state of a conversation that was not saved to a KV cache, and [`connectSession()`](/sdk/runtime/sessions#sessions-in-another-process) handles, which need a new descriptor.
 
@@ -109,11 +111,13 @@ In Python, `AndroidServiceTransport.connect()` and the other Kotlin transports, 
 
 ```ts
 const exit = await getLastRuntimeExit()
-if (exit && exit.consecutiveCrashes >= 2) {
+if (exit && exit.consecutiveUnexpectedExits >= 2) {
   const suspects = exit.models.filter((model) => model.state === 'loading' || model.busy)
   console.warn('Not loading', suspects.map((model) => model.modelId))
 }
 ```
+
+`consecutiveUnexpectedExits` counts the runs in a row that ended as `crashed`, `out-of-memory` or `unknown`. Not each of them has to be a crash: iOS gives no cause when the user force-quits the app, so that run counts too.
 
 It returns `undefined` on the first run. `reason` is one of:
 

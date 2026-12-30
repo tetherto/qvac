@@ -28,6 +28,8 @@ MAX_LOSSES = 3
 """Losses in a row, with no request completed between them, after which
 recovery stops."""
 RESTART_DELAYS = (0.0, 0.0, 2.0)
+# Exit code of a worker that was told to stop: Ctrl-C reaches it along with the app.
+STOPPED = 0
 """Seconds before each start, by the number of losses in a row."""
 REQUESTS_WITHOUT_MODEL = frozenset({"deleteCache", "cancel"})
 """Requests whose `modelId` does not need the model loaded: `deleteCache` uses
@@ -205,6 +207,11 @@ class Recovery:
     def worker_lost(self, error: Exception) -> None:
         """The worker was lost. Starts restoring its state, or ends it."""
         if not self.automatic:
+            self._end(error)
+            return
+        if getattr(error, "exit_code", None) == STOPPED:
+            if isinstance(error, WorkerCrashedError):
+                error.recoverable = False
             self._end(error)
             return
 

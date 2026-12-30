@@ -60,7 +60,7 @@ test('last exit: a run killed during a native load names the model, and crashes 
   t.is(first, undefined)
   t.alike(await runEngine(home, 'crash'), {
     reason: 'unknown',
-    consecutiveCrashes: 2,
+    consecutiveUnexpectedExits: 2,
     models: [
       {
         modelId: 'model-a',
@@ -86,12 +86,16 @@ test('last exit: a close or a kill while suspended is not a crash', async (t) =>
   const home = tempDir(t)
   await runEngine(home, 'loading')
   await runEngine(home, 'close')
-  t.alike(await runEngine(home, 'report'), { reason: 'closed', consecutiveCrashes: 0, models: [] })
+  t.alike(await runEngine(home, 'report'), {
+    reason: 'closed',
+    consecutiveUnexpectedExits: 0,
+    models: []
+  })
 
   await runEngine(home, 'suspend')
   const suspended = await runEngine(home, 'report')
   t.is(suspended?.reason, 'suspended')
-  t.is(suspended?.consecutiveCrashes, 0)
+  t.is(suspended?.consecutiveUnexpectedExits, 0)
 })
 
 test('last exit: a cause the host knows applies only to the process that had it', async (t) => {
@@ -110,11 +114,11 @@ test('last exit: a cause the host knows applies only to the process that had it'
   setProcessExits([{ pid, reason: 'out-of-memory', at: Date.now() + 1000 }])
   startRunRecord(file)
   t.is(getLastExit()?.reason, 'out-of-memory')
-  t.is(getLastExit()?.consecutiveCrashes, 2)
+  t.is(getLastExit()?.consecutiveUnexpectedExits, 2)
 
   setProcessExits([{ pid, reason: 'user', at: Date.now() + 1000 }])
   startRunRecord(file)
-  t.is(getLastExit()?.consecutiveCrashes, 0, 'a user ending the app is not a crash')
+  t.is(getLastExit()?.consecutiveUnexpectedExits, 0, 'a user ending the app is not a crash')
 })
 
 test('last exit: a replacement process takes the folder of the one it replaces', (t) => {

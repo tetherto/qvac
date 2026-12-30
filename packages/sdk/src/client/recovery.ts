@@ -22,6 +22,8 @@ import { ModelHandleInvalidatedError, WorkerCrashedError } from '@/utils/errors-
 const MAX_LOSSES = 3
 /** Wait before each start, by the number of losses in a row. */
 const RESTART_DELAYS_MS = [0, 0, 2000]
+/** Exit code of a worker that was told to stop: Ctrl-C reaches it along with the app. */
+const STOPPED = 0
 
 type Holder = SessionRecord | 'owner'
 type LoadRequest = Extract<Request, { type: 'loadModel' }>
@@ -72,7 +74,8 @@ export function setSendRestore(value: SendRestore): void {
 
 /** Whether the SDK replaces a worker lost with `error`. */
 export function recoversAfter(error: unknown): boolean {
-  return automatic && (error as { recoverable?: unknown } | null)?.recoverable !== false
+  const failure = error as { recoverable?: unknown; exitCode?: unknown } | null
+  return automatic && failure?.recoverable !== false && failure?.exitCode !== STOPPED
 }
 
 // ---- What to restore -------------------------------------------------------
@@ -184,15 +187,14 @@ function modelNeededBy(request: Request): string | undefined {
  */
 export function onWorkerLost(error: unknown, sessions: readonly OpenSessionRequest[]): boolean {
   if (!sendRestore || !recoversAfter(error)) {
+    if (error instanceof WorkerCrashedError && error.exitCode === STOPPED) notRecoverable(error)
     stopRecovery(error)
     return false
   }
 
   losses++
   if (losses >= MAX_LOSSES) {
-    if (error instanceof WorkerCrashedError) {
-      ;(error as { recoverable: boolean }).recoverable = false
-    }
+    if (error instanceof WorkerCrashedError) notRecoverable(error)
     getClientLogger().error(
       `The worker was lost ${losses} times in a row; its models are not loaded again`
     )
@@ -216,6 +218,10 @@ export function onWorkerLost(error: unknown, sessions: readonly OpenSessionReque
   }
   startAttempt(error)
   return true
+}
+
+function notRecoverable(error: WorkerCrashedError): void {
+  ;(error as { recoverable: boolean }).recoverable = false
 }
 
 function nothingToRestore(state: Recovery): boolean {

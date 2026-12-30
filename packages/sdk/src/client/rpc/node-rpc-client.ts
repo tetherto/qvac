@@ -74,6 +74,7 @@ let workerLifeController: AbortController | null = null
 // Set while a worker is launching and not yet ready; close() aborts it.
 let launchController: AbortController | null = null
 const workerErrors = new WeakMap<WorkerIPC, unknown>()
+const workerExitCodes = new WeakMap<WorkerIPC, number>()
 const workerPids = new WeakMap<WorkerIPC, number>()
 /** The last worker that was lost, so the next one can find its record and report the cause. */
 let lastExit: ProcessExit | undefined
@@ -331,19 +332,21 @@ async function startWorker(
   return ipc
 }
 
+function lossOf(ipc: WorkerIPC | null): WorkerCrashedError {
+  if (!ipc) return workerCrashed(undefined)
+  return workerCrashed(workerErrors.get(ipc) ?? { exitCode: workerExitCodes.get(ipc) })
+}
+
 function watchWorker(ipc: WorkerIPC, controller: AbortController) {
-  let exitCode: number | undefined
-  ipc.on('exit', (code: number) => {
-    exitCode = code
-  })
+  ipc.on('exit', (code: number) => workerExitCodes.set(ipc, code))
   ipc.on('close', () => {
-    const error = workerCrashed(workerErrors.get(ipc) ?? { exitCode })
+    const error = lossOf(ipc)
     const pid = workerPids.get(ipc)
     if (pid !== undefined) {
       lastExit = { pid, reason: endedOnFault(error) ? 'crashed' : 'unknown', at: Date.now() }
     }
     if (controller.signal.aborted) return
-    logger.info(`🪦 Bare worker ${exitCode === undefined ? 'closed' : 'exited'} unexpectedly`)
+    logger.info(`🪦 Bare worker ${workerExitCodes.has(ipc) ? 'exited' : 'closed'} unexpectedly`)
     if (workerLifeController === controller) resetModuleState()
     controller.abort(error)
   })
@@ -465,7 +468,7 @@ export function notifyChannelClosed(): void {
 
   const closed = worker
   resetModuleState()
-  controller.abort(workerCrashed(closed ? workerErrors.get(closed) : undefined))
+  controller.abort(lossOf(closed))
   if (closed) stopInBackground(closed)
 }
 

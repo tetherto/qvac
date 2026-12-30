@@ -208,6 +208,21 @@ test('a model unloaded during recovery does not come back', async (t) => {
   )
 })
 
+test('a worker that Ctrl-C stopped is not replaced', async (t) => {
+  useRuntime(t)
+  const modelId = await load(sdk, modelFile())
+  const session = sdk.openSession()
+  await session.opened
+  const inFlight = failure(sdk.invokePlugin({ modelId, handler: 'hang', params: {} }))
+  process.kill(await workerPid(sdk, modelId), 'SIGINT')
+  t.is((await inFlight).recoverable, false)
+  t.is((await failure(workerPid(sdk, modelId))).name, 'MODEL_HANDLE_INVALIDATED')
+  t.is((await failure(session.getReadiness())).name, 'SESSION_INVALIDATED')
+
+  const again = await load(sdk, modelFile())
+  t.ok(await workerPid(sdk, again), 'an explicit load starts over')
+})
+
 test('close during recovery ends it', async (t) => {
   useRuntime(t)
   const modelId = await load(sdk, modelFile())

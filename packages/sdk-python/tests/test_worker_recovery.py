@@ -198,6 +198,25 @@ async def test_a_model_unloaded_during_recovery_does_not_come_back(
         assert [model["modelId"] for model in ready] == [kept]
 
 
+async def test_a_worker_that_ctrl_c_stopped_is_not_replaced(
+    runtime: _Runtime,
+) -> None:
+    async with runtime.client() as client:
+        model_id = await _load(client.transport, runtime.model_file())
+        pid = await _invoke(client.transport, model_id, "pid")
+        in_flight = asyncio.ensure_future(_invoke(client.transport, model_id, "hang"))
+        await asyncio.sleep(0.2)
+        os.kill(pid, signal.SIGINT)
+        with pytest.raises(WorkerCrashedError) as raised:
+            await in_flight
+        assert not raised.value.recoverable
+        with pytest.raises(ModelHandleInvalidatedError):
+            await _invoke(client.transport, model_id, "pid")
+
+        again = await _load(client.transport, runtime.model_file())
+        assert await _invoke(client.transport, again, "pid"), "a load starts over"
+
+
 async def test_close_during_recovery_ends_it(runtime: _Runtime) -> None:
     client = runtime.client()
     await client.connect()

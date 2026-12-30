@@ -19,12 +19,12 @@ export const runtimeExitModelSchema = z.object({
 
 export const runtimeExitSchema = z.object({
   reason: runtimeExitReasonSchema,
-  consecutiveCrashes: z
+  consecutiveUnexpectedExits: z
     .number()
     .int()
     .nonnegative()
     .describe(
-      'Runs in a row, this one included, that ended as `crashed`, `out-of-memory` or `unknown`. A run that ended another way sets it to 0. In a browser, `unknown` is not counted, because closing a tab also ends that way.'
+      'Runs in a row, this one included, that ended as `crashed`, `out-of-memory` or `unknown`. A run that ended another way sets it to 0. Not each of them has to be a crash: iOS gives no cause when the user force-quits the app. In a browser, `unknown` is not counted, because closing a tab also ends that way.'
     ),
   models: z
     .array(runtimeExitModelSchema)

@@ -946,8 +946,8 @@ class WorkerStartupError(QvacError):
 class WorkerCrashedError(QvacError):
     """The worker exited while calls were in flight. The SDK starts another and
     restores what was loaded, unless the config sets `recovery` to "manual".
-    `recoverable` is False when it stopped after repeated crashes; loading a
-    model starts over."""
+    `recoverable` is False when it stopped after repeated crashes, and for a
+    worker that was told to stop, as by Ctrl-C; loading a model starts over."""
 
     def __init__(
         self,
