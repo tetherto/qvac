@@ -151,8 +151,9 @@ test('a model that crashes the worker again while it loads is set aside; others 
   fs.writeFileSync(badFile, 'crash')
 
   t.is((await failure(die(bad))).name, 'WORKER_CRASHED')
-  t.ok(await workerPid(sdk, good), 'the other model loads')
+  // First, as it waits for the crash of the load. A call to the other model could be in flight then.
   t.is((await failure(workerPid(sdk, bad))).name, 'MODEL_HANDLE_INVALIDATED')
+  t.ok(await workerPid(sdk, good), 'the other model loads')
 
   fs.writeFileSync(badFile, 'weights')
   t.is(await load(sdk, badFile), bad)

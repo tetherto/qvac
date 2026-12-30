@@ -157,9 +157,11 @@ async def test_a_model_that_keeps_crashing_the_worker_is_set_aside(
         bad_file.write_text("crash")
 
         await _die(client.transport, bad)
-        assert await _invoke(client.transport, good, "pid")
+        # First, as it waits for the crash of the load. A call to the other model
+        # could be in flight then.
         with pytest.raises(ModelHandleInvalidatedError):
             await _invoke(client.transport, bad, "pid")
+        assert await _invoke(client.transport, good, "pid")
 
         bad_file.write_text("weights")
         assert await _load(client.transport, bad_file) == bad
