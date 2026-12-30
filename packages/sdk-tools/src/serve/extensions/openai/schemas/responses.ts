@@ -16,9 +16,13 @@ import {
   nameToolResults,
   withParallelToolCalls,
   type GenerationParams,
-  type ResponseFormat,
-  type ToolTurnFields
+  type MessageContentPart,
+  type ResponseFormat
 } from '@/serve/extensions/openai/schemas/common'
+import {
+  decodeMultimodalContent,
+  type ChatHistoryItem
+} from '@/serve/extensions/openai/schemas/chat'
 
 export const responsesBody = z
   .object({
@@ -243,10 +247,7 @@ function normalizeInputItemId(
   return { ...item, id: `item_${index}_${crypto.randomUUID()}` }
 }
 
-export interface ResponsesHistoryItem extends ToolTurnFields {
-  role: string
-  content: string
-}
+export type ResponsesHistoryItem = ChatHistoryItem
 
 // A `function_call` item joins the assistant turn right before it (its text, or
 // the calls made alongside it); otherwise it starts a new one.
@@ -351,9 +352,7 @@ export function openaiResponsesInputToHistory(
     const item = raw as Record<string, unknown>
     const t = item['type']
     if (isMessageItem(item)) {
-      const role = typeof item['role'] === 'string' ? item['role'] : 'user'
-      const content = item['content']
-      history.push({ role, content: flattenResponsesContent(content) })
+      history.push(messageToHistory(item))
       continue
     }
     if (t === 'input_text') {
@@ -371,6 +370,25 @@ export function openaiResponsesInputToHistory(
   }
 
   return nameToolResults(hoistInstructions(history))
+}
+
+function isInputImage(part: unknown): part is { image_url?: unknown } {
+  return (part as { type?: unknown } | null)?.type === 'input_image'
+}
+
+// A turn with images keeps its parts in order and follows the image rules of chat completions.
+function messageToHistory(item: Record<string, unknown>): ResponsesHistoryItem {
+  const role = typeof item['role'] === 'string' ? item['role'] : 'user'
+  const content = item['content']
+  if (!Array.isArray(content) || !content.some(isInputImage)) {
+    return { role, content: flattenResponsesContent(content) }
+  }
+  const parts = content.map((part): MessageContentPart =>
+    isInputImage(part)
+      ? { type: 'image_url', image_url: String(part.image_url) }
+      : { type: 'text', text: flattenResponsesContent([part]) }
+  )
+  return decodeMultimodalContent(role, parts)
 }
 
 function flattenResponsesContent(content: unknown): string {
@@ -417,8 +435,7 @@ export function historyPrefixFromStoredResponse(
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue
     const item = raw as Record<string, unknown>
     if (isMessageItem(item)) {
-      const role = typeof item['role'] === 'string' ? item['role'] : 'user'
-      prefix.push({ role, content: flattenResponsesContent(item['content']) })
+      prefix.push(messageToHistory(item))
     } else if (item['type'] === 'input_text') {
       const text = typeof item['text'] === 'string' ? item['text'] : ''
       prefix.push({ role: 'user', content: text })

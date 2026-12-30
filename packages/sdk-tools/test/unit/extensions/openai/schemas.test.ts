@@ -1088,6 +1088,32 @@ describe('openaiResponsesInputToHistory', () => {
     ])
   })
 
+  it('keeps the images of a user message in order', () => {
+    const h = openaiResponsesInputToHistory(
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: 'Image A:' },
+            { type: 'input_image', image_url: PNG_DATA_URL, detail: 'auto' },
+            { type: 'input_text', text: 'What is it?' }
+          ]
+        }
+      ],
+      undefined
+    )
+    assert.deepEqual(h, [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Image A:' },
+          { type: 'media', image: { ext: 'png', bytes: Buffer.from(PNG_BASE64, 'base64') } },
+          { type: 'text', text: 'What is it?' }
+        ]
+      }
+    ])
+  })
+
   it('maps message items', () => {
     const h = openaiResponsesInputToHistory(
       [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a' }] }],

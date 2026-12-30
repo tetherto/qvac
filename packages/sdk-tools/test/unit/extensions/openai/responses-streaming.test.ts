@@ -491,7 +491,7 @@ describe('writeStreamingResponse: deferred tools', () => {
         text: 'Opened it.'
       })
     ]
-    const seenHistories: Array<Array<{ role: string; content: string }>> = []
+    const seenHistories: Array<Array<{ role: string; content: unknown }>> = []
     let turn = 0
 
     const completed = await writeStreamingResponse(holder.res, p, (history) => {
@@ -514,7 +514,7 @@ describe('writeStreamingResponse: deferred tools', () => {
     // The search result reached the second turn through the history.
     const second = seenHistories[1]!
     assert.equal(second.at(-1)!.role, 'tool')
-    assert.ok(second.at(-1)!.content.includes('"create_issue"'))
+    assert.ok(String(second.at(-1)!.content).includes('"create_issue"'))
 
     // The response carries no tool call the client would have to run.
     assert.equal(completed['status'], 'completed')

@@ -168,6 +168,8 @@ const REASONING_EFFORT_RENDER_FAILED =
 // The add-on refuses scores on a model that cannot give them, such as one
 // loaded for speculative decoding. The message says why and passes through.
 const TOP_LOGPROBS_REJECTED = 'generationParams.top_logprobs'
+// The add-on refuses images on a model loaded without a projector.
+const MEDIA_REJECTED = 'Media not supported by text-only models'
 
 // SDK errors a client can act on, rather than a server fault.
 export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
@@ -192,6 +194,13 @@ export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
     }
     if (err.message.startsWith(TOP_LOGPROBS_REJECTED)) {
       return new HttpError(400, 'invalid_logprobs', err.message)
+    }
+    if (err.message.startsWith(MEDIA_REJECTED)) {
+      return new HttpError(
+        400,
+        'unsupported_input',
+        'This model does not accept images. Its config needs a projectionModelSrc that reads images.'
+      )
     }
   }
   return undefined

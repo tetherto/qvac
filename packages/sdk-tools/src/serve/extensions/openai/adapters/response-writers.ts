@@ -19,10 +19,8 @@ import {
   stripToolSearchCalls
 } from '@/serve/lib/tool-search'
 import type { GenerationParams, ResponseFormat } from '@/serve/extensions/openai/schemas/common'
-import type {
-  ResponsesHistoryItem,
-  ToolNamespaces
-} from '@/serve/extensions/openai/schemas/responses'
+import type { SdkHistoryItem } from '@/serve/extensions/openai/schemas/chat'
+import type { ToolNamespaces } from '@/serve/extensions/openai/schemas/responses'
 import {
   buildResponseObject,
   functionCallItem,
@@ -54,12 +52,12 @@ export interface ResponseWriterContext {
  * it again with the search results appended, so the caller owns per-turn setup
  * (cancellation binding in particular) rather than the writer.
  */
-export type RunTurn = (history: ResponsesHistoryItem[]) => CompletionRun
+export type RunTurn = (history: SdkHistoryItem[]) => CompletionRun
 
 export interface ResponsesHandlerParams {
   ctx: ResponseWriterContext
   sdkModelId: string
-  history: ResponsesHistoryItem[]
+  history: SdkHistoryItem[]
   tools?: Tool[] | undefined
   toolNamespaces?: ToolNamespaces | undefined
   generationParams?: GenerationParams | undefined

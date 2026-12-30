@@ -275,7 +275,7 @@ The following behaviors are not configured the same way (or at all) on either si
 
 ### Text and image input
 
-The chat endpoint accepts text and images and returns text. An image is an `image_url` content part carrying a base64 `data:` URL of a PNG or JPEG; a remote URL or another image format is rejected with `400` rather than dropped. Other content types, such as audio, are not accepted.
+The chat and Responses endpoints accept text and images and return text. An image is an `image_url` content part (`input_image` in Responses) carrying a base64 `data:` URL of a PNG or JPEG; a remote URL or another image format is rejected with `400` rather than dropped. Other content types, such as audio, are not accepted.
 
 In OpenCode, set `capabilities.input` to `["text", "image"]` only for an alias whose model is multimodal, and keep `["text"]` for every other model. Declaring `"image"` for a text-only model lets the tool send images the model cannot use.
 

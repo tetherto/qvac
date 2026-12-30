@@ -89,11 +89,11 @@ interface PartsHistoryItem extends ToolTurnFields {
   content: DecodedContentPart[]
 }
 
-type ChatHistoryItem = TextHistoryItem | PartsHistoryItem
+export type ChatHistoryItem = TextHistoryItem | PartsHistoryItem
 
 // The SDK `completion` history reads images from disk by path; writeChatImages turns the
 // decoded bytes into these just-in-time at the inference call (mirrors routes/audio.ts).
-interface SdkHistoryItem extends ToolTurnFields {
+export interface SdkHistoryItem extends ToolTurnFields {
   role: string
   content: HistoryContent
   reasoning?: string
@@ -144,7 +144,10 @@ function decodeMessage(msg: OpenAIMessage): ChatHistoryItem {
 //
 // A user turn with images stays as ordered parts, so the model sees each image where the client put
 // it; a turn without images becomes one text string. The model reads images on user turns only.
-function decodeMultimodalContent(role: string, parts: MessageContentPart[]): ChatHistoryItem {
+export function decodeMultimodalContent(
+  role: string,
+  parts: MessageContentPart[]
+): ChatHistoryItem {
   if (role !== 'user' && parts.some((part) => part.type === 'image_url')) {
     throw new UnsupportedImageContentError(
       `image_url is only supported on user messages, not on a "${role}" message.`
