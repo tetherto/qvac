@@ -1,5 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { staticLibs, tools } from '../../actions/prebuilds-strip/prebuilds-strip.mjs'
+import { SLICE_DEFINITIONS, stageSlice } from '../../../scripts/ci/slice-platform-packages.mjs'
 import {
   checkPackageSizes,
   backendsFirst,
@@ -59,10 +66,7 @@ test('a backend from another build prevents a partial release from continuing', 
   )
 })
 
-test('CUDA publishes before the base even when directory order and size order put base first', async (t) => {
-  const fs = await import('node:fs')
-  const os = await import('node:os')
-  const path = await import('node:path')
+test('CUDA publishes before the base even when directory order and size order put base first', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-order-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   for (const suffix of ['linux-x64', 'linux-x64-cuda']) {
@@ -93,3 +97,72 @@ test('CUDA publishes before the base even when directory order and size order pu
     ordered.slice(1)
   )
 })
+
+test(
+  'translation SDK archives survive stripping and platform slicing',
+  {
+    skip: process.platform !== 'linux' && process.platform !== 'darwin'
+  },
+  (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fabric-translation-slice-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+    const prebuildsDir = path.join(root, 'prebuilds')
+    const archiveDir = path.join('linux-x64', 'qvac__fabric-linux-x64', 'translation')
+    const translation = path.join(prebuildsDir, archiveDir)
+    fs.mkdirSync(translation, { recursive: true })
+    const object = path.join(root, 'engine.o')
+    const source = path.join(root, 'engine.c')
+    fs.writeFileSync(source, 'int translate(void) { return 42; }\n')
+    execFileSync('cc', ['-g', '-c', source, '-o', object])
+    const archives = ['bergamot', 'indictrans'].map((engine) => {
+      const file = path.join(translation, `libqvac-fabric-${engine}.archive`)
+      execFileSync('ar', ['rcs', file, object])
+      return file
+    })
+    const [cmd, args, debug] = tools(process.platform, '').debug(archives[0])
+    assert.match(execFileSync(cmd, args, { encoding: 'utf8' }), debug)
+
+    const discarded = path.join(translation, 'discard.a')
+    fs.copyFileSync(archives[0], discarded)
+    assert.deepEqual(staticLibs(prebuildsDir), [discarded])
+    fs.writeFileSync(
+      path.join(translation, 'translation-dependencies.json'),
+      '{"sentencepiece":"0.2.0#2"}'
+    )
+
+    execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../../actions/prebuilds-strip/prebuilds-strip.mjs', import.meta.url))
+      ],
+      {
+        env: { ...process.env, PLATFORM: process.platform, WORKDIR: root }
+      }
+    )
+    assert.equal(fs.existsSync(discarded), false)
+
+    const slice = stageSlice(
+      SLICE_DEFINITIONS.find(({ suffix }) => suffix === 'linux-x64'),
+      {
+        metaManifest: meta,
+        workdir: root,
+        outDir: path.join(root, 'slices'),
+        prebuildsDir
+      }
+    )
+    const program = path.join(root, 'main.c')
+    fs.writeFileSync(program, 'int translate(void); int main(void) { return translate() != 42; }\n')
+    for (const archive of archives) {
+      const file = path.join(slice, 'prebuilds', archiveDir, path.basename(archive))
+      const [inspect, inspectArgs, debugSections] = tools(process.platform, '').debug(file)
+      assert.doesNotMatch(execFileSync(inspect, inspectArgs, { encoding: 'utf8' }), debugSections)
+      const executable = path.join(root, 'check')
+      execFileSync('cc', [program, file, '-o', executable])
+      execFileSync(executable)
+    }
+    assert.ok(
+      fs.existsSync(path.join(slice, 'prebuilds', archiveDir, 'translation-dependencies.json'))
+    )
+  }
+)

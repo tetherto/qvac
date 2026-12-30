@@ -143,6 +143,17 @@ export async function measureChecksum(filePath: string, hooks?: DownloadHooks): 
   return checksum
 }
 
+/** Caches a digest taken while the file was written, so later checks need not read it. */
+export async function rememberChecksum(filePath: string, checksum: string): Promise<void> {
+  const key = path.resolve(filePath)
+  const fingerprint = await fileFingerprint(key).catch(() => undefined)
+  if (fingerprint === undefined) return
+  if (checksumCache.size >= MAX_CACHED_CHECKSUMS) {
+    checksumCache.delete(checksumCache.keys().next().value!)
+  }
+  checksumCache.set(key, { fingerprint, checksum })
+}
+
 /** The digest in the lower case `measureChecksum` returns. */
 export function parseExpectedChecksum(value: string, source: string): string {
   if (!SHA256_HEX.test(value)) throw new ChecksumInvalidError(source, value)
