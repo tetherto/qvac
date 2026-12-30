@@ -25,6 +25,8 @@ For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 
 The SDK returns raw, mono, signed 16-bit PCM samples as a plain `number[]`. With `stream: false`, the `buffer` promise resolves to the complete sample array and `bufferStream` is empty. With `stream: true`, `buffer` resolves to `[]` and `bufferStream` yields individual samples as they become available. The data has no WAV header or other container metadata; use the [example utility](#utils) to write it as a WAV file.
 
+By default, one synthesis of Audio8, Chatterbox, Parler, Qwen3-TTS or Supertonic ends after 24 to 41 seconds of audio at most, depending on the engine. With `stream: false` they therefore split a text of more than 300 characters (120 with `language: "ko"`) at sentence ends, as with `stream: true`, and `buffer` holds the joined audio. A model loaded with `maxSentenceChars`, `nPredict` or `maxFrames` keeps one synthesis, and so does a call with a large `sentenceStreamMaxChunkScalars`. Set a smaller one for Japanese or Chinese, where 300 characters can take longer than that.
+
 `chunkStream` is the same audio one frame at a time: an `AsyncGenerator<Int16Array>` that yields one typed array of signed 16-bit samples per response frame (per sentence with `sentenceStream: true`), so a player can hand each chunk to an audio device without rebuilding it from single samples. The samples are integers in the int16 range, not floats; scale by `1 / 32768` for an API that expects `[-1, 1]`. `bufferStream` and `chunkStream` share one run in plain streaming mode, so iterate one of the two; with `stream: false` both are empty and `buffer` holds the audio.
 
 ```ts
@@ -103,8 +105,9 @@ statistics from the final frame (`undefined` if the run reported none).
   first sentence and the backend and Core ML fields from the last sentence
   that reported them, and carries no per-stage timings or counters: those
   describe one native synthesis, so they are reported by batch synthesis
-  (`stream: false`) only. MOSS is the exception for `stream: true`: it runs
-  the whole text as one native job, so it reports everything there too.
+  (`stream: false`) only, unless it splits a [long text](#audio-output). MOSS
+  is the exception for `stream: true`: it runs the whole text as one native
+  job, so it reports everything there too.
 </Callout>
 
 | Field | Meaning |

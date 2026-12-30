@@ -1,7 +1,8 @@
 import type { PluginHandlerContext } from '@/schemas/plugin'
 import { getMossJobOptions } from './moss-options'
 import type { AbortSignal } from 'bare-abort-controller'
-import { getModel } from '@/runtime/model-registry'
+import { splitTtsText } from '@qvac/tts-ggml/text-chunker'
+import { getModel, getModelConfig } from '@/runtime/model-registry'
 import { ttsRequestSchema, type TtsRequest, type TtsStats } from '@/schemas/index'
 import { nowMs } from '@/profiling/index'
 import { buildStreamResult, hasDefinedValues } from '@/profiling/model-execution'
@@ -68,6 +69,32 @@ function finish(
 // not a failure to surface.
 function rethrowUnlessCancelled(error: unknown, signal: AbortSignal) {
   if (!signal.aborted) throw error
+}
+
+// Engines whose single job ends after 24 to 41 s of audio by default, however
+// long the text is. CosyVoice3's cap grows with the text, and replaying its
+// `speechTokenIds` needs the single job.
+const CAPPED_ENGINES = ['audio8', 'chatterbox', 'parler', 'qwen3-tts', 'supertonic']
+
+function exceedsOneJob(engine: string | undefined, request: TtsRequest) {
+  if (!CAPPED_ENGINES.includes(engine ?? '')) return false
+  const config = (getModelConfig(request.modelId) ?? {}) as {
+    language?: string
+    maxSentenceChars?: number
+    nPredict?: number
+    maxFrames?: number
+  }
+  // The caller already chose how one job handles a long text.
+  if (config.maxSentenceChars || config.nPredict || config.maxFrames) return false
+  const { text = '', sentenceStreamLocale, sentenceStreamMaxChunkScalars } = request
+  const chunks = splitTtsText(text, {
+    language: config.language ?? 'en',
+    ...(sentenceStreamLocale !== undefined ? { locale: sentenceStreamLocale } : {}),
+    ...(sentenceStreamMaxChunkScalars !== undefined
+      ? { maxScalars: sentenceStreamMaxChunkScalars }
+      : {})
+  })
+  return chunks.length > 1
 }
 
 export async function* textToSpeech(
@@ -203,7 +230,8 @@ export async function* textToSpeech(
 
   const engine = getTtsEngineType(model)
   const batchEngine = engine === 'moss-sfx' || engine === 'moss-speech'
-  const sentenceChunked = stream && !nativeStream && !batchEngine
+  const sentenceChunked =
+    (stream && !nativeStream && !batchEngine) || (!stream && exceedsOneJob(engine, request))
 
   const response = (await model.run({
     input: text,
