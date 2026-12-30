@@ -402,8 +402,15 @@ async function consumerAndProducer({ env, runId, family, filter, options }) {
     ...(family === 'electron' ? ['--skip-build'] : []),
     ...(family === 'snap' ? ['--skip-build', '--skip-snap-install'] : [])
   ]
-  console.log(`Consumer: npx ${consumerArgs.join(' ')}`)
-  const consumer = spawn('npx', consumerArgs, { cwd: E2E, env, shell: true, stdio: 'inherit' })
+  // A crashed worker stays until its core is dumped, up to a minute on the Linux hosts. They pipe cores to apport, for
+  // which the kernel ignores a core limit of 0 and only a limit of 1 byte skips the dump.
+  const [command, ...args] = [
+    ...(process.platform === 'linux' ? ['prlimit', '--core=1:1'] : []),
+    'npx',
+    ...consumerArgs
+  ]
+  console.log(`Consumer: ${command} ${args.join(' ')}`)
+  const consumer = spawn(command, args, { cwd: E2E, env, shell: true, stdio: 'inherit' })
   let closed = false
   let consumerExit = 0
   const done = new Promise((resolve) =>

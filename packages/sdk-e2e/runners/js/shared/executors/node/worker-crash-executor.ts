@@ -121,8 +121,8 @@ export class WorkerCrashExecutor extends AbstractModelExecutor<typeof workerCras
     await session.heartbeat()
 
     process.kill(crashed, params.signal)
-    // On Linux a process can outlive a fault by over 20 s with a model loaded, probably while its
-    // core is dumped. Its connection stays open until then, so no client can report the loss.
+    // Linux keeps a process until its core is dumped, which can take over 20 s where cores go to
+    // apport. Its connection stays open until then, so no client can report the loss.
     const left = await waitForBareChildren(
       process.pid,
       (pids) => !pids.includes(crashed),

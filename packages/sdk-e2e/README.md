@@ -323,6 +323,13 @@ gh workflow run sdk-e2e.yml --ref <branch> -f languages=python -f platforms=mac 
 gh workflow run sdk-e2e.yml --ref <branch> -f languages=js,kotlin -f platforms=android
 ```
 
+### Core dumps on Linux
+
+CI runs the Linux desktop, Electron and Snap consumers with a core limit of 1 byte (`prlimit --core=1:1` in
+`packages/sdk/ci/e2e.mjs`), so a native crash there leaves no core dump. Writing one delays the end of a crashed worker,
+by up to a minute on these hosts. To get a dump, run the test locally, where the limit is not set, or remove `prlimit` on
+your branch and dispatch `sdk-e2e.yml` from it.
+
 ### Model cache
 
 A leg restores only the models its own tests need, one cache entry per model. Every language's
