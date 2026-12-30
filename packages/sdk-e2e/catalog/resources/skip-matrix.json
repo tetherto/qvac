@@ -1567,8 +1567,6 @@
     "vla-pi05-invalid-img-size",
     "vla-pi05-run-stats",
     "vla-pi05-run-synthetic-shape",
-    "worker-crash-memory-kill",
-    "worker-crash-native-fault",
     "worker-restart-kv-cache-boundary",
     "world-cancel-then-reload",
     "world-concurrent-step-rejected",

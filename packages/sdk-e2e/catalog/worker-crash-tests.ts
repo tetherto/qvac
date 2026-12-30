@@ -1,12 +1,7 @@
 // What a client reports when its worker process ends without warning, and that its model, session
 // and readiness watch continue on the worker that replaces it. Imperative: the body ends the worker
-// process of the consumer, which only a client that runs its worker as a child process can do.
+// process, which only a client that runs its worker in another process can do.
 import type { TestDefinition } from '@qvac/test-suite'
-
-const SKIP_MOBILE = {
-  reason: 'The worker is a worklet in the app process on mobile: ending it ends the consumer',
-  platforms: ['mobile-ios', 'mobile-android']
-}
 
 const createWorkerCrashTest = (
   testId: string,
@@ -27,8 +22,7 @@ const createWorkerCrashTest = (
     category: 'lifecycle',
     dependency: 'llm',
     estimatedDurationMs: 60000
-  },
-  skip: SKIP_MOBILE
+  }
 })
 
 /** A fault in native code ends the worker process with SIGSEGV. */

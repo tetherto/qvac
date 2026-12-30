@@ -574,9 +574,10 @@ const RULES: Rule[] = [
     match: /^worker-crash-/,
     skip: {
       reason:
-        'The Kotlin desktop and Swift macOS clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer',
-      platforms: ['desktop-kotlin', 'swift-macos']
-    }
+        'These clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer. The Kotlin client on Android also has a worker in a service process, which it ends',
+      platforms: ['desktop-kotlin', 'swift-macos', 'mobile-ios', 'mobile-android', 'swift-ios']
+    },
+    client: true
   },
   {
     match: ['worker-crash-native-fault'],

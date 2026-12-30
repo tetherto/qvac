@@ -86,7 +86,11 @@ object E2eSession {
                 consumerId = consumerId,
                 platform = config.platform,
                 runId = config.runId,
-                runner = E2eRunner(start = { startRuntime(app) }, log = ::log),
+                runner = E2eRunner(
+                    start = { startRuntime(app) },
+                    log = ::log,
+                    hostBodies = workerCrashBodies(app) { client -> resources(app, client, AndroidHost(app)) },
+                ),
                 definitions = definitions,
                 log = ::log,
                 memory = AndroidMemory,
@@ -105,21 +109,25 @@ object E2eSession {
         log("🔧 Starting the QVAC worker...")
         val host = AndroidHost(app)
         withContext(Dispatchers.IO) { host.extractFixtures() }
+        val workerConfig = Json.parseToJsonElement(readAsset(app, "e2e/worker-config.json")).jsonObject
+        val transport = RestartableTransport.connect { AndroidBareKitTransport.connect(app, config = workerConfig) }
+        val client = QvacClient(transport)
+        val wire = Wire(client)
+        val resources = resources(app, client, host)
+        val calls = Calls(wire, resources, File(app.cacheDir, "e2e-scratch"))
+        val interpreter = Interpreter(resources, calls, host.fixtureRoot, ::log, restartWorker = transport::restart)
+        log("✅ Worker ready")
+        return Runtime(client, wire, resources, calls, interpreter, transport)
+    }
+
+    private fun resources(app: Context, client: QvacClient, host: AndroidHost): Resources {
         val table = asMap(readAssetJson(app, "e2e/resources/resource-table.json"))
         // Policy is keyed by app family, the first segment of the platform (policyFor in platform-policy.ts).
         val policy = asMap(asMap(readAssetJson(app, "e2e/resources/platform-policy.json"))[RESOURCE_PLATFORM.substringBefore('-')])
         val unloadSettleMs = (policy["unloadSettleMs"] as? Number)?.toLong()
             ?: error("no platform policy for \"$RESOURCE_PLATFORM\" in platform-policy.json")
         val singleUseResources = asList(policy["singleUseResources"]).map(Any?::toString)
-        val workerConfig = Json.parseToJsonElement(readAsset(app, "e2e/worker-config.json")).jsonObject
-        val transport = RestartableTransport.connect { AndroidBareKitTransport.connect(app, config = workerConfig) }
-        val client = QvacClient(transport)
-        val wire = Wire(client)
-        val resources = Resources(client, table, RESOURCE_PLATFORM, host, ::log, unloadSettleMs, singleUseResources)
-        val calls = Calls(wire, resources, File(app.cacheDir, "e2e-scratch"))
-        val interpreter = Interpreter(resources, calls, host.fixtureRoot, ::log, restartWorker = transport::restart)
-        log("✅ Worker ready")
-        return Runtime(client, wire, resources, calls, interpreter, transport)
+        return Resources(client, table, RESOURCE_PLATFORM, host, ::log, unloadSettleMs, singleUseResources)
     }
 
     private fun readAsset(app: Context, path: String): String = app.assets.open(path).bufferedReader().use { it.readText() }
