@@ -54,6 +54,18 @@ npm run serve
 - `versions`: one versions file per documented software, pinning every line it publishes.
 - `scripts`: integration and automation between the codebase and automatic documentation generation.
 
+## Specifications
+
+`openspec/` holds the website's [OpenSpec](https://github.com/Fission-AI/OpenSpec) project:
+
+- `openspec/specs/`: what the website is required to do today, one spec per capability. Versioned.
+- `openspec/config.yaml`: the context OpenSpec gives an agent. Versioned.
+- `openspec/changes/`: the proposal, design, spec deltas, and tasks of each change, and the archive of finished ones. Local working files, ignored by git.
+
+Before opening a pull request, merge the change's spec deltas into `openspec/specs/` with `/openspec-sync-specs`, so that the specs and the code land together. State the reasons behind the change in the pull request description, because `design.md` stays local.
+
+The `openspec-*` skills live in the repository's `.agents/skills/`. To upgrade them, copy the new `SKILL.md` files there and keep the **Project root** paragraph of each.
+
 ## Documentation lines and versions files
 
 Every software documented at more than one version is declared by one file

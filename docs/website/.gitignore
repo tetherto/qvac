@@ -32,5 +32,9 @@ yarn-error.log*
 .env*.local
 .vercel
 next-env.d.ts
+# OpenSpec's working files (see README.md, "Specifications"). `openspec/specs/`
+# and `openspec/config.yaml` are versioned.
+/openspec/changes/
+
 # documentation lines materialized from their pinned commits
 /.lines/
