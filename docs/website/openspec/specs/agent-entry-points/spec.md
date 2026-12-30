@@ -1,17 +1,16 @@
 # agent-entry-points Specification
 
 ## Purpose
-How a reader is handed the means to point an AI agent at this documentation. The navbar menu gathering them, why the MCP address is copied rather than opened, why only the site-wide artifacts are named when a cascade of them exists, the naming of the page that explains how an agent picks a release, and the two gates that hold the menu — one on its declared shape, one on its presence in the built site.
+How a reader is handed the means to point an AI agent at this documentation. The navbar menu gathering them, why only the site-wide artifacts are named when a cascade of them exists, the naming of the page that explains how an agent picks a release, and the two gates that hold the menu — one on its declared shape, one on its presence in the built site.
 
-Distinct from `versioned-agent-artifacts`, which governs what is published for agents and how it is scoped, and from `versioned-search`, which governs the assistant that answers here. This capability is the handoff: the moment the documentation leaves for somewhere else.
+Distinct from `versioned-agent-artifacts`, which governs what is published for agents and how it is scoped, and from `versioned-search`, which governs how a reader searches here. This capability is the handoff: the moment the documentation leaves for somewhere else.
 ## Requirements
 ### Requirement: The navbar offers a menu leading to the agent-facing surface
 
-The site SHALL offer, from the top navbar on every documentation page, a menu gathering the means by which a reader points an AI agent at this documentation. The menu MUST be reachable without knowing any URL, and MUST sit beside the AI assistant, which answers questions here where the menu hands the documentation elsewhere.
+The site SHALL offer, from the top navbar on every documentation page, a menu gathering the means by which a reader points an AI agent at this documentation. The menu MUST be reachable without knowing any URL.
 
 The menu SHALL hold, in this order:
 
-- the address of the MCP server,
 - the site's resolver index,
 - the site's full corpus,
 - the page explaining how an agent picks the documentation matching a release.
@@ -21,31 +20,15 @@ The menu SHALL hold, in this order:
 - **WHEN** any documentation page is rendered
 - **THEN** its navbar carries the menu, with the same entries in the same order
 
-#### Scenario: The menu gathers the four entry points
+#### Scenario: The menu gathers the three entry points
 
 - **WHEN** the menu is opened
-- **THEN** it offers the MCP server, the resolver index, the full corpus, and the page on using the documentation with agents
+- **THEN** it offers the resolver index, the full corpus, and the page on using the documentation with agents
 
-### Requirement: The MCP address is given as something to paste, not to open
+#### Scenario: The menu offers no MCP server
 
-The entry for the MCP server SHALL place the server's address on the reader's clipboard and MUST NOT navigate. The address is an endpoint rather than a page: opened in a browser it yields a stream or an error, and what a reader needs is the text itself, to paste into an agent's configuration.
-
-The entry MUST confirm that it copied, so the reader is not left guessing whether anything happened.
-
-#### Scenario: The address is copied
-
-- **WHEN** the reader activates the MCP entry
-- **THEN** the server's address is on the clipboard
-
-#### Scenario: The entry does not navigate
-
-- **WHEN** the built menu is inspected
-- **THEN** the MCP entry carries no link
-
-#### Scenario: The copy is acknowledged
-
-- **WHEN** the address has been copied
-- **THEN** the entry says so, for long enough to be seen
+- **WHEN** the menu is opened
+- **THEN** no entry names or copies an MCP server address
 
 ### Requirement: The menu offers the site-wide artifacts, not one per line
 
@@ -81,7 +64,7 @@ The page the menu's last entry leads to SHALL be named for what it is — docume
 
 The menu's entries do not reach the built site: they are rendered into a popover that mounts when a reader opens it, so a built page carries the menu's trigger and nothing more. The menu SHALL therefore be gated in two places, each holding what it can see, and MUST NOT be left ungated on the grounds that neither can hold all of it.
 
-Its entries SHALL be declared as data in one module, and their shape MUST be asserted against that declaration: the entries present, their order, the MCP entry carrying no URL, and the page entry carrying the same constant every agent artifact cites.
+Its entries SHALL be declared as data in one module, and their shape MUST be asserted against that declaration: the entries present, their order, every entry carrying a URL, and the page entry carrying the same constant every agent artifact cites.
 
 Its presence SHALL be asserted against the built pages, alongside the navbar's other assertions and in the same place, so one gate covers the navbar rather than two disagreeing about what it holds. That check MUST verify that every rendering of the navbar on every page it samples offers the menu, and that each trigger is a control that opens rather than a link that navigates.
 
@@ -92,10 +75,10 @@ Whether each entry's URL resolves is already held by the check that resolves eve
 - **WHEN** the declared entries differ from the entries the menu requires, in content or in order
 - **THEN** the assertion on the declaration fails
 
-#### Scenario: An MCP entry given a URL fails
+#### Scenario: An entry without a URL fails
 
-- **WHEN** the MCP entry is declared with a URL
-- **THEN** the assertion fails, because the framework would render it as a link and a reader following it would get the stream the copy exists to avoid
+- **WHEN** an entry is declared without a URL
+- **THEN** the assertion fails, because every entry the menu offers is a place to go
 
 #### Scenario: A page entry drifting from the artifacts fails
 
@@ -180,4 +163,3 @@ A resource's own section MUST point to it only where the interaction is not obvi
 
 - **WHEN** a reader needs the documentation matching a release
 - **THEN** the section tells them how to resolve it, and what to do when no published line matches
-
