@@ -1,8 +1,5 @@
 import type { ResourceTable } from './resource-table-types.js'
 
-/** A Muse Glimmer GGUF for the local-only `glimmer-` tests; see `glimmer-tests.ts`. */
-export const GLIMMER_MODEL_SRC = process.env['QVAC_E2E_GLIMMER_MODEL']
-
 /** The resource table, as data. */
 export const RESOURCE_TABLE: ResourceTable = {
   llm: {
@@ -224,14 +221,17 @@ export const RESOURCE_TABLE: ResourceTable = {
     config: { ctxSize: 4096, tools: true }
   },
 
-  ...(GLIMMER_MODEL_SRC && {
-    'llm-glimmer': {
-      on: ['desktop'],
-      modelSrc: GLIMMER_MODEL_SRC,
-      type: 'llamacpp-completion',
-      config: { ctxSize: 8192, tools: true }
+  // Muse Glimmer and its projector are 17.4 GB, so they run on the Linux JS leg only.
+  'llm-glimmer': {
+    on: ['desktop-linux'],
+    constant: { $const: 'MUSE_GLIMMER_1_5_30B_MULTIMODAL_INT4_Q4_K' },
+    type: 'llamacpp-completion',
+    config: {
+      ctxSize: 8192,
+      tools: true,
+      projectionModelSrc: { $const: 'MMPROJ_MUSE_GLIMMER_1_5_30B_MULTIMODAL_INT4' }
     }
-  }),
+  },
 
   ocr: {
     constant: { $const: 'OCR_LATIN' },

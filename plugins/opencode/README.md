@@ -87,6 +87,7 @@ sensitive to model quality than short chatbots are.
 | `qwen3.6-35b-a3b`                         | You want the larger Qwen3.6 mixture-of-experts model.                          | Needs more memory than the 27B models.                            |
 | `qwen4-35b-a3b`                           | You want the newest Qwen mixture-of-experts model.                             | 36 GB download. Not yet tested with the plugin.                   |
 | `inkling-2-mini`                          | You want a 26B mixture-of-experts model.                                       | 17 GB download.                                                   |
+| `muse-glimmer-1.5-30b`                    | You want a dense 30B model for agent and coding work.                          | 16 GB download. Not yet tested with the plugin.                   |
 | `kat-coder-v2.5-dev`                      | You want a coding fine-tune of Qwen3.6 35B A3B.                                | 21 GB download.                                                   |
 | `ternary-bonsai-2.5-27b`                  | You want a 27B-class model in a ternary build that fits less memory.           | 8 GB download.                                                    |
 | `gemma4-31b`                              | You want the larger Gemma4 local model and have enough memory.                 |                                                                   |

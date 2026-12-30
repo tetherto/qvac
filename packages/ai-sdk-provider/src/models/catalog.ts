@@ -53,6 +53,11 @@ export const qvacCatalog: readonly QvacCatalogEntry[] = [
     name: 'Inkling 2 Mini'
   },
   {
+    id: 'muse-glimmer-1.5-30b',
+    constant: 'MUSE_GLIMMER_1_5_30B_MULTIMODAL_INT4_Q4_K',
+    name: 'Muse Glimmer 1.5 30B'
+  },
+  {
     id: 'ternary-bonsai-2.5-27b',
     constant: 'TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0',
     name: 'Ternary Bonsai 2.5 27B'

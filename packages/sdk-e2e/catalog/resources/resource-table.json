@@ -323,6 +323,22 @@
       "tools": true
     }
   },
+  "llm-glimmer": {
+    "on": [
+      "desktop-linux"
+    ],
+    "constant": {
+      "$const": "MUSE_GLIMMER_1_5_30B_MULTIMODAL_INT4_Q4_K"
+    },
+    "type": "llamacpp-completion",
+    "config": {
+      "ctxSize": 8192,
+      "tools": true,
+      "projectionModelSrc": {
+        "$const": "MMPROJ_MUSE_GLIMMER_1_5_30B_MULTIMODAL_INT4"
+      }
+    }
+  },
   "ocr": {
     "constant": {
       "$const": "OCR_LATIN"
