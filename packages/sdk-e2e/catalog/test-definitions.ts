@@ -645,7 +645,7 @@ const catalog: TestDefinition[] = [
   ...toolsTests,
   ...deferredToolsTests,
 
-  // Muse Glimmer tests (local only until the model is in the catalog)
+  // Muse Glimmer tests
   ...glimmerTests,
 
   // OCR tests

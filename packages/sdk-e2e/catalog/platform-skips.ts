@@ -22,8 +22,10 @@ const RULES: Rule[] = [
     match: /^glimmer-/,
     skip: {
       reason:
-        'Local only until Muse Glimmer is in the catalog: the JS desktop runner loads the GGUF that QVAC_E2E_GLIMMER_MODEL names.',
+        'Muse Glimmer runs on the Linux JS leg only: its model and projector are 17.4 GB, not worth pulling on every leg',
       platforms: [
+        'desktop-macos',
+        'desktop-windows',
         'mobile',
         'electron',
         'snap',

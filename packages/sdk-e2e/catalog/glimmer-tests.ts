@@ -1,11 +1,5 @@
-// Muse Glimmer: reasoning, answers and tool calls on the real model.
-//
-// Local only for now: the model is not in the QVAC catalog, so these tests exist only when
-// QVAC_E2E_GLIMMER_MODEL names a GGUF (a Hugging Face URL or an absolute path).
-// TODO: once the catalog has the model, point `llm-glimmer` in `resource-table.ts` at its
-// constant, remove the variable, and choose the legs that run these tests.
+// Muse Glimmer: reasoning, answers, tool calls and image input on the real model.
 import type { Step, TestDefinition } from '@qvac/test-suite'
-import { GLIMMER_MODEL_SRC } from './resource-table.js'
 
 const DEPENDENCY = 'llm-glimmer'
 const GENERATION = { temperature: 0, seed: 42, predict: 4096 }
@@ -266,16 +260,33 @@ const jsonSchema = glimmerTest('json-schema', withoutMarkup('Tallinn'), [
   checkExpectation('answer')
 ])
 
-export const glimmerTests: TestDefinition[] = GLIMMER_MODEL_SRC
-  ? [
-      ...['low', 'medium', 'high', 'xhigh'].map(reasoningEffortTest),
-      cutOffWhileReasoning,
-      toolCall,
-      parallelToolCalls,
-      typedToolArguments,
-      requiredToolChoice,
-      answerAfterToolResult,
-      cachedSecondTurn,
-      jsonSchema
+const imageInput = glimmerTest('image-input', withoutMarkup(), [
+  { asset: { kind: 'image', file: 'elephant.jpg', form: 'path', as: 'image' } },
+  complete('run', {
+    history: [
+      {
+        role: 'user',
+        content: [
+          { type: 'media', path: '$image' },
+          { type: 'text', text: 'What animal is in this image? Reply with one word.' }
+        ]
+      }
     ]
-  : []
+  }),
+  project('run', 'text', 'answer'),
+  check('answer', 'containsAll', { terms: ['elephant'] }),
+  checkExpectation('answer')
+])
+
+export const glimmerTests: TestDefinition[] = [
+  ...['low', 'medium', 'high', 'xhigh'].map(reasoningEffortTest),
+  cutOffWhileReasoning,
+  toolCall,
+  parallelToolCalls,
+  typedToolArguments,
+  requiredToolChoice,
+  answerAfterToolResult,
+  cachedSecondTurn,
+  jsonSchema,
+  imageInput
+]
