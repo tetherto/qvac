@@ -1,7 +1,7 @@
 .vs/
 build/
 build-fuzz/
-build-fuzz-source/
+build-translation-source/
 node_modules/
 config.cmake
 .idea/

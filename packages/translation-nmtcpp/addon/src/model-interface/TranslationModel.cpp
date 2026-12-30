@@ -271,7 +271,7 @@ void TranslationModel::
   params.gpu_device = gpuDevice_;
   params.main_gpu = mainGpu_;
   params.legacy_gpu_selection = legacyGpuSelection_;
-  params.allow_default_opencl = QVAC_NMTCPP_USE_OPENCL;
+  params.allow_default_opencl = QVAC_TRANSLATION_ALLOW_DEFAULT_OPENCL;
   params.op_offload_min_batch = opOffloadMinBatch_;
 
   std::ostringstream oss;

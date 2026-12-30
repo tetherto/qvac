@@ -29,8 +29,6 @@ struct BergamotGgmlRuntime {
   // Small autoregressive graphs spend more time synchronizing at high thread
   // counts.
   static constexpr int MAX_GGML_THREADS = 4;
-  static constexpr int MAX_BEAM_SIZE = 64;
-  static constexpr double MAX_LENGTH_FACTOR = 32.0;
 
   BergamotGgmlRuntime(
       const bergamot_params& params,
@@ -115,6 +113,15 @@ namespace {
 // separate segments. The target-prefix splitter mirrors it.
 constexpr size_t MAX_LENGTH_BREAK = 128;
 
+void initializeLegacyBergamot(bergamot_context& ctx) {
+  marian::bergamot::BlockingService::Config config;
+  config.cacheSize = ctx.cache_size;
+  auto service = std::make_shared<marian::bergamot::BlockingService>(config);
+  ctx.model = std::make_shared<marian::bergamot::TranslationModel>(
+      ctx.options, /*replicas=*/1);
+  ctx.service = std::move(service);
+}
+
 // Tokens the target prefix encodes to with the model's source vocabulary.
 size_t prefixTokens(const bergamot_context& ctx, const std::string& prefix) {
   return ctx.vocabs->sources()
@@ -195,26 +202,6 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
 
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Creating service configuration");
-
-    // Create service configuration
-    marian::bergamot::BlockingService::Config serviceConfig;
-    serviceConfig.cacheSize = params.cache_size;
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Creating blocking service");
-
-    // Create the blocking service
-    ctx->service =
-        std::make_shared<marian::bergamot::BlockingService>(serviceConfig);
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Blocking service created");
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Using explicit model and vocab paths");
 
     // Use explicit paths from params
@@ -275,26 +262,24 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Options parsed, creating translation model");
 
+    ctx->options = options;
+    ctx->cache_size = params.cache_size;
     try {
-      if (params.beam_size >= 1 &&
-          params.beam_size <= BergamotGgmlRuntime::MAX_BEAM_SIZE &&
-          params.max_length_factor > 0.0 &&
-          params.max_length_factor <= BergamotGgmlRuntime::MAX_LENGTH_FACTOR) {
-        ctx->ggmlRuntime =
-            std::make_shared<BergamotGgmlRuntime>(params, options);
-      }
+      ctx->ggmlRuntime = std::make_shared<BergamotGgmlRuntime>(params, options);
     } catch (const fabric::marian::bergamot_unsupported& error) {
       QLOG(qvac_lib_inference_addon_cpp::logger::Priority::DEBUG, error.what());
     }
     if (!ctx->ggmlRuntime) {
-      ctx->model = std::make_shared<marian::bergamot::TranslationModel>(
-          options, /*replicas=*/1);
+      initializeLegacyBergamot(*ctx);
     }
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+        (ctx->ggmlRuntime ? "[BERGAMOT_INIT] Using Fabric GGML"
+                          : "[BERGAMOT_INIT] Using legacy Marian"));
 
     if (!params.target_prefix.empty()) {
       ctx->target_prefix = params.target_prefix;
       ctx->max_length_break = MAX_LENGTH_BREAK;
-      ctx->options = options;
       // The model's own source vocabulary file, so pieces are measured in the
       // tokens Bergamot wraps by. Bergamot does not expose the model's loaded
       // vocabularies, and Vocabs needs a source and a target: naming the source
@@ -362,7 +347,12 @@ std::string runFabricBergamot(
     for (const auto word : segments[i]) {
       ids.push_back(static_cast<int32_t>(word.toWordIndex()));
     }
-    const auto decoded = runtime.engine.translate(ids, runtime.decode);
+    std::vector<int32_t> decoded;
+    try {
+      decoded = runtime.engine.translate(ids, runtime.decode);
+    } catch (const std::invalid_argument& error) {
+      throw fabric::marian::bergamot_unsupported(error.what());
+    }
     marian::Words words;
     words.reserve(decoded.size());
     for (const auto id : decoded) {
@@ -384,26 +374,35 @@ std::string runFabricBergamot(
 // updates the runtime statistics. Throws on a Bergamot failure.
 std::vector<std::string>
 runBergamot(bergamot_context* ctx, std::vector<std::string>&& inputs) {
-  std::vector<std::string> outputs(inputs.size());
   if (inputs.empty()) {
-    return outputs;
+    return {};
   }
 
   if (ctx->ggmlRuntime) {
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::DEBUG,
-        "[BERGAMOT_TRANSLATE] Using Fabric GGML");
     const auto start = std::chrono::steady_clock::now();
-    for (size_t i = 0; i < inputs.size(); ++i) {
-      outputs[i] = runFabricBergamot(
-          *ctx->ggmlRuntime, std::move(inputs[i]), ctx->total_tokens);
+    std::vector<std::string> outputs(inputs.size());
+    int totalTokens = 0;
+    // Keep the request intact and commit stats only if every segment succeeds.
+    try {
+      for (size_t i = 0; i < inputs.size(); ++i) {
+        outputs[i] = runFabricBergamot(*ctx->ggmlRuntime, inputs[i], totalTokens);
+      }
+      ctx->total_tokens += totalTokens;
+      ctx->total_decode_time +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+              .count();
+      return outputs;
+    } catch (const fabric::marian::bergamot_unsupported& error) {
+      initializeLegacyBergamot(*ctx);
+      ctx->ggmlRuntime.reset();
+      QLOG(
+          qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+          std::string("[BERGAMOT_TRANSLATE] Using legacy Marian: ") +
+              error.what());
     }
-    ctx->total_decode_time +=
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-            .count();
-    return outputs;
   }
 
+  std::vector<std::string> outputs(inputs.size());
   std::vector<marian::bergamot::ResponseOptions> options(inputs.size());
   for (auto& opt : options) {
     opt.qualityScores = false;

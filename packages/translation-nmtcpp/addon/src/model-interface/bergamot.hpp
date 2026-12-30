@@ -32,10 +32,11 @@ struct bergamot_context { // NOLINT(readability-identifier-naming)
   // Target-language prefix put on every piece Bergamot decodes (see
   // bergamot_params::target_prefix). Empty: inputs go to Bergamot unchanged.
   std::string target_prefix;
-  // The model's options, its source vocabulary and one sentence splitter per
-  // wrap length, used to cut inputs the way Bergamot does before tagging the
-  // pieces. Only set when target_prefix is.
+  // Configuration for the legacy fallback and target-prefix splitting.
   std::shared_ptr<marian::Options> options;
+  int cache_size = 0;
+
+  // Source vocabulary and sentence splitters used only with a target prefix.
   std::shared_ptr<marian::bergamot::Vocabs> vocabs;
   std::map<size_t, std::shared_ptr<marian::bergamot::TextProcessor>> splitters;
   size_t max_length_break =

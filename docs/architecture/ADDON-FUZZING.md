@@ -359,13 +359,13 @@ One source for everything is what keeps a single Abseil in the link: vcpkg's
 imported `absl::` targets. Sourcing any one of them from `FetchContent` while the
 rest come from vcpkg is what would put two Abseils in one link.
 
-Translation's fuzz target compiles the IndicTrans parser pinned by the installed
-Fabric SDK with ASan and LeakSanitizer. Run `npm run fuzz:stage` in
+Translation's fuzz and native unit tests compile IndicTrans source from the
+installed Fabric SDK's exact port. Run `npm run test:stage-source` in
 `packages/translation-nmtcpp` to verify and stage that source in
-`build-fuzz-source/` before going offline. The fuzz build scripts run this step
-automatically. With the source staged and the vcpkg dependencies installed, a
-fresh fuzz build directory can configure offline. Stage the source again when
-the Fabric SDK pin changes.
+`build-translation-source/` before going offline. The test build scripts stage
+the source automatically. Once the source and vcpkg dependencies are available,
+fresh test directories can configure offline. Stage the source again when the
+Fabric SDK pin changes.
 
 ### The `abseil` registry port
 

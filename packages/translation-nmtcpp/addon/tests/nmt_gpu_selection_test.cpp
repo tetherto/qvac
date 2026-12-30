@@ -107,6 +107,10 @@ protected:
   }
 };
 
+TEST(NmtGpuDefaultsTest, FabricDoesNotEnableOpenClByDefault) {
+  EXPECT_FALSE(nmtDefaultAllowOpenCl());
+}
+
 TEST_F(NmtGpuSelectionTest, RocmBeforeVulkanChoosesVulkan) {
   inventory = {
       {"ROCm0", "HIP", GGML_BACKEND_DEVICE_TYPE_GPU},

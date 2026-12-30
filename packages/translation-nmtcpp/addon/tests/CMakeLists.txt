@@ -35,7 +35,8 @@ link_fabric_translation(addon-test)
 
 # Supply the test-enabled utilities from the same source as Fabric's archive.
 # The linker takes the remaining IndicTrans objects from the packaged archive.
-qvac_fabric_fetch_translation_source(translation_source)
+include("${CMAKE_SOURCE_DIR}/test/source/translation-source.cmake")
+load_staged_translation_source(translation_source)
 target_sources(addon-test PRIVATE "${translation_source}/indictrans/nmt_utils.cpp")
 
 target_compile_options(

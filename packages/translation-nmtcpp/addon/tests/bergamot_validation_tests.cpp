@@ -223,6 +223,37 @@ TEST(BergamotValidation, DifferentDecodingParamsCanChangeOutput) {
   EXPECT_NE(customOutput, defaultOutput);
 }
 
+TEST(BergamotValidation, FabricDecodeRejectionRetriesWithLegacyMarian) {
+  fs::path modelDir{"models/unit-test/berg-en-it"};
+  if (!fs::exists(modelDir)) {
+    modelDir = "../../../models/unit-test/berg-en-it";
+  }
+  bergamot_params params;
+  params.model_path = (modelDir / "model.enit.intgemm.alphas.bin").string();
+  params.src_vocab_path = (modelDir / "vocab.enit.spm").string();
+  params.dst_vocab_path = params.src_vocab_path;
+  if (!fs::exists(params.model_path) || !fs::exists(params.src_vocab_path)) {
+    GTEST_SKIP() << "Bergamot unit-test model files not found.";
+  }
+
+  constexpr int beamSizeAboveFabricLimit = 65;
+  params.beam_size = beamSizeAboveFabricLimit;
+  std::unique_ptr<bergamot_context, decltype(&bergamotFree)> ctx(
+      bergamotInit("", params), bergamotFree);
+  ASSERT_NE(ctx, nullptr);
+  if (!ctx->ggmlRuntime) {
+    GTEST_SKIP() << "The Bergamot test checkpoint uses legacy Marian.";
+  }
+  EXPECT_EQ(ctx->service, nullptr);
+
+  const std::string input = "The weather is nice today.";
+  const std::string translation = bergamotTranslate(ctx.get(), input.c_str());
+  EXPECT_FALSE(translation.empty());
+  EXPECT_EQ(ctx->ggmlRuntime, nullptr);
+  EXPECT_NE(ctx->service, nullptr);
+  EXPECT_EQ(bergamotTranslate(ctx.get(), input.c_str()), translation);
+}
+
 namespace {
 
 // The handlers the host-handler test installs, and the ones they replaced.

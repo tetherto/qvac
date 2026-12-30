@@ -35,6 +35,7 @@ target_include_directories(
   PRIVATE
   ${CMAKE_SOURCE_DIR}/addon/src
   ${QVAC_LIB_INFERENCE_ADDON_CPP_INCLUDE_DIRS}
+  "${QVAC_ADDON_CMAKE_DIR}/include"
 )
 
 target_compile_features(addon-test PRIVATE cxx_std_20)
