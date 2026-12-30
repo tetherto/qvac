@@ -385,12 +385,13 @@ runBergamot(bergamot_context* ctx, std::vector<std::string>&& inputs) {
     // Keep the request intact and commit stats only if every segment succeeds.
     try {
       for (size_t i = 0; i < inputs.size(); ++i) {
-        outputs[i] = runFabricBergamot(*ctx->ggmlRuntime, inputs[i], totalTokens);
+        outputs[i] =
+            runFabricBergamot(*ctx->ggmlRuntime, inputs[i], totalTokens);
       }
       ctx->total_tokens += totalTokens;
-      ctx->total_decode_time +=
-          std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-              .count();
+      ctx->total_decode_time += std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
       return outputs;
     } catch (const fabric::marian::bergamot_unsupported& error) {
       initializeLegacyBergamot(*ctx);

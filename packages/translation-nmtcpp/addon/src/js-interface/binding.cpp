@@ -17,7 +17,8 @@ qvac_lib_infer_nmtcpp_exports( // NOLINT(readability-identifier-naming)
   }
 
   const char* runtimeVersion = qvac_fabric_port_version();
-  if (!qvacAddonFabricPortMatches(runtimeVersion, QVAC_TRANSLATION_FABRIC_PORT)) {
+  if (!qvacAddonFabricPortMatches(
+          runtimeVersion, QVAC_TRANSLATION_FABRIC_PORT)) {
     const std::string message =
         std::string("Translation requires qvac-fabric ") +
         QVAC_TRANSLATION_FABRIC_PORT + ", but the loaded runtime is " +
