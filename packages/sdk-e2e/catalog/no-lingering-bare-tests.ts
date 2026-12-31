@@ -7,6 +7,7 @@ const SKIP_MOBILE = {
 
 const createNoLingeringBareTest = (
   testId: string,
+  dependency: string = 'none',
   estimatedDurationMs: number = 90000
 ): TestDefinition => ({
   testId,
@@ -18,7 +19,7 @@ const createNoLingeringBareTest = (
   suites: ['imperative'],
   metadata: {
     category: 'lifecycle',
-    dependency: 'none',
+    dependency,
     estimatedDurationMs
   },
   skip: SKIP_MOBILE
@@ -32,8 +33,15 @@ export const noLingeringBareIpcDisconnect = createNoLingeringBareTest(
   'no-lingering-bare-ipc-disconnect'
 )
 
+/** The consumer is killed while its worker has a model loaded. */
+export const noLingeringBareModelLoaded = createNoLingeringBareTest(
+  'no-lingering-bare-model-loaded',
+  'llm'
+)
+
 export const noLingeringBareTests = [
   noLingeringBareSigterm,
   noLingeringBareClose,
-  noLingeringBareIpcDisconnect
+  noLingeringBareIpcDisconnect,
+  noLingeringBareModelLoaded
 ] as const

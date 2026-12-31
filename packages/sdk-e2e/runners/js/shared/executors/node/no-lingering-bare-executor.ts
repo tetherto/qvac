@@ -6,11 +6,12 @@ import {
   noLingeringBareTests,
   noLingeringBareSigterm,
   noLingeringBareClose,
-  noLingeringBareIpcDisconnect
+  noLingeringBareIpcDisconnect,
+  noLingeringBareModelLoaded
 } from '../../../../../catalog/no-lingering-bare-tests.js'
 import { isAlive, waitForBareChildren } from '../../../utils/bare-worker.js'
 
-type ShutdownMode = 'sigterm' | 'close' | 'ipc-disconnect'
+type ShutdownMode = 'sigterm' | 'close' | 'ipc-disconnect' | 'model-loaded'
 
 const CONSUMER_BOOT_TIMEOUT_MS = 60_000
 const CONSUMER_EXIT_TIMEOUT_MS = 20_000
@@ -59,7 +60,8 @@ export class NoLingeringBareExecutor extends BaseExecutor<typeof noLingeringBare
   protected handlers = {
     [noLingeringBareSigterm.testId]: () => this.runTest('sigterm'),
     [noLingeringBareClose.testId]: () => this.runTest('close'),
-    [noLingeringBareIpcDisconnect.testId]: () => this.runTest('ipc-disconnect')
+    [noLingeringBareIpcDisconnect.testId]: () => this.runTest('ipc-disconnect'),
+    [noLingeringBareModelLoaded.testId]: () => this.runTest('model-loaded')
   }
 
   private spawnConsumer(mode: ShutdownMode): ChildProcess {
@@ -173,6 +175,7 @@ export class NoLingeringBareExecutor extends BaseExecutor<typeof noLingeringBare
           consumer.stdin!.write('CLOSE\n')
           break
         case 'ipc-disconnect':
+        case 'model-loaded':
           consumer.kill('SIGKILL')
           break
       }

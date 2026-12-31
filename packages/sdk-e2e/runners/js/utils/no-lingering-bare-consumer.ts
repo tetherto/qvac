@@ -3,19 +3,20 @@
  *
  * Calls modelRegistryList() to initialize the registry client (the source of
  * the 0.8.3 lingering-process regression), then waits for the harness to
- * trigger one of three shutdown modes:
+ * trigger one of four shutdown modes:
  *
  *   sigterm        — harness sends SIGTERM; SDK handler cleans up
  *   close          — harness writes "CLOSE\n" to stdin; we call close()
  *                    then let the event loop drain (no process.exit)
  *   ipc-disconnect — harness sends SIGKILL; bare worker detects broken IPC
+ *   model-loaded   — as ipc-disconnect, with a model loaded in the worker
  */
 
-import { modelRegistryList, close } from '@qvac/sdk'
+import { modelRegistryList, loadModel, close, LLAMA_3_2_1B_INST_Q4_0 } from '@qvac/sdk'
 
-type Mode = 'sigterm' | 'close' | 'ipc-disconnect'
+type Mode = 'sigterm' | 'close' | 'ipc-disconnect' | 'model-loaded'
 
-const VALID_MODES: Mode[] = ['sigterm', 'close', 'ipc-disconnect']
+const VALID_MODES: Mode[] = ['sigterm', 'close', 'ipc-disconnect', 'model-loaded']
 const REGISTRY_INIT_TIMEOUT_MS = 30_000
 
 const mode = process.argv[2] as Mode | undefined
@@ -57,6 +58,9 @@ async function main(): Promise<void> {
   log(`starting (pid=${process.pid}, mode=${mode})`)
 
   await triggerRegistryClient()
+  if (mode === 'model-loaded') {
+    await loadModel({ modelSrc: LLAMA_3_2_1B_INST_Q4_0, modelType: 'llm' })
+  }
 
   if (mode === 'close') {
     let closeTriggered = false

@@ -1,6 +1,7 @@
-// Worker for worker-lost-recovery.test.ts: one plugin with no native addon,
-// whose models end the worker on request. A model file that contains `crash`
-// ends the worker while the model loads.
+// Worker for worker-lost-recovery.test.ts and worker-host-gone.test.ts: one
+// plugin with no native addon, whose models end the worker on request. A model
+// file that contains `crash` ends the worker while the model loads. One that
+// contains `slow` takes 500 ms to unload, and writes a file beside it when done.
 
 import fs from 'bare-fs'
 import os from 'bare-os'
@@ -30,7 +31,11 @@ const plugin = definePlugin({
       load: async () => {
         if (fs.readFileSync(modelPath, 'utf8').includes('crash')) await die()
       },
-      unload: async () => {}
+      unload: async () => {
+        if (!fs.readFileSync(modelPath, 'utf8').includes('slow')) return
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        fs.writeFileSync(`${modelPath}.unloaded`, '')
+      }
     }
   }),
   handlers: {

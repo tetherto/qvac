@@ -31,11 +31,23 @@ function recordUncaught(event: 'uncaughtException' | 'unhandledRejection'): void
   })
 }
 
+/**
+ * bare-sidecar calls `Bare.exit()` when the app is gone. That does not finish
+ * while a model is loaded, so the process would stay. bare-stow-runtime also
+ * listens for the end of the pipe and stops the worker in order. bare-sidecar
+ * opens the pipe, so its listener is the first.
+ */
+function stopInOrderWithoutHost(): void {
+  const exitAtOnce = Bare.IPC?.listeners('close')[0]
+  if (exitAtOnce) Bare.IPC?.off('close', exitAtOnce as () => void)
+}
+
 export function startWorker(ipc: Duplex, ready: () => void, options: WorkerOptions): StopWorker {
   registerPlugins(options.plugins)
   if (options.rpcServerProvider) registerRpcServerProvider(options.rpcServerProvider)
 
   createWorkerRpc(ipc, handleRequest)
+  stopInOrderWithoutHost()
   // iOS and Android suspend a worklet's thread with the app. A worker in a
   // process of its own never receives these events.
   const stopFollowingHost = followHostSuspension(Bare)
