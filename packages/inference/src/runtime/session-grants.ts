@@ -5,13 +5,23 @@ import {
   RUNTIME_PERMISSION_NAMESPACE,
   RUNTIME_PERMISSION_OPERATIONS,
   parsePermission,
-  permissionFor
+  permissionFor,
+  type RuntimePermissionOperation
 } from '@/schemas/session-grants'
-import { CapabilityNotGrantedError, SessionGrantInvalidError } from '@/errors/index'
+import {
+  CapabilityNotGrantedError,
+  SessionGrantInvalidError,
+  SessionNotOpenError
+} from '@/errors/index'
 import { getAllPlugins, getPlugin } from '@/plugins/registry'
 import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
 import { getModelEntry } from '@/runtime/model-registry'
-import { getSessionGrant } from '@/runtime/session-registry'
+import {
+  getClosingSession,
+  getSession,
+  getSessionGrant,
+  isOwnerSession
+} from '@/runtime/session-registry'
 
 type RequestType = Request['type']
 
@@ -21,7 +31,7 @@ type RequestType = Request['type']
  * - `{ operation }`: the permission of that QVAC contract operation;
  * - `pluginInvoke`: the permission of the contract that lists the handler on the model's plugin;
  * - `runtime`: the permission `runtime/<request type>`;
- * - `free`: no permission;
+ * - `free`: no permission, except `unloadModel` with `clearStorage`;
  * - `ownerOnly`: refused from every session before this check, by `assertOwnerOperation`
  *   or, for the session methods, by the session handlers.
  */
@@ -110,6 +120,10 @@ const QVAC_OPERATION_PERMISSIONS: ReadonlyMap<string, string> = new Map(
 /** The permission of a QVAC contract operation, or `undefined` when no QVAC contract lists it. */
 export function qvacOperationPermission(operation: string): string | undefined {
   return QVAC_OPERATION_PERMISSIONS.get(operation)
+}
+
+function runtimePermission(operation: RuntimePermissionOperation): string {
+  return permissionFor(RUNTIME_PERMISSION_NAMESPACE, operation)
 }
 
 /**
@@ -247,6 +261,13 @@ export function assertSessionGrant(request: Request): void {
   let operation: string = request.type
   let required: string | null | undefined
 
+  if (request.type === 'unloadModel' && request.clearStorage) {
+    const permission = runtimePermission('deleteModelFiles')
+    if (!grant.has(permission)) {
+      throw new CapabilityNotGrantedError(operation, sessionId, permission)
+    }
+  }
+
   if (rule === 'free' || rule === 'ownerOnly') return
   if (rule === 'runtime') {
     required = permissionFor(RUNTIME_PERMISSION_NAMESPACE, request.type)
@@ -262,4 +283,26 @@ export function assertSessionGrant(request: Request): void {
 
   if (required !== null && grant.has(required)) return
   throw new CapabilityNotGrantedError(operation, sessionId, required)
+}
+
+/**
+ * Refuses work done inside a request when its session has a grant without the
+ * runtime permission `permission`. Pass the session the request registry
+ * admitted the request under: under a plugin invoke the caller writes the one
+ * in the request. A closing session is still held to its grant.
+ *
+ * @throws {SessionNotOpenError} When the session is neither open nor closing.
+ */
+export function assertRuntimePermission(
+  sessionId: string,
+  permission: RuntimePermissionOperation,
+  operation: string
+): void {
+  if (isOwnerSession(sessionId)) return
+  const session = getSession(sessionId) ?? getClosingSession(sessionId)
+  if (!session) throw new SessionNotOpenError(sessionId)
+  const required = runtimePermission(permission)
+  if (session.grant && !session.grant.has(required)) {
+    throw new CapabilityNotGrantedError(operation, sessionId, required)
+  }
 }

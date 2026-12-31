@@ -33,7 +33,8 @@ export interface UnloadModelResult {
  *
  * @param params - The parameters for unloading the model
  * @param params.modelId - The unique identifier of the model to unload
- * @param params.clearStorage - Whether to clear the storage for the model
+ * @param params.clearStorage - Whether to delete the model's files. A session
+ *   with a grant needs the permission `runtime/deleteModelFiles`.
  * @param params.autoClose - Override the runtime-default auto-close behavior
  * @param options - Optional RPC options (timeout, profiling, force new connection).
  * @throws {QvacErrorBase} When the response type is invalid or when the unload operation fails

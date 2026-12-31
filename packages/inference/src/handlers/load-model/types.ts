@@ -1,4 +1,5 @@
 import type { SourceType } from '@/schemas/index'
+import type { RuntimePermissionOperation } from '@/schemas/session-grants'
 import type { AbortSignal } from 'bare-abort-controller'
 import type { DisposableScope } from '@/runtime/disposable-scope'
 import type { ModelFilesHold } from '@/utils/cache/model-links'
@@ -53,6 +54,10 @@ export interface DownloadRequestBinding {
   requestId: string
   /** Session the request runs as; the registry resolves `requestId` within it. */
   sessionId: string
+  /** The operation asking for the file, named in the error when it is refused. */
+  operation: string
+  /** The runtime permission a session with a grant needs before a remote source is fetched. */
+  permission: Extract<RuntimePermissionOperation, 'loadModel' | 'downloadAsset'>
 }
 
 export interface DownloadHooks {

@@ -139,12 +139,17 @@ test('every capability rule maps to a QVAC contract operation', function (t) {
   }
 })
 
+// Not a request type: `unloadModel` needs it for `clearStorage`.
+const REQUEST_PERMISSIONS = RUNTIME_PERMISSION_OPERATIONS.filter(
+  (operation) => operation !== 'deleteModelFiles'
+)
+
 test('the runtime rules are exactly the runtime permission operations', function (t) {
   const runtime = Object.entries(SESSION_GRANT_RULES)
     .filter(([, rule]) => rule === 'runtime')
     .map(([type]) => type)
     .sort()
-  t.alike(runtime, [...RUNTIME_PERMISSION_OPERATIONS].sort())
+  t.alike(runtime, [...REQUEST_PERMISSIONS].sort())
 })
 
 test('capabilityPermissions names every operation of a contract', function (t) {
@@ -211,7 +216,7 @@ test('runtime operations need their runtime permission', async function (t) {
     async () => {
       await open('none', [])
       await open('loader', ['runtime/loadModel'])
-      for (const type of RUNTIME_PERMISSION_OPERATIONS) {
+      for (const type of REQUEST_PERMISSIONS) {
         t.is(
           refusal(() => assertSessionGrant(asSession('none', { type })))?.required,
           `runtime/${type}`,

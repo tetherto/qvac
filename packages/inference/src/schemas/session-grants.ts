@@ -9,11 +9,14 @@ import { CAPABILITY_ID_PATTERN, type CapabilityContract } from '@/schemas/capabi
 export const RUNTIME_PERMISSION_NAMESPACE = 'runtime'
 
 /**
- * Runtime operations a session with a grant may call only with the matching
- * `runtime/<operation>` permission. They load models, fetch files, write
- * storage, stream runtime-wide logs or reach the network. `getModelInfo`
- * reaches the model registry only for a CoreML companion set; it is gated too,
- * so every request that can reach the network needs a permission.
+ * What a session with a grant may do only with the matching
+ * `runtime/<operation>` permission: load models, fetch files, delete model
+ * files, write storage, stream runtime-wide logs or reach the network. Each is
+ * a request type except `deleteModelFiles`, which `unloadModel` needs for
+ * `clearStorage`. A request of another type that names a remote file needs
+ * `downloadAsset`. `getModelInfo` reaches the model registry only for a CoreML
+ * companion set; it is gated too, so every request that can reach the network
+ * needs a permission.
  */
 export const RUNTIME_PERMISSION_OPERATIONS = [
   'loadModel',
@@ -23,6 +26,7 @@ export const RUNTIME_PERMISSION_OPERATIONS = [
   'discoverRpcServers',
   'getModelInfo',
   'assessModelFit',
+  'deleteModelFiles',
   'modelRegistryList',
   'modelRegistrySearch',
   'modelRegistryGetModel'
@@ -79,7 +83,7 @@ export const sessionGrantSchema = z
   .describe(
     'Permissions the session may use, one per operation: "<capability ID>/<operation>", such as ' +
       '"transcription/transcribe", or "runtime/<operation>" for loadModel, downloadAsset, vectorIndex, ' +
-      'loggingStream, discoverRpcServers, getModelInfo, assessModelFit, modelRegistryList, ' +
+      'loggingStream, discoverRpcServers, getModelInfo, assessModelFit, deleteModelFiles, modelRegistryList, ' +
       'modelRegistrySearch and modelRegistryGetModel. Omitted: the session is unrestricted. An empty list allows ' +
       'only operations that need no permission. The open fails for a permission the runtime does not have.'
   )

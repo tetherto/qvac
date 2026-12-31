@@ -1977,7 +1977,7 @@ const ttsRequestVoiceFieldsShape = {
   referenceAudioSrc: modelSrcInputSchema
     .optional()
     .describe(
-      'Audio8 and Qwen3-TTS Base: reference recording to clone for this request, replacing the loaded voice and its transcript. Audio8 requires `referenceText` and a loaded codec encoder (`audio8CodecEncoderModelSrc`); on Qwen3-TTS `referenceText` is optional and `voice` cannot be set with it. A remote source that is not cached yet downloads inside the request, which holds the model until it finishes: pre-fetch it with `downloadAsset()` or pass a local path.'
+      'Audio8 and Qwen3-TTS Base: reference recording to clone for this request, replacing the loaded voice and its transcript. Audio8 requires `referenceText` and a loaded codec encoder (`audio8CodecEncoderModelSrc`); on Qwen3-TTS `referenceText` is optional and `voice` cannot be set with it. A remote source that is not cached yet downloads inside the request, which holds the model until it finishes: pre-fetch it with `downloadAsset()` or pass a local path. A session with a grant needs the permission `runtime/downloadAsset` for a remote source, cached or not.'
     ),
   // Trimmed like the load-time referenceText: a whitespace-only transcript
   // would reach the engine as a non-empty value.

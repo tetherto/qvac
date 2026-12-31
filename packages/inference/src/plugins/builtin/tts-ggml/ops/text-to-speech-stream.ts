@@ -180,7 +180,9 @@ export async function* textToSpeechStream(
     signal: ctx.signal,
     scope: ctx.scope,
     requestId: ctx.requestId,
-    sessionId: ctx.sessionId
+    sessionId: ctx.sessionId,
+    operation: 'textToSpeechStream',
+    permission: 'downloadAsset'
   })
   if (voiceJobOptions === null) return { ...buildStreamResult(0), cancelled: true }
 

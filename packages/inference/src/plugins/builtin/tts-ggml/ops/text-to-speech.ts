@@ -125,7 +125,9 @@ export async function* textToSpeech(
     signal: ctx.signal,
     scope: ctx.scope,
     requestId: ctx.requestId,
-    sessionId: ctx.sessionId
+    sessionId: ctx.sessionId,
+    operation: 'textToSpeech',
+    permission: 'downloadAsset'
   })
   if (voiceJobOptions === null) return { ...buildStreamResult(0), cancelled: true }
 

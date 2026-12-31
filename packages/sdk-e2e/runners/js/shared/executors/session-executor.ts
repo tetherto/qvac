@@ -1,6 +1,7 @@
 import {
   cancel,
   CAPABILITY_CONTRACTS,
+  CapabilityNotGrantedError,
   capabilityPermissions,
   completion,
   deleteCache,
@@ -27,6 +28,8 @@ import {
   sessionReloadRefusedWhileLeased,
   sessionLastLeaseUnloadKeepsRuntime,
   sessionKvCacheIsPrivate,
+  sessionGrantRefusesClearStorage,
+  sessionGrantRefusesRemoteRecording,
   sessionTests
 } from '../../../../catalog/session-tests.js'
 
@@ -68,6 +71,12 @@ interface DependencyParams {
   dependency: string
 }
 
+interface RemoteRecordingParams {
+  text: string
+  referenceText: string
+  referenceAudioSrc: string
+}
+
 const SYSTEM_PROMPT = 'You are a helpful assistant. Answer briefly.'
 
 function describeError(err: unknown): string {
@@ -107,6 +116,20 @@ async function observe(
   return { text, contentEvents, stopReason }
 }
 
+// `null` when `call` failed for lack of `permission`, else what happened instead.
+async function unexpectedOutcome(
+  call: () => Promise<unknown>,
+  permission: string
+): Promise<string | null> {
+  try {
+    await call()
+    return 'the call was not refused'
+  } catch (err) {
+    if (err instanceof CapabilityNotGrantedError && err.required === permission) return null
+    return `expected CapabilityNotGrantedError for ${permission}, got ${describeError(err)}`
+  }
+}
+
 async function leaseCount(modelId: string): Promise<number | undefined> {
   const info = await getLoadedModelInfo({ modelId })
   return info.leaseCount
@@ -125,7 +148,9 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
     [sessionConfigHashSeparatesModels.testId]: this.configHashSeparatesModels.bind(this),
     [sessionReloadRefusedWhileLeased.testId]: this.reloadRefusedWhileLeased.bind(this),
     [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this),
-    [sessionKvCacheIsPrivate.testId]: this.kvCachePrivate.bind(this)
+    [sessionKvCacheIsPrivate.testId]: this.kvCachePrivate.bind(this),
+    [sessionGrantRefusesClearStorage.testId]: this.clearStorageRefused.bind(this),
+    [sessionGrantRefusesRemoteRecording.testId]: this.remoteRecordingRefused.bind(this)
   } as never
 
   // Two sessions hold the same model as the owner does: three leases.
@@ -672,6 +697,54 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
       }
     } finally {
       await closeQuietly([a, b])
+    }
+  }
+
+  async clearStorageRefused(
+    params: DependencyParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const loadParams = await this.resources.loadParams(params.dependency)
+    const session = openSession({ name: 'e2e-clear-storage', grant: ['runtime/loadModel'] })
+    try {
+      const modelId = await session.loadModel(loadParams as never)
+      const before = await leaseCount(modelId)
+      const problem = await unexpectedOutcome(
+        () => session.unloadModel({ modelId, clearStorage: true }),
+        'runtime/deleteModelFiles'
+      )
+      if (problem) return { passed: false, output: problem }
+      const after = await leaseCount(modelId)
+      if (after !== before) {
+        return { passed: false, output: `the refused call changed the leases: ${before}, ${after}` }
+      }
+      const released = await session.unloadModel({ modelId })
+      return {
+        passed: released.released,
+        output: `clearStorage refused; plain unload released=${released.released}`
+      }
+    } finally {
+      await closeQuietly([session])
+    }
+  }
+
+  async remoteRecordingRefused(
+    params: RemoteRecordingParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('tts-audio8')
+    const session = openSession({
+      name: 'e2e-remote-recording',
+      grant: capabilityPermissions(CAPABILITY_CONTRACTS.textToSpeech)
+    })
+    try {
+      const problem = await unexpectedOutcome(
+        () => session.textToSpeech({ modelId, ...params, inputType: 'text', stream: false }).buffer,
+        'runtime/downloadAsset'
+      )
+      return { passed: problem === null, output: problem ?? 'the remote recording was refused' }
+    } finally {
+      await closeQuietly([session])
     }
   }
 
