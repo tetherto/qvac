@@ -25,7 +25,7 @@ Out of scope:
 
 - The home page and the introduction of the documentation website.
 - Documentation for contributors, in `docs/contributors/`.
-- Versions of the documentation that are already published.
+- Versions of the documentation that are already published. The one exception is the CLI, whose older versions are removed (PR 3b).
 - Shipping the documentation inside npm packages. The factory only keeps it possible.
 
 ## Requirements
@@ -406,7 +406,12 @@ Accepted when:
 
 ### PR 3b. Generated CLI reference
 
-**Scope.** Generated reference pages for the commands of the CLI: arguments, options, defaults, and allowed values.
+**Scope.** Two parts, in this order:
+
+1. One documentation collection for each published product package. The documentation of `@qvac/sdk-tools`, which is at `/cli` today, moves to `/sdk-tools`. `/cli` becomes a short page about `@qvac/cli`, which only forwards commands to `@qvac/sdk-tools`. `llms.txt` gains a map from each command, endpoint, and package version to the collection that documents it.
+2. Generated reference pages for the commands of the CLI: arguments, options, defaults, and allowed values.
+
+The older versions of the CLI documentation are removed, not moved. Their addresses redirect to the current version of `sdk-tools`.
 
 **Not included.** Changes to the behavior of the CLI. The prose that explains how to use a command.
 
@@ -414,10 +419,12 @@ Accepted when:
 
 Accepted when:
 
+- `@qvac/sdk-tools` and `@qvac/cli` each have a collection, with the name and the version of the package.
+- An agent that starts from `llms.txt` with a command finds the page that documents it.
 - Every public command and option of the CLI is in the generated reference, in HTML and in Markdown.
 - No CLI page contains a table of commands or options written by hand.
 - A new command or option with no description is reported.
-- The links to today's CLI reference still work.
+- The links to today's CLI documentation lead to the new place. `/cli` itself cannot redirect, so its page links to `sdk-tools`.
 
 ### PR 3c. Generated HTTP API reference
 
