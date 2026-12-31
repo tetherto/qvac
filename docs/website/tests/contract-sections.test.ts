@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { remarkHeading } from 'fumadocs-core/mdx-plugins'
+import remarkMath from 'remark-math'
 import remarkMdx from 'remark-mdx'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
@@ -57,6 +58,7 @@ describe('the sections of a page', () => {
     ['code inside JSX', '<Tab>\n\none\n\n```bash\nnpm install x\n```\n\n</Tab>\n', 1],
     ['the marks of a table', '| a | b |\n| --- | --- |\n| c d | `e` |\n', 5],
     ['formatting inside a word', 'foo**bar** [link text](https://example.com/a) — x\n', 4],
+    ['a formula in a block, whose braces are not MDX', 'one $\\frac{\\alpha}{2}$ two\n\n$$\nx = \\{1, 2\\}\n$$\n', 3],
     ['list items', '- one\n- two\n  - three\n', 3],
   ])('counts words without %s', (_, text, words) => {
     expect(parsePage(`## One\n\n${text}`).sections).toMatchObject([{ words }])
@@ -69,7 +71,7 @@ describe('the sections of a page', () => {
       const source = readFileSync(path.join(MONOREPO, file), 'utf-8')
       const body = source.replace(/^---\n[\s\S]*?\n---\n/, '')
       const vfile = new VFile(body)
-      const processor = unified().use(remarkParse).use(remarkMdx).use(remarkHeading)
+      const processor = unified().use(remarkParse).use(remarkMdx).use(remarkMath).use(remarkHeading)
       processor.runSync(processor.parse(vfile), vfile)
       const toc = (vfile.data.toc as { url: string; depth: number }[]).filter(({ depth }) => depth >= 2 && depth <= 4)
       expect(parsePage(source).sections.map(({ anchor }) => `#${anchor}`), file).toEqual(toc.map(({ url }) => url))

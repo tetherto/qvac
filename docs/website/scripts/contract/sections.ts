@@ -6,6 +6,7 @@
  * the page, over every heading in document order, and `[#id]` as an explicit id.
  */
 import Slugger from 'github-slugger'
+import remarkMath from 'remark-math'
 import remarkMdx from 'remark-mdx'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
@@ -39,13 +40,14 @@ interface Node {
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/
 const EXPLICIT_ID = /\s*\[#([^]+?)]\s*$/
 
-/** Neither text nor its container: code, MDX comments and expressions, imports. */
-const NOT_TEXT = new Set(['code', 'mdxFlowExpression', 'mdxTextExpression', 'mdxjsEsm', 'html', 'definition'])
+/** Neither text nor its container: code, formulas, MDX comments and expressions, imports. */
+const NOT_TEXT = new Set(['code', 'math', 'mdxFlowExpression', 'mdxTextExpression', 'mdxjsEsm', 'html', 'definition'])
 
 /** Nodes that sit inside a line, so they do not separate words. */
-const INLINE = new Set(['text', 'inlineCode', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'mdxJsxTextElement'])
+const INLINE = new Set(['text', 'inlineCode', 'inlineMath', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'mdxJsxTextElement'])
 
-const processor = unified().use(remarkParse).use(remarkMdx)
+/** The syntax that the website accepts (`source.config.ts`): a page that it builds is a page that this reads. */
+const processor = unified().use(remarkParse).use(remarkMdx).use(remarkMath)
 
 /** As Fumadocs reads the text of a heading. */
 function headingText(node: Node): string {
