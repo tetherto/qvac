@@ -50,7 +50,7 @@ jobs:
         run: node .github/scripts/prepend-release-toc.mjs "${{ steps.changelog.outputs.release-notes-path }}"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # 2.6.1
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # 3.1.0
         with:
           tag_name: ${{ inputs.repo_name }}-v${{ inputs.published_version }}
           # Without a commit, GitHub creates a missing tag on the default
