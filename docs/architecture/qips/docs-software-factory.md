@@ -299,7 +299,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **Page rules** | The kinds of page, such as index, use case, and API reference, and the parts each one needs. Also the writing guidelines | Every package is documented with the same structure. A rule can become stricter later, without moving pages | 3, 6 |
 | **Public surface** | What a package exposes: functions, parameters, types, defaults, commands, and endpoints. A script extracts it in one format for every language | The factory sees every package in the same way, and notices every change to its public API | 4, 6 |
-| **Generated content** | The API reference and the parameter tables, built from the public surface with the website. Never committed | Facts always match the code | 1, 2, 4, 7 |
+| **Generated content** | The references of the API, the CLI, and the HTTP server, and the parameter tables, built from the public surface with the website. Never committed | Facts always match the code | 1, 2, 4, 7 |
 | **Bindings** | The declaration, in each section of prose, of the code it describes: part of the public surface, an example, or a source folder | A change points to the sections it affects, and only to them | 1, 5 |
 | **Reviews** | The record, in the page itself, that a section was reviewed after a change: `changed` or `no-change: <reason>` | Nothing goes stale in silence. Two pull requests conflict only if they edit the same section | 5, 7 |
 | **Coverage** | The rule that every public symbol of a product is explained by a use case or marked as reference-only | Nothing public is left out by accident | 2 |
@@ -330,7 +330,7 @@ flowchart LR
 
 ## Implementation
 
-The factory is delivered in ten pull requests. Each one has a single theme, links to this QIP, and leaves `main` working. Each one has its own OpenSpec change, which holds the detailed design.
+The factory is delivered in twelve pull requests. Each one has a single theme, links to this QIP, and leaves `main` working. Each one has its own OpenSpec change, which holds the detailed design.
 
 ```mermaid
 flowchart TD
@@ -338,7 +338,10 @@ flowchart TD
     Q --> P2["PR 2<br/>Public surface"]
     P2 --> P3["PR 3<br/>Generated reference"]
     P2 --> P4["PR 4<br/>Bindings and reviews"]
+    P3 --> P3b["PR 3b<br/>CLI reference"]
+    P3b --> P3c["PR 3c<br/>HTTP API reference"]
     P4 --> P5["PR 5<br/>SDK and CLI adoption"]
+    P3c --> P5
     P1 --> P6["PR 6<br/>Skills and pilot"]
     P3 --> P6
     P4 --> P6
@@ -388,7 +391,7 @@ Accepted when:
 
 **Scope.** One generated page for each public function or object of the SDK, generated parameter tables, and a check that new public symbols have a description.
 
-**Not included.** Generated references for the HTTP API and the CLI.
+**Not included.** The references of the CLI and of the HTTP API, which are PRs 3b and 3c.
 
 **Needs.** PR 2.
 
@@ -400,6 +403,37 @@ Accepted when:
 - An agent completes the same set of API tasks with fewer tokens than with today's reference, and with no loss of correctness.
 - The links to today's API page still work.
 - The website build stays within its memory limit. This PR adds many pages, so measure the build before merging it ahead of #6223.
+
+### PR 3b. Generated CLI reference
+
+**Scope.** Generated reference pages for the commands of the CLI: arguments, options, defaults, and allowed values.
+
+**Not included.** Changes to the behavior of the CLI. The prose that explains how to use a command.
+
+**Needs.** PR 3.
+
+Accepted when:
+
+- Every public command and option of the CLI is in the generated reference, in HTML and in Markdown.
+- No CLI page contains a table of commands or options written by hand.
+- A new command or option with no description is reported.
+- The links to today's CLI reference still work.
+
+### PR 3c. Generated HTTP API reference
+
+**Scope.** Generated reference pages for the endpoints of the HTTP server, for the QVAC API and for the OpenAI-compatible API.
+
+**Not included.** Changes to the behavior of the server. The guides on how to run, configure, and integrate it.
+
+**Needs.** PR 3b.
+
+Accepted when:
+
+- Every public endpoint of both APIs is in the generated reference, in HTML and in Markdown, with its request, its response, and its errors.
+- No page describes the fields of an endpoint by hand.
+- Endpoints and fields with no description, and endpoints with no response format, are counted and reported.
+- The links to today's HTTP server page still work.
+- The website build stays within its memory limit.
 
 ### PR 4. Bindings and reviews
 
@@ -423,7 +457,7 @@ Accepted when:
 
 **Not included.** New content.
 
-**Needs.** PR 4.
+**Needs.** PRs 3c and 4.
 
 Accepted when:
 
@@ -523,7 +557,6 @@ Accepted when:
 These items need no redesign:
 
 - Checks for writing style and terminology.
-- Generated HTTP API and CLI references. Until then, the current pages stay, bound to the code like any other prose.
 - Generated tables of supported models.
 - Upgrade pages that cover several versions at once.
 - A complete `llms.txt` for each version of a platform package.
