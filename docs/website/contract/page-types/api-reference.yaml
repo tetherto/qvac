@@ -1,0 +1,5 @@
+description: >
+  Every function, object, type and error of the package. It is generated from
+  the code, so the contract lists no section.
+required: true
+when: { interfaces: api }

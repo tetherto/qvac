@@ -1,0 +1,42 @@
+description: >
+  The entry page of a package. It says what the package is, how to start, and
+  where to go next.
+required: true
+sections:
+  - heading: Overview
+    required: true
+
+  - heading: Clients
+    when: { clients: several }
+    required: false
+    # later: required: true
+
+  - heading: Requirements
+    required: false
+    # later: required: true
+
+  # With several clients, each one has a page of its own with these two sections.
+  - heading: Installation
+    accepts: [Install]
+    unless: { clients: several }
+    required: false
+    # later: required: true
+
+  - heading: Quickstart
+    unless: { clients: several }
+    required: false
+    # later: required: true
+
+  - heading: Models
+    when: { inference: true }
+    required: true
+
+  - heading: Limitations
+    required: false
+
+  - heading: Benchmarks
+    when: { interfaces: api }
+    required: false
+
+other-sections: true
+# later: other-sections: false

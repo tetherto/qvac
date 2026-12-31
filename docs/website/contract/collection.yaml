@@ -1,0 +1,93 @@
+description: >
+  A group of pages published together on the website. It has pages, and it can
+  have subcollections. It can document a package: every package has one
+  collection. A subcollection is a collection whose path is inside the path of
+  another one.
+
+values-in: docs/website/versions/<name>.json
+
+fields:
+  package:
+    description: >
+      The published name of the package it documents, e.g. @qvac/sdk. Absent when
+      it documents none, as in Ecosystem and Resources.
+    type: text
+    required: false
+
+  path:
+    description: Its address on the website, e.g. /sdk.
+    type: text
+    required: true
+
+  kind:
+    description: >
+      For whom the package is. It decides where the collection appears on the
+      website.
+    type: one-of
+    values:
+      product: For developers who build with QVAC. It has a tab of its own.
+      platform: >
+        For who works on the internals of QVAC, or needs to go below the SDK. It
+        is a subcollection of Ecosystem.
+    required: true
+    when: { package: present }
+
+  interfaces:
+    description: How a developer uses the package. It can have more than one.
+    type: list
+    values:
+      api: Functions, objects and types, imported in code.
+      cli: Commands, run in a terminal.
+      http-api: Endpoints of an HTTP server.
+    required: true
+    when: { package: present }
+
+  inference:
+    description: The user of the package chooses an AI model to run.
+    type: boolean
+    required: false
+    default: false
+    when: { package: present }
+
+  clients:
+    description: >
+      The languages in which the package can be used. All of them share the same
+      interface. Declared even when there is only one.
+    type: list
+    values:
+      js-ts: JavaScript and TypeScript.
+      python: Python.
+      kotlin: Kotlin.
+      swift: Swift.
+    required: true
+    when: { interfaces: api }
+
+  paths:
+    description: >
+      The folders its pages are built from. The first one holds the pages. The
+      others hold the examples that the pages show.
+    type: list
+    required: true
+    when: { package: present }
+
+  repo:
+    description: The GitHub repository (owner/name), when it is not this one.
+    type: text
+    required: false
+    when: { package: present }
+
+  lines:
+    description: >
+      The published versions, newest first. The first one is the current one.
+      Written by the release workflow, not by hand.
+    type: list
+    required: true
+    when: { package: present }
+
+  retired:
+    description: >
+      Versions no longer published. Their addresses redirect to the current
+      version.
+    type: list
+    required: false
+    when: { package: present }

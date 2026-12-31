@@ -439,19 +439,28 @@ The answer becomes a new `routing-map.yaml` entry. That is how the map grows. A 
 
 ## Phase 5 — Write and apply `DOCS_PATCH`
 
-- **Inputs:** the `DOCS_TARGETS` block, and [references/editorial-guidelines.md](references/editorial-guidelines.md).
+- **Inputs:** the `DOCS_TARGETS` block, and [editorial-guidelines.md](../../../docs/website/contract/style/editorial-guidelines.md).
 - **Outputs:** one patch per target, applied to disk after approval.
 - **Expected result:** each patch settles exactly one target's `Reason`, and changes nothing else.
 
 Work page by page. Close every target on one page before opening the next, so the developer reviews one file at a time.
 
-1. Read [references/editorial-guidelines.md](references/editorial-guidelines.md).
+1. Read [editorial-guidelines.md](../../../docs/website/contract/style/editorial-guidelines.md).
 
 2. Read the whole target page, then locate the target section by its heading.
 
 3. Write the smallest change that settles that target's `Reason`, and nothing beyond it.
 
 If the new text asserts something the `Reason` does not support, it is scope creep or hallucination. Delete it and write it again.
+
+The guidelines govern the text you write, and the page keeps the rest. Many pages were written before the guidelines, and a patch does not bring them up to date:
+
+- Correct a stale claim in place. Never rewrite a section to fix a sentence.
+- Preserve everything else byte for byte, including inconsistencies: trailing spaces, `*` versus `-` markers, punctuation, terminology. A normalising diff buries the real change, and the Phase 6 diff review rejects it.
+- Inside an existing list, table or `<Tabs>`, match its neighbours.
+- Ground every claim in the source: TSDoc, the example file, a test, the model registry. If a claim cannot be grounded, then emit `HUMAN_INPUT_REQUIRED`. Never guess.
+
+In reports, as in pages, call the reader a **user**, never a "consumer".
 
 Match the patch to the change type:
 
@@ -606,7 +615,7 @@ Like a capability, the topic belongs to the release being documented, so every e
 2. Create the page, following the shape both existing `models/` pages share.
 
 ```text
-frontmatter:  title, icon, description, schemaType: HowTo
+frontmatter:  title, icon, description, schemaType: HowTo, pageType: use-case
 ## Overview
 ## Functions
 <topic sections>
@@ -716,7 +725,7 @@ Do not do any of the following:
 - [references/docs-scope.md](references/docs-scope.md) — allowlist, denylist, append-only surfaces.
 - [references/docs-impact-policy.md](references/docs-impact-policy.md) — what counts as user-facing impact.
 - [references/routing-map.yaml](references/routing-map.yaml) — the R3 area map.
-- [references/editorial-guidelines.md](references/editorial-guidelines.md) — how to write the patch.
+- [editorial-guidelines.md](../../../docs/website/contract/style/editorial-guidelines.md) — how to write the patch.
 - [references/capability-page-template.mdx](references/capability-page-template.mdx) — skeleton for a new capability page.
 - `scripts/collect-source-changes.sh` — Phase 1.
 - `scripts/route-docs-targets.ts` — Phase 4.

@@ -1,0 +1,108 @@
+description: >
+  One document of a collection, in one file. It belongs to one collection. What
+  each type of page must have is in page-types/.
+
+values-in: the frontmatter of each page
+
+fields:
+  title:
+    description: The name of the page.
+    type: text
+    required: true
+
+  description:
+    description: >
+      What the reader finds in the page, in one sentence. Search results and AI
+      agents show it.
+    type: text
+    required: true
+
+  pageType:
+    description: What the page is for. It decides which sections the page has.
+    type: one-of
+    values-from: page-types
+    required: true
+
+  client:
+    description: The client that the page documents, e.g. python.
+    type: one-of
+    values-from: collection.clients
+    required: true
+    when: { pageType: client }
+
+  icon:
+    description: The icon of the page in the sidebar.
+    type: text
+    required: false
+    # later: required: true
+
+  schemaType:
+    description: What the page is, for search engines.
+    type: one-of
+    values:
+      APIReference: A reference of functions, commands or endpoints.
+      TechArticle: A technical text. The website uses it when the field is absent.
+      HowTo: The steps of a task.
+      LearningResource: A tutorial.
+      WebSite: The home page of the website.
+    required: false
+    # later: each page type sets it, and no page declares it
+
+  sidebarTitle:
+    description: A shorter name for the sidebar, when the title is too long there.
+    type: text
+    required: false
+
+  tocMaxDepth:
+    description: The deepest level of heading in the table of contents, from 2 to 5.
+    type: number
+    required: false
+
+  ogImage:
+    description: The image shown when someone shares the page.
+    type: text
+    required: false
+
+  titleStyle:
+    description: How the title is written.
+    type: one-of
+    values:
+      code: As code, for the name of a function or a command.
+      text: As normal text.
+    required: false
+
+  version:
+    description: The version that the page documents. No page of a package uses it.
+    type: text
+    required: false
+
+rules:
+  type:
+    description: Every page has a type, and the type exists in page-types/.
+    level: warning
+
+  required:
+    description: Every collection has the pages that its package needs.
+    level: warning
+
+  allowed:
+    description: >
+      No collection has a page that does not apply to its package, e.g. a CLI
+      reference in a package with no commands.
+    level: warning
+
+  fields:
+    description: Every page has the required fields, and only fields of this file.
+    level: warning
+
+  folder-name:
+    description: >
+      A folder is named by its topic, never by a type of page. These names are
+      not allowed.
+    value: [guides, concepts, reference, migration]
+    level: warning
+
+  folder-entry:
+    description: >
+      The entry page of a topic is the entry of a folder that has other pages.
+    level: warning

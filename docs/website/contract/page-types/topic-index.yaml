@@ -1,0 +1,25 @@
+description: >
+  The entry page of a topic that has several pages. It is the entry of a folder
+  that has at least one other page. A topic with a single page is a use-case.
+required: false
+folder-entry: true
+sections:
+  - heading: Overview
+    required: true
+
+  # Only what the topic needs besides the requirements of the package.
+  - heading: Requirements
+    required: false
+
+  - heading: Models
+    when: { inference: true }
+    required: false
+    # later: required: true
+
+  - heading: Example
+    accepts: [Examples]
+    required: false
+    # later: required: true
+
+  - heading: Limitations
+    required: false

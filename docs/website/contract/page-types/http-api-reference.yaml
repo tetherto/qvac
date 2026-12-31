@@ -1,0 +1,5 @@
+description: >
+  Every endpoint of the HTTP server of the package. It is generated from the
+  code, so the contract lists no section.
+required: true
+when: { interfaces: http-api }

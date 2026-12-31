@@ -1,0 +1,57 @@
+description: >
+  A heading of level 2 to 4 and the text under it, up to the next heading. This
+  file is about any section of any page. Which sections each page has is in
+  page-types/.
+
+values-in: docs/website/contract/page-types/<type>.yaml
+
+fields:
+  heading:
+    description: The title of the section, e.g. Installation.
+    type: text
+    required: true
+
+  accepts:
+    description: Other titles that also count, e.g. Install.
+    type: list
+    required: false
+
+  required:
+    description: Whether the page must have the section.
+    type: boolean
+    required: true
+
+  when:
+    description: >
+      The section exists only in some collections. Compares one field of the
+      collection, in one of four ways: { inference: true }, the field has this
+      value; { interfaces: api }, the list has this value; { package: present },
+      the field is declared; { clients: several }, the list has two or more.
+      In any other collection, the section is not allowed.
+    type: condition
+    required: false
+
+  unless:
+    description: The opposite of when.
+    type: condition
+    required: false
+
+rules:
+  required:
+    description: Every page has the sections that its type requires.
+    level: warning
+
+  allowed:
+    description: No page has a section that does not apply to its collection.
+    level: warning
+
+  order:
+    description: >
+      The sections of a page follow the order of its type. Sections that the type
+      does not list can sit between them.
+    level: warning
+
+  max-words:
+    description: A section has at most this many words. Code does not count.
+    value: 250
+    level: warning

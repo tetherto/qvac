@@ -1,6 +1,16 @@
 {
   "package": "@qvac/sdk",
   "kind": "product",
+  "interfaces": [
+    "api"
+  ],
+  "inference": true,
+  "clients": [
+    "js-ts",
+    "python",
+    "kotlin",
+    "swift"
+  ],
   "path": "/sdk",
   "paths": [
     "packages/sdk/docs/users",

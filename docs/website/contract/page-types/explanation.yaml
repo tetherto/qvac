@@ -1,0 +1,6 @@
+description: How something works inside, for who wants to understand it.
+required: false
+# later: when: { kind: platform }
+sections:
+  - heading: Overview
+    required: true

@@ -1,0 +1,22 @@
+description: >
+  The entry page of one client, in a package that has several: how to install it
+  and run it for the first time.
+required: true
+when: { clients: several }
+one-per: clients
+sections:
+  - heading: Overview
+    required: true
+
+  - heading: Requirements
+    required: true
+
+  - heading: Installation
+    accepts: [Install]
+    required: true
+
+  - heading: Quickstart
+    required: true
+
+  - heading: Limitations
+    required: false

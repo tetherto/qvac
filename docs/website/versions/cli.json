@@ -1,6 +1,10 @@
 {
   "package": "@qvac/sdk-tools",
   "kind": "product",
+  "interfaces": [
+    "cli",
+    "http-api"
+  ],
   "path": "/cli",
   "paths": [
     "packages/sdk-tools/docs/users"
