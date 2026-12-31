@@ -19,6 +19,7 @@ import {
   verifyFile
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
+import os from 'bare-os'
 import path from 'bare-path'
 import {
   downloadModelFromHttp,
@@ -56,6 +57,7 @@ import { validateAndJoinPath } from '@/utils/path-security'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
 import { getRunDir } from '@/runtime/app-storage'
 import { assertRuntimePermission } from '@/runtime/session-grants'
+import { isNetworkPath } from '@/utils/network-path'
 import { getEngineLogger } from '@/logging/index'
 import {
   holdModelsWhileResolving,
@@ -237,7 +239,12 @@ function isHttpSource(src: string): boolean {
 }
 
 function isRemoteSource(src: string): boolean {
-  return isHttpSource(src) || src.startsWith('registry://') || src.startsWith('pear://')
+  return (
+    isHttpSource(src) ||
+    src.startsWith('registry://') ||
+    src.startsWith('pear://') ||
+    isNetworkPath(src, os.platform())
+  )
 }
 
 // Before the cache is looked at: a cached HTTP file is still checked against its server.

@@ -30,6 +30,7 @@ import {
   sessionKvCacheIsPrivate,
   sessionGrantRefusesClearStorage,
   sessionGrantRefusesRemoteRecording,
+  sessionGrantRefusesNetworkPath,
   sessionTests
 } from '../../../../catalog/session-tests.js'
 
@@ -75,6 +76,10 @@ interface RemoteRecordingParams {
   text: string
   referenceText: string
   referenceAudioSrc: string
+}
+
+interface NetworkPathParams {
+  audioPath: string
 }
 
 const SYSTEM_PROMPT = 'You are a helpful assistant. Answer briefly.'
@@ -150,7 +155,8 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
     [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this),
     [sessionKvCacheIsPrivate.testId]: this.kvCachePrivate.bind(this),
     [sessionGrantRefusesClearStorage.testId]: this.clearStorageRefused.bind(this),
-    [sessionGrantRefusesRemoteRecording.testId]: this.remoteRecordingRefused.bind(this)
+    [sessionGrantRefusesRemoteRecording.testId]: this.remoteRecordingRefused.bind(this),
+    [sessionGrantRefusesNetworkPath.testId]: this.networkPathRefused.bind(this)
   } as never
 
   // Two sessions hold the same model as the owner does: three leases.
@@ -743,6 +749,26 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
         'runtime/downloadAsset'
       )
       return { passed: problem === null, output: problem ?? 'the remote recording was refused' }
+    } finally {
+      await closeQuietly([session])
+    }
+  }
+
+  async networkPathRefused(
+    params: NetworkPathParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('whisper')
+    const session = openSession({
+      name: 'e2e-network-path',
+      grant: capabilityPermissions(CAPABILITY_CONTRACTS.transcription)
+    })
+    try {
+      const problem = await unexpectedOutcome(
+        async () => session.transcribe({ modelId, audioChunk: params.audioPath }),
+        'runtime/downloadAsset'
+      )
+      return { passed: problem === null, output: problem ?? 'the network path was refused' }
     } finally {
       await closeQuietly([session])
     }

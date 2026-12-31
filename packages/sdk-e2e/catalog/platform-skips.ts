@@ -476,6 +476,21 @@ const RULES: Rule[] = [
     }
   },
 
+  {
+    match: ['session-grant-network-path-refused'],
+    skip: {
+      reason: 'Only Windows opens a UNC path on another host',
+      platforms: [
+        'desktop-macos',
+        'desktop-linux',
+        'electron-macos',
+        'electron-linux',
+        'snap',
+        'mobile'
+      ]
+    }
+  },
+
   // ── the Python client ────────────────────────────────────────────────────
   // Skipped because the claim belongs to the JS client rather than to the SDK: the same
   // test id on Python would be asserting something else. This is not the place to record

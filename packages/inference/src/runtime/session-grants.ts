@@ -1,3 +1,4 @@
+import os from 'bare-os'
 import type { Request } from '@/schemas/common'
 import type { Readiness } from '@/schemas/readiness'
 import { CAPABILITY_CONTRACTS } from '@/schemas/capabilities'
@@ -16,12 +17,14 @@ import {
 import { getAllPlugins, getPlugin } from '@/plugins/registry'
 import { resolveCapabilityDeclaration } from '@/plugins/capabilities'
 import { getModelEntry } from '@/runtime/model-registry'
+import { requestFilePaths } from '@/runtime/request-file-paths'
 import {
   getClosingSession,
   getSession,
   getSessionGrant,
   isOwnerSession
 } from '@/runtime/session-registry'
+import { isNetworkPath } from '@/utils/network-path'
 
 type RequestType = Request['type']
 
@@ -250,8 +253,10 @@ export function readinessForSession(
  * Refuses a request from a session with a grant when the grant does not cover
  * it. The owner, unrestricted sessions and sessions that are not open pass;
  * the open-session and owner-only checks run before this one.
+ *
+ * `platform` is the system that would open the files the request names.
  */
-export function assertSessionGrant(request: Request): void {
+export function assertSessionGrant(request: Request, platform: string = os.platform()): void {
   const { sessionId } = request
   if (sessionId === undefined) return
   const grant = getSessionGrant(sessionId)
@@ -281,8 +286,15 @@ export function assertSessionGrant(request: Request): void {
     required = qvacOperationPermission(contractOperation) ?? null
   }
 
-  if (required !== null && grant.has(required)) return
-  throw new CapabilityNotGrantedError(operation, sessionId, required)
+  if (required === null || !grant.has(required)) {
+    throw new CapabilityNotGrantedError(operation, sessionId, required)
+  }
+
+  const download = runtimePermission('downloadAsset')
+  if (grant.has(download)) return
+  if (requestFilePaths(request).some((filePath) => isNetworkPath(filePath, platform))) {
+    throw new CapabilityNotGrantedError(operation, sessionId, download)
+  }
 }
 
 /**

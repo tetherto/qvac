@@ -119,6 +119,7 @@ A grant limits which operations a session may call, not which files those calls 
 
 - `runtime/loadModel` includes downloads: the session can load a model, and the files its configuration names, from any URL.
 - Every other call needs `runtime/downloadAsset` to fetch a remote file, for example `textToSpeech` with a URL as `referenceAudioSrc`. This also holds for a URL that is already in the cache, because the runtime checks the cached copy against its server. Pass a session without that permission the path of a local recording.
+- On Windows, a network path such as `\\host\share\voice.wav` counts as remote and needs `runtime/downloadAsset` too. The runtime checks the text of the path, so a mapped drive or a link to a network share counts as local. It does not know which fields of a third-party plugin's own operations hold paths.
 - `runtime/deleteModelFiles` applies to any model file the session can load, including a local file outside the model cache.
 
 ## Sessions in another process

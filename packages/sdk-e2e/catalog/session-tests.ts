@@ -182,6 +182,21 @@ export const sessionGrantRefusesRemoteRecording: TestDefinition = {
   }
 }
 
+export const sessionGrantRefusesNetworkPath: TestDefinition = {
+  testId: 'session-grant-network-path-refused',
+  params: {
+    // `.invalid` never resolves, so an attempted read fails with another error.
+    audioPath: '\\\\files.invalid\\share\\audio.wav'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'whisper',
+    estimatedDurationMs: 30000
+  }
+}
+
 export const sessionTests = [
   sessionCancelIsScopedToOwnSession,
   sessionSharedModelSurvivesUnload,
@@ -194,5 +209,6 @@ export const sessionTests = [
   sessionLastLeaseUnloadKeepsRuntime,
   sessionKvCacheIsPrivate,
   sessionGrantRefusesClearStorage,
-  sessionGrantRefusesRemoteRecording
+  sessionGrantRefusesRemoteRecording,
+  sessionGrantRefusesNetworkPath
 ]

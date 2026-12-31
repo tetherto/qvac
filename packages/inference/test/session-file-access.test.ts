@@ -5,6 +5,7 @@ import fs from 'bare-fs'
 import http from 'bare-http1'
 import os from 'bare-os'
 import path from 'bare-path'
+import { z } from 'zod'
 import { close, duplex, send, stream } from '@/dispatch'
 import { clearPlugins, registerPlugin } from '@/plugins'
 import { ttsPlugin } from '@/plugins/builtin/tts-ggml/plugin'
@@ -15,19 +16,22 @@ import {
   registerModel,
   type AnyModel
 } from '@/runtime/model-registry'
-import { assertRuntimePermission } from '@/runtime/session-grants'
+import { REQUEST_FILE_PATH_RULES, requestFilePaths } from '@/runtime/request-file-paths'
+import { assertRuntimePermission, assertSessionGrant } from '@/runtime/session-grants'
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
-import { clearSessions, closeSession } from '@/runtime/session-registry'
+import { clearSessions, closeSession, openSession } from '@/runtime/session-registry'
 import {
   CapabilityNotGrantedError as CapabilityNotGranted,
   SessionNotOpenError as SessionNotOpen
 } from '@/errors'
-import type { Request } from '@/schemas'
+import { requestSchema, type Request } from '@/schemas'
 import { useTempHome } from './fixtures/app-home'
 
-// What a session with a grant can make the runtime fetch or delete.
+// What a session with a grant can make the runtime fetch, open on another host
+// or delete.
 
 type Teardown = { teardown(fn: () => void | Promise<void>): void }
+type JsonSchema = Record<string, unknown>
 
 // The engine reads HOME each time it starts, and these tests delete files.
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-session-file-access-test-${os.pid()}`)
@@ -290,4 +294,132 @@ test('clearStorage deletes for the permission, the owner and a session without a
     await send(unload(modelId, true, sessionId))
     t.absent(fs.existsSync(file), modelId)
   }
+})
+
+const UNC = '\\\\host\\share\\input.wav'
+const media = { type: 'filePath', value: UNC }
+const history = [{ role: 'user', content: [{ type: 'media', path: UNC }] }]
+const NETWORK_PATH_REQUESTS: Array<[string, Record<string, unknown>]> = [
+  ['completion/completionStream', { type: 'completionStream', history }],
+  ['completion/completionStream', { type: 'completionOrchestrate', history }],
+  ['completion/batchCompletionStream', { type: 'batchCompletionStream', prompts: [{ history }] }],
+  ['transcription/transcribe', { type: 'transcribe', audioChunk: media }],
+  ['text-to-speech/textToSpeech', { type: 'textToSpeech', referenceAudioSrc: UNC }],
+  ['text-to-speech/textToSpeech', { type: 'textToSpeech', referenceAudioSrc: { src: UNC } }],
+  ['runtime/vectorIndex', { type: 'vectorIndex', operation: 'write', path: UNC }]
+]
+
+test('a network path needs the download permission on Windows', async function (t) {
+  setup(t)
+  for (const [index, [permission, fields]] of NETWORK_PATH_REQUESTS.entries()) {
+    const label = `${String(fields['type'])} ${index}`
+    // The registry has no plugin for most of these, so the session is not
+    // opened through dispatch, which would refuse the grant.
+    openSession(`no-${index}`, undefined, [permission])
+    openSession(`yes-${index}`, undefined, [permission, DOWNLOAD])
+    openSession(`free-${index}`)
+    const check = (sessionId: string | undefined, platform: string) => () =>
+      assertSessionGrant({ ...fields, sessionId } as unknown as Request, platform)
+
+    t.is((await refusalOf(check(`no-${index}`, 'win32')))?.required, DOWNLOAD, label)
+    t.absent(await refusalOf(check(`no-${index}`, 'linux')), `${label}: local elsewhere`)
+    t.absent(await refusalOf(check(`yes-${index}`, 'win32')), `${label}: permitted`)
+    t.absent(await refusalOf(check(`free-${index}`, 'win32')), `${label}: no grant`)
+    t.absent(await refusalOf(check(undefined, 'win32')), `${label}: owner`)
+  }
+})
+
+test('a network path inside plugin invoke params is refused on Windows', async function (t) {
+  setup(t)
+  addSpeechModel()
+  await open('s', SPEECH)
+  const invoke = {
+    type: 'pluginInvokeStream',
+    modelId: MODEL,
+    handler: 'textToSpeech',
+    params: { referenceAudioSrc: UNC },
+    sessionId: 's'
+  } as unknown as Request
+  t.is((await refusalOf(() => assertSessionGrant(invoke, 'win32')))?.required, DOWNLOAD)
+})
+
+test('inline base64 that starts like a network path is not read as one', function (t) {
+  const audioChunk = { type: 'base64', value: '//uQZAAAAAAA' }
+  t.alike(requestFilePaths({ type: 'transcribe', audioChunk } as unknown as Request), [])
+})
+
+// Every place in a request schema that holds a file path, as a request that has
+// only that field set.
+const PATH_FIELD = /(path|dir|src|lora|file|url)$/i
+// These name an entry of the model registry or a data URL, not a file.
+const NOT_A_FILE = new Set(['registryPath', 'files'])
+
+function resolveRef(node: JsonSchema, root: JsonSchema): JsonSchema {
+  const ref = node['$ref']
+  if (typeof ref !== 'string') return node
+  const name = ref.split('/').pop()!
+  return (root['$defs'] as Record<string, JsonSchema>)[name]!
+}
+
+function pathSamples(
+  schema: JsonSchema,
+  root: JsonSchema,
+  name = '',
+  depth = 0
+): Array<{ at: string; sample: unknown }> {
+  const node = resolveRef(schema, root)
+  if (depth > 12) return []
+  const variants = [...((node['anyOf'] ?? node['oneOf'] ?? []) as JsonSchema[])]
+  const found = variants.flatMap((variant) => pathSamples(variant, root, name, depth + 1))
+  if (node['type'] === 'string' && node['const'] === undefined && !node['enum']) {
+    if (PATH_FIELD.test(name)) found.push({ at: '', sample: UNC })
+  }
+  if (node['type'] === 'array' && node['items'] && !Array.isArray(node['items'])) {
+    for (const inner of pathSamples(node['items'] as JsonSchema, root, name, depth + 1)) {
+      found.push({ at: `[]${inner.at}`, sample: [inner.sample] })
+    }
+  }
+  const properties = (node['properties'] ?? {}) as Record<string, JsonSchema>
+  const kind = properties['type']?.['const']
+  for (const [key, value] of Object.entries(properties)) {
+    if (NOT_A_FILE.has(key)) continue
+    const inside =
+      kind === 'filePath' && key === 'value'
+        ? [{ at: '', sample: UNC }]
+        : pathSamples(value, root, key, depth + 1)
+    for (const inner of inside) {
+      found.push({
+        at: `.${key}${inner.at}`,
+        sample: { ...(kind !== undefined && { type: kind }), [key]: inner.sample }
+      })
+    }
+  }
+  return found
+}
+
+test('every file path a request schema declares is read by its rule', function (t) {
+  const root = z.toJSONSchema(requestSchema, { io: 'input', unrepresentable: 'any' }) as JsonSchema
+  const requests = (root['anyOf'] as JsonSchema[]).flatMap(function flatten(node): JsonSchema[] {
+    const resolved = resolveRef(node, root)
+    const variants = (resolved['anyOf'] ?? resolved['oneOf']) as JsonSchema[] | undefined
+    return variants ? variants.flatMap(flatten) : [resolved]
+  })
+  const covered = new Set<string>()
+  for (const request of requests) {
+    const properties = request['properties'] as Record<string, JsonSchema>
+    const type = properties['type']!['const'] as Request['type']
+    const rule = REQUEST_FILE_PATH_RULES[type]
+    if (rule === 'ownPermission') continue
+    for (const { at, sample } of pathSamples(request, root)) {
+      // An owner-only request never reaches the check from a session.
+      if (['deleteCache', 'cleanupStorage', 'startRpcServer'].includes(type)) continue
+      const read = requestFilePaths({ ...(sample as object), type } as unknown as Request)
+      t.alike(read, [UNC], `${type}${at}`)
+      covered.add(type)
+    }
+  }
+  const readers = Object.entries(REQUEST_FILE_PATH_RULES)
+    .filter(([, rule]) => typeof rule === 'function')
+    .map(([type]) => type)
+  t.alike([...covered].sort(), readers.sort(), 'the scan reaches every type that names a file')
 })
