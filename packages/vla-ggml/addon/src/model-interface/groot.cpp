@@ -1401,6 +1401,16 @@ static GrootEmbodimentSelection grootResolveForModel(
       m.gguf_default_num_cameras);
 }
 
+// GR00T reads patch/position-embedding weights host-side and assumes raw F32 or
+// F16 element storage. Quantized tensors use block layouts, so reinterpreting
+// their bytes as ggml_fp16_t[] would read garbage or past the element layout; a
+// malformed GGUF could also carry an unexpected type. Require contiguous
+// F32/F16 before any raw data[] index so these paths fail closed instead.
+static bool grootIsRawF32OrF16(const struct ggml_tensor* t) {
+  return t != nullptr && ggml_is_contiguous(t) &&
+         (t->type == GGML_TYPE_F32 || t->type == GGML_TYPE_F16);
+}
+
 static std::unique_ptr<GrootModelInternal> grootLoadModel(
     const std::string& ggufPath, bool forceCpu, const std::string& backendsDir,
     const VlaEmbodimentRequest& embodiment = {},
@@ -1482,13 +1492,15 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
         "'");
   }
 
-  m->text_num_layers = ggufGetU32Or(m->gguf, "groot.text.num_layers", 16);
-  m->text_hidden_size = ggufGetU32Or(m->gguf, "groot.text.hidden_size", 2048);
-  m->text_num_heads = ggufGetU32Or(m->gguf, "groot.text.num_heads", 16);
-  m->text_num_kv_heads = ggufGetU32Or(m->gguf, "groot.text.num_kv_heads", 8);
-  m->text_head_dim = ggufGetU32Or(m->gguf, "groot.text.head_dim", 128);
-  m->text_ffn_length = ggufGetU32Or(m->gguf, "groot.text.ffn_length", 6144);
-  m->text_vocab_size = ggufGetU32Or(m->gguf, "groot.text.vocab_size", 151936);
+  m->text_num_layers = ggufDimensionOr(m->gguf, "groot.text.num_layers", 16);
+  m->text_hidden_size =
+      ggufDimensionOr(m->gguf, "groot.text.hidden_size", 2048);
+  m->text_num_heads = ggufDimensionOr(m->gguf, "groot.text.num_heads", 16);
+  m->text_num_kv_heads = ggufDimensionOr(m->gguf, "groot.text.num_kv_heads", 8);
+  m->text_head_dim = ggufDimensionOr(m->gguf, "groot.text.head_dim", 128);
+  m->text_ffn_length = ggufDimensionOr(m->gguf, "groot.text.ffn_length", 6144);
+  m->text_vocab_size =
+      ggufDimensionOr(m->gguf, "groot.text.vocab_size", 151936);
   // Default 151655 keeps GGUFs converted before groot.image_token_id was added
   // (the metadata key is new; older merged files predate it) working unchanged.
   m->image_token_id = ggufGetU32Or(m->gguf, "groot.image_token_id", 151655);
@@ -1497,56 +1509,60 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
   m->text_rms_norm_eps =
       ggufGetF32Or(m->gguf, "groot.text.rms_norm_eps", 1e-6f);
 
-  m->vision_depth = ggufGetU32Or(m->gguf, "groot.vision.depth", 24);
+  m->vision_depth = ggufDimensionOr(m->gguf, "groot.vision.depth", 24);
   m->vision_hidden_size =
-      ggufGetU32Or(m->gguf, "groot.vision.hidden_size", 1024);
-  m->vision_num_heads = ggufGetU32Or(m->gguf, "groot.vision.num_heads", 16);
-  m->vision_patch_size = ggufGetU32Or(m->gguf, "groot.vision.patch_size", 16);
+      ggufDimensionOr(m->gguf, "groot.vision.hidden_size", 1024);
+  m->vision_num_heads = ggufDimensionOr(m->gguf, "groot.vision.num_heads", 16);
+  m->vision_patch_size =
+      ggufDimensionOr(m->gguf, "groot.vision.patch_size", 16);
   m->vision_spatial_merge_size =
-      ggufGetU32Or(m->gguf, "groot.vision.spatial_merge_size", 2);
+      ggufDimensionOr(m->gguf, "groot.vision.spatial_merge_size", 2);
   m->vision_temporal_patch_size =
-      ggufGetU32Or(m->gguf, "groot.vision.temporal_patch_size", 2);
+      ggufDimensionOr(m->gguf, "groot.vision.temporal_patch_size", 2);
   m->vision_num_position_embeddings =
-      ggufGetU32Or(m->gguf, "groot.vision.num_position_embeddings", 2304);
+      ggufDimensionOr(m->gguf, "groot.vision.num_position_embeddings", 2304);
   m->vision_out_hidden_size =
-      ggufGetU32Or(m->gguf, "groot.vision.out_hidden_size", 2048);
-  m->vision_image_size = ggufGetU32Or(m->gguf, "groot.vision.image_size", 256);
+      ggufDimensionOr(m->gguf, "groot.vision.out_hidden_size", 2048);
+  m->vision_image_size =
+      ggufDimensionOr(m->gguf, "groot.vision.image_size", 256);
   m->vision_deepstack_indexes =
       ggufGetI32ArrOr(m->gguf, "groot.vision.deepstack_indexes", {5, 11, 17});
 
-  m->hidden_size = ggufGetU32Or(m->gguf, "groot.hidden_size", 1024);
+  m->hidden_size = ggufDimensionOr(m->gguf, "groot.hidden_size", 1024);
   m->input_embedding_dim =
-      ggufGetU32Or(m->gguf, "groot.input_embedding_dim", 1536);
+      ggufDimensionOr(m->gguf, "groot.input_embedding_dim", 1536);
   m->backbone_embedding_dim =
-      ggufGetU32Or(m->gguf, "groot.backbone_embedding_dim", 2048);
-  m->max_state_dim = ggufGetU32Or(m->gguf, "groot.max_state_dim", 132);
-  m->max_action_dim = ggufGetU32Or(m->gguf, "groot.max_action_dim", 132);
-  m->num_cameras = ggufGetU32Or(m->gguf, "groot.num_cameras", 2);
+      ggufDimensionOr(m->gguf, "groot.backbone_embedding_dim", 2048);
+  m->max_state_dim = ggufDimensionOr(m->gguf, "groot.max_state_dim", 132);
+  m->max_action_dim = ggufDimensionOr(m->gguf, "groot.max_action_dim", 132);
+  m->num_cameras = ggufDimensionOr(m->gguf, "groot.num_cameras", 2);
   // num_cameras is rewritten per selected embodiment (here and in
   // setEmbodiment); keep the file's own value as the resolver's fallback.
   m->gguf_default_num_cameras = m->num_cameras;
-  m->action_horizon = ggufGetU32Or(m->gguf, "groot.action_horizon", 40);
+  m->action_horizon = ggufDimensionOr(m->gguf, "groot.action_horizon", 40);
   m->num_inference_timesteps =
-      ggufGetU32Or(m->gguf, "groot.num_inference_timesteps", 4);
+      ggufDimensionOr(m->gguf, "groot.num_inference_timesteps", 4);
   m->timestep_proj_channels =
-      ggufGetU32Or(m->gguf, "groot.timestep_proj_channels", 256);
+      ggufDimensionOr(m->gguf, "groot.timestep_proj_channels", 256);
 
-  m->dit_num_layers = ggufGetU32Or(m->gguf, "groot.dit.num_layers", 32);
-  m->dit_num_heads = ggufGetU32Or(m->gguf, "groot.dit.num_heads", 32);
-  m->dit_head_dim = ggufGetU32Or(m->gguf, "groot.dit.head_dim", 48);
-  m->dit_ffn_inner = ggufGetU32Or(m->gguf, "groot.dit.ffn_inner", 6144);
-  m->dit_output_dim = ggufGetU32Or(m->gguf, "groot.dit.output_dim", 1024);
+  m->dit_num_layers = ggufDimensionOr(m->gguf, "groot.dit.num_layers", 32);
+  m->dit_num_heads = ggufDimensionOr(m->gguf, "groot.dit.num_heads", 32);
+  m->dit_head_dim = ggufDimensionOr(m->gguf, "groot.dit.head_dim", 48);
+  m->dit_ffn_inner = ggufDimensionOr(m->gguf, "groot.dit.ffn_inner", 6144);
+  m->dit_output_dim = ggufDimensionOr(m->gguf, "groot.dit.output_dim", 1024);
   m->dit_attend_text_every_n_blocks =
-      ggufGetU32Or(m->gguf, "groot.dit.attend_text_every_n_blocks", 2);
+      ggufDimensionOr(m->gguf, "groot.dit.attend_text_every_n_blocks", 2);
   m->dit_num_timestep_buckets =
-      ggufGetU32Or(m->gguf, "groot.dit.num_timestep_buckets", 1000);
+      ggufDimensionOr(m->gguf, "groot.dit.num_timestep_buckets", 1000);
 
   m->vlfusion_num_layers =
-      ggufGetU32Or(m->gguf, "groot.vlfusion.num_layers", 4);
-  m->vlfusion_num_heads = ggufGetU32Or(m->gguf, "groot.vlfusion.num_heads", 32);
-  m->vlfusion_head_dim = ggufGetU32Or(m->gguf, "groot.vlfusion.head_dim", 64);
+      ggufDimensionOr(m->gguf, "groot.vlfusion.num_layers", 4);
+  m->vlfusion_num_heads =
+      ggufDimensionOr(m->gguf, "groot.vlfusion.num_heads", 32);
+  m->vlfusion_head_dim =
+      ggufDimensionOr(m->gguf, "groot.vlfusion.head_dim", 64);
   m->vlfusion_ffn_inner =
-      ggufGetU32Or(m->gguf, "groot.vlfusion.ffn_inner", 8192);
+      ggufDimensionOr(m->gguf, "groot.vlfusion.ffn_inner", 8192);
 
   m->embodiment_tag = ggufGetStrOr(m->gguf, "groot.embodiment_tag", "");
   m->embodiment_cat_id =
@@ -1584,14 +1600,38 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
       // collapses every step to bucket 0 (silent garbage), so reject it.
       m->dit_num_timestep_buckets == 0 || m->vision_deepstack_indexes.empty() ||
       m->dit_attend_text_every_n_blocks == 0 ||
-      m->text_hidden_size % m->text_num_heads != 0 ||
+      m->text_num_heads % m->text_num_kv_heads != 0 ||
+      int64_t{m->text_num_heads} * m->text_head_dim != m->text_hidden_size ||
+      m->vision_out_hidden_size != m->text_hidden_size ||
+      m->backbone_embedding_dim != m->text_hidden_size ||
+      m->vision_temporal_patch_size != 2 ||
       m->vision_hidden_size % m->vision_num_heads != 0 ||
-      m->dit_num_heads * m->dit_head_dim != m->input_embedding_dim ||
-      m->vlfusion_num_heads * m->vlfusion_head_dim !=
+      (m->vision_hidden_size / m->vision_num_heads) % 4 != 0 ||
+      int64_t{m->dit_num_heads} * m->dit_head_dim != m->input_embedding_dim ||
+      int64_t{m->vlfusion_num_heads} * m->vlfusion_head_dim !=
           m->backbone_embedding_dim) {
     throw std::runtime_error(
         "grootLoadModel: one or more GGUF hparams are out of expected range "
         "or inconsistent");
+  }
+  const int merge = m->vision_spatial_merge_size;
+  const int grid = m->vision_image_size / m->vision_patch_size;
+  const int64_t side = std::lround(
+      std::sqrt(static_cast<double>(m->vision_num_position_embeddings)));
+  if (grid % merge != 0 || side * side != m->vision_num_position_embeddings ||
+      int64_t{m->vision_hidden_size} * merge * merge >
+          std::numeric_limits<int>::max()) {
+    throw std::runtime_error(
+        "grootLoadModel: invalid vision patch, merge or position grid");
+  }
+  const int64_t merged = int64_t{m->vision_hidden_size} * merge * merge;
+  int previous = -1;
+  for (const int layer : m->vision_deepstack_indexes) {
+    if (layer <= previous || layer >= m->vision_depth) {
+      throw std::runtime_error(
+          "grootLoadModel: invalid vision.deepstack_indexes");
+    }
+    previous = layer;
   }
   if (m->embodiment_tag.empty() || m->embodiment_cat_id < 0) {
     throw std::runtime_error(
@@ -1642,15 +1682,195 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
                : "stored row " + std::to_string(m->selected_row)) +
           ", num_cameras " + std::to_string(m->num_cameras) + ")");
 
-  // Reject a table/tensor rank disagreement now that the row is resolved,
-  // before the GPU upload below stages rows off the back of those same extents
-  // and long before mustGet requires the rest of the model to exist.
+  // Check the row selection before binding or uploading weights.
   grootCheckEmbodimentTensorRankEarly(*m);
 
-  // GPU path: allocate a device buffer and stream the weights into it. Runs
-  // BEFORE the tensor-pointer population below so a failed upload can reopen
-  // ctx_w on CPU without leaving any m->vision/text/dit pointers dangling into
-  // a freed context (mirrors pi05's ordering + fallback).
+  const std::string weightError =
+      strictGpu ? "grootLoadModel: " + strictGpuRefusal(
+                                           StrictGpuFailure::WeightLoadFailed,
+                                           backendOverride,
+                                           m->backend_name)
+                : "grootLoadModel";
+  auto bindWeights = [&] {
+    const GgufWeights mustGet{m->ctx_w, weightError};
+    const int patch = m->vision_patch_size;
+    const int64_t vision = m->vision_hidden_size;
+    const int64_t text = m->text_hidden_size;
+    const int64_t kv = int64_t{m->text_num_kv_heads} * m->text_head_dim;
+    const int64_t dit = m->input_embedding_dim;
+
+    // ── Vision tower (fabric tensor naming: v.*) ──────────────────────────
+    m->vision.patch_embd_w =
+        mustGet("v.patch_embd.weight", patch, patch, 3, vision);
+    m->vision.patch_embd_w1 =
+        mustGet("v.patch_embd.weight.1", patch, patch, 3, vision);
+    m->vision.patch_embd_b = mustGet("v.patch_embd.bias", vision);
+    m->vision.position_embd = mustGet(
+        "v.position_embd.weight", vision, m->vision_num_position_embeddings);
+    for (const auto* t :
+         {m->vision.patch_embd_w,
+          m->vision.patch_embd_w1,
+          m->vision.position_embd}) {
+      if (!grootIsRawF32OrF16(t)) {
+        throw std::runtime_error(
+            std::string("grootLoadModel: expected F16 or F32 for ") +
+            ggml_get_name(t));
+      }
+    }
+    m->vision.blocks.resize(m->vision_depth);
+    for (int i = 0; i < m->vision_depth; ++i) {
+      const std::string b = "v.blk." + std::to_string(i);
+      auto& bw = m->vision.blocks[i];
+      bw.ln1_w = mustGet(b + ".ln1.weight", vision);
+      bw.ln1_b = mustGet(b + ".ln1.bias", vision);
+      bw.attn_qkv_w = mustGet(b + ".attn_qkv.weight", vision, 3 * vision);
+      bw.attn_qkv_b = mustGet(b + ".attn_qkv.bias", 3 * vision);
+      bw.attn_out_w = mustGet(b + ".attn_out.weight", vision, vision);
+      bw.attn_out_b = mustGet(b + ".attn_out.bias", vision);
+      bw.ln2_w = mustGet(b + ".ln2.weight", vision);
+      bw.ln2_b = mustGet(b + ".ln2.bias", vision);
+      bw.ffn_up_w = mustGet.matrix(b + ".ffn_up.weight", vision);
+      bw.ffn_up_b = mustGet(b + ".ffn_up.bias", bw.ffn_up_w->ne[1]);
+      bw.ffn_down_w =
+          mustGet(b + ".ffn_down.weight", bw.ffn_up_w->ne[1], vision);
+      bw.ffn_down_b = mustGet(b + ".ffn_down.bias", vision);
+    }
+    m->vision.deepstack_mergers.resize(m->vision_deepstack_indexes.size());
+    for (size_t i = 0; i < m->vision_deepstack_indexes.size(); ++i) {
+      const std::string b =
+          "v.deepstack." + std::to_string(m->vision_deepstack_indexes[i]);
+      auto& dw = m->vision.deepstack_mergers[i];
+      dw.norm_w = mustGet(b + ".norm.weight", merged);
+      dw.norm_b = mustGet(b + ".norm.bias", merged);
+      dw.fc1_w = mustGet(b + ".fc1.weight", merged, merged);
+      dw.fc1_b = mustGet(b + ".fc1.bias", merged);
+      dw.fc2_w = mustGet(b + ".fc2.weight", merged, text);
+      dw.fc2_b = mustGet(b + ".fc2.bias", text);
+    }
+    m->vision.post_ln_w = mustGet("v.post_ln.weight", vision);
+    m->vision.post_ln_b = mustGet("v.post_ln.bias", vision);
+    m->vision.mm_0_w = mustGet("mm.0.weight", merged, merged);
+    m->vision.mm_0_b = mustGet("mm.0.bias", merged);
+    m->vision.mm_2_w = mustGet("mm.2.weight", merged, text);
+    m->vision.mm_2_b = mustGet("mm.2.bias", text);
+
+    // ── Text decoder (fabric tensor naming: blk.*, token_embd, output_norm) ─
+    m->text.token_embd_w =
+        mustGet("token_embd.weight", text, m->text_vocab_size);
+    m->text.output_norm_w = mustGet("output_norm.weight", text);
+    m->text.blocks.resize(m->text_num_layers);
+    for (int i = 0; i < m->text_num_layers; ++i) {
+      const std::string b = "blk." + std::to_string(i);
+      auto& bw = m->text.blocks[i];
+      bw.attn_norm_w = mustGet(b + ".attn_norm.weight", text);
+      bw.attn_q_w = mustGet(b + ".attn_q.weight", text, text);
+      bw.attn_k_w = mustGet(b + ".attn_k.weight", text, kv);
+      bw.attn_v_w = mustGet(b + ".attn_v.weight", text, kv);
+      bw.attn_output_w = mustGet(b + ".attn_output.weight", text, text);
+      bw.attn_q_norm_w = mustGet(b + ".attn_q_norm.weight", m->text_head_dim);
+      bw.attn_k_norm_w = mustGet(b + ".attn_k_norm.weight", m->text_head_dim);
+      bw.ffn_norm_w = mustGet(b + ".ffn_norm.weight", text);
+      bw.ffn_gate_w = mustGet(b + ".ffn_gate.weight", text, m->text_ffn_length);
+      bw.ffn_up_w = mustGet(b + ".ffn_up.weight", text, m->text_ffn_length);
+      bw.ffn_down_w = mustGet(b + ".ffn_down.weight", m->text_ffn_length, text);
+    }
+
+    // ── VL fusion ─────────────────────────────────────────────────────────
+    m->vlfusion.vlln_w = mustGet("vlfusion.vlln.weight", text);
+    m->vlfusion.vlln_b = mustGet("vlfusion.vlln.bias", text);
+    m->vlfusion.blocks.resize(m->vlfusion_num_layers);
+    for (int i = 0; i < m->vlfusion_num_layers; ++i) {
+      const std::string b = "vlfusion.blk." + std::to_string(i);
+      auto& bw = m->vlfusion.blocks[i];
+      bw.norm1_w = mustGet(b + ".norm1.weight", text);
+      bw.norm1_b = mustGet(b + ".norm1.bias", text);
+      bw.norm3_w = mustGet(b + ".norm3.weight", text);
+      bw.norm3_b = mustGet(b + ".norm3.bias", text);
+      bw.attn_q_w = mustGet(b + ".attn_q.weight", text, text);
+      bw.attn_q_b = mustGet(b + ".attn_q.bias", text);
+      bw.attn_k_w = mustGet(b + ".attn_k.weight", text, text);
+      bw.attn_k_b = mustGet(b + ".attn_k.bias", text);
+      bw.attn_v_w = mustGet(b + ".attn_v.weight", text, text);
+      bw.attn_v_b = mustGet(b + ".attn_v.bias", text);
+      bw.attn_out_w = mustGet(b + ".attn_out.weight", text, text);
+      bw.attn_out_b = mustGet(b + ".attn_out.bias", text);
+      bw.ffn_in_w = mustGet(b + ".ffn_in.weight", text, m->vlfusion_ffn_inner);
+      bw.ffn_in_b = mustGet(b + ".ffn_in.bias", m->vlfusion_ffn_inner);
+      bw.ffn_out_w =
+          mustGet(b + ".ffn_out.weight", m->vlfusion_ffn_inner, text);
+      bw.ffn_out_b = mustGet(b + ".ffn_out.bias", text);
+    }
+
+    // ── DiT ───────────────────────────────────────────────────────────────
+    m->dit.timestep_embedder_l1_w = mustGet(
+        "dit.timestep_embedder.linear_1.weight",
+        m->timestep_proj_channels,
+        dit);
+    m->dit.timestep_embedder_l1_b =
+        mustGet("dit.timestep_embedder.linear_1.bias", dit);
+    m->dit.timestep_embedder_l2_w =
+        mustGet("dit.timestep_embedder.linear_2.weight", dit, dit);
+    m->dit.timestep_embedder_l2_b =
+        mustGet("dit.timestep_embedder.linear_2.bias", dit);
+    m->dit.blocks.resize(m->dit_num_layers);
+    for (int i = 0; i < m->dit_num_layers; ++i) {
+      const std::string b = "dit.blk." + std::to_string(i);
+      auto& bw = m->dit.blocks[i];
+      const int64_t source = i % 2 == 0 ? text : dit;
+      bw.norm1_linear_w = mustGet(b + ".norm1_linear.weight", dit, 2 * dit);
+      bw.norm1_linear_b = mustGet(b + ".norm1_linear.bias", 2 * dit);
+      bw.attn_q_w = mustGet(b + ".attn_q.weight", dit, dit);
+      bw.attn_q_b = mustGet(b + ".attn_q.bias", dit);
+      bw.attn_k_w = mustGet(b + ".attn_k.weight", source, dit);
+      bw.attn_k_b = mustGet(b + ".attn_k.bias", dit);
+      bw.attn_v_w = mustGet(b + ".attn_v.weight", source, dit);
+      bw.attn_v_b = mustGet(b + ".attn_v.bias", dit);
+      bw.attn_out_w = mustGet(b + ".attn_out.weight", dit, dit);
+      bw.attn_out_b = mustGet(b + ".attn_out.bias", dit);
+      bw.ffn_in_w = mustGet(b + ".ffn_in.weight", dit, m->dit_ffn_inner);
+      bw.ffn_in_b = mustGet(b + ".ffn_in.bias", m->dit_ffn_inner);
+      bw.ffn_out_w = mustGet(b + ".ffn_out.weight", m->dit_ffn_inner, dit);
+      bw.ffn_out_b = mustGet(b + ".ffn_out.bias", dit);
+    }
+    m->dit.proj_out_1_w = mustGet("dit.proj_out_1.weight", dit, 2 * dit);
+    m->dit.proj_out_1_b = mustGet("dit.proj_out_1.bias", 2 * dit);
+    m->dit.proj_out_2_w =
+        mustGet("dit.proj_out_2.weight", dit, m->dit_output_dim);
+    m->dit.proj_out_2_b = mustGet("dit.proj_out_2.bias", m->dit_output_dim);
+    m->dit.position_embedding_w =
+        mustGet.matrix("dit.position_embedding.weight", dit, m->action_horizon);
+
+    // CategorySpecificLinear stores [out, in, rows] in GGML order.
+    const int64_t rows =
+        m->selected_row < 0
+            ? 1
+            : static_cast<int64_t>(m->embodiment_stored_cat_ids.size());
+    auto getLinear = [&](const std::string& prefix,
+                         int64_t in,
+                         int64_t out) -> GrootLinearWeights {
+      return {
+          mustGet(prefix + ".weight", out, in, rows),
+          mustGet(prefix + ".bias", out, rows)};
+    };
+    const int hidden = m->hidden_size;
+    auto& emb = m->embodiment;
+    emb.state_encoder_layer1 =
+        getLinear("embodiment.state_encoder.layer1", m->max_state_dim, hidden);
+    emb.state_encoder_layer2 =
+        getLinear("embodiment.state_encoder.layer2", hidden, dit);
+    emb.action_encoder_w1 =
+        getLinear("embodiment.action_encoder.w1", m->max_action_dim, dit);
+    emb.action_encoder_w2 =
+        getLinear("embodiment.action_encoder.w2", 2 * dit, dit);
+    emb.action_encoder_w3 = getLinear("embodiment.action_encoder.w3", dit, dit);
+    emb.action_decoder_layer1 = getLinear(
+        "embodiment.action_decoder.layer1", m->dit_output_dim, hidden);
+    emb.action_decoder_layer2 = getLinear(
+        "embodiment.action_decoder.layer2", hidden, m->max_action_dim);
+  };
+  bindWeights();
+
+  // A CPU fallback reopens the file and must rebind the new context.
   if (m->has_gpu) {
     ggml_backend_buffer_type_t buft =
         ggml_backend_get_default_buffer_type(m->backend);
@@ -1660,11 +1880,7 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
             *m, ggufPath.c_str(), m->gguf, buft, dataOffset, nTensorsInGguf)) {
       if (strictGpu) {
         // ~GrootModelInternal frees bufs_w, the GPU backend, gguf and ctx_w.
-        throw std::runtime_error(
-            "grootLoadModel: " + strictGpuRefusal(
-                                     StrictGpuFailure::WeightLoadFailed,
-                                     backendOverride,
-                                     m->backend_name));
+        throw std::runtime_error(weightError);
       }
       QLOG_IF(
           Priority::WARNING,
@@ -1701,6 +1917,7 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
         throw std::runtime_error(
             "grootLoadModel: gguf re-open for CPU fallback failed");
       }
+      bindWeights();
     }
   }
 
@@ -1746,151 +1963,6 @@ static std::unique_ptr<GrootModelInternal> grootLoadModel(
           "the GPU compute path");
     }
   }
-
-  auto mustGet = [&](const std::string& name) -> struct ggml_tensor* {
-    struct ggml_tensor* t = ggml_get_tensor(m->ctx_w, name.c_str());
-    if (t == nullptr) {
-      throw std::runtime_error(
-          "grootLoadModel: tensor missing from GGUF: " + name);
-    }
-    return t;
-  };
-
-  // ── Vision tower (fabric tensor naming: v.*) ──────────────────────────
-  m->vision.patch_embd_w = mustGet("v.patch_embd.weight");
-  m->vision.patch_embd_w1 = mustGet("v.patch_embd.weight.1");
-  m->vision.patch_embd_b = mustGet("v.patch_embd.bias");
-  m->vision.position_embd = mustGet("v.position_embd.weight");
-  m->vision.blocks.resize(m->vision_depth);
-  for (int i = 0; i < m->vision_depth; ++i) {
-    const std::string b = "v.blk." + std::to_string(i);
-    auto& bw = m->vision.blocks[i];
-    bw.ln1_w = mustGet(b + ".ln1.weight");
-    bw.ln1_b = mustGet(b + ".ln1.bias");
-    bw.attn_qkv_w = mustGet(b + ".attn_qkv.weight");
-    bw.attn_qkv_b = mustGet(b + ".attn_qkv.bias");
-    bw.attn_out_w = mustGet(b + ".attn_out.weight");
-    bw.attn_out_b = mustGet(b + ".attn_out.bias");
-    bw.ln2_w = mustGet(b + ".ln2.weight");
-    bw.ln2_b = mustGet(b + ".ln2.bias");
-    bw.ffn_up_w = mustGet(b + ".ffn_up.weight");
-    bw.ffn_up_b = mustGet(b + ".ffn_up.bias");
-    bw.ffn_down_w = mustGet(b + ".ffn_down.weight");
-    bw.ffn_down_b = mustGet(b + ".ffn_down.bias");
-  }
-  m->vision.deepstack_mergers.resize(m->vision_deepstack_indexes.size());
-  for (size_t i = 0; i < m->vision_deepstack_indexes.size(); ++i) {
-    const std::string b =
-        "v.deepstack." + std::to_string(m->vision_deepstack_indexes[i]);
-    auto& dw = m->vision.deepstack_mergers[i];
-    dw.norm_w = mustGet(b + ".norm.weight");
-    dw.norm_b = mustGet(b + ".norm.bias");
-    dw.fc1_w = mustGet(b + ".fc1.weight");
-    dw.fc1_b = mustGet(b + ".fc1.bias");
-    dw.fc2_w = mustGet(b + ".fc2.weight");
-    dw.fc2_b = mustGet(b + ".fc2.bias");
-  }
-  m->vision.post_ln_w = mustGet("v.post_ln.weight");
-  m->vision.post_ln_b = mustGet("v.post_ln.bias");
-  m->vision.mm_0_w = mustGet("mm.0.weight");
-  m->vision.mm_0_b = mustGet("mm.0.bias");
-  m->vision.mm_2_w = mustGet("mm.2.weight");
-  m->vision.mm_2_b = mustGet("mm.2.bias");
-
-  // ── Text decoder (fabric tensor naming: blk.*, token_embd, output_norm) ─
-  m->text.token_embd_w = mustGet("token_embd.weight");
-  m->text.output_norm_w = mustGet("output_norm.weight");
-  m->text.blocks.resize(m->text_num_layers);
-  for (int i = 0; i < m->text_num_layers; ++i) {
-    const std::string b = "blk." + std::to_string(i);
-    auto& bw = m->text.blocks[i];
-    bw.attn_norm_w = mustGet(b + ".attn_norm.weight");
-    bw.attn_q_w = mustGet(b + ".attn_q.weight");
-    bw.attn_k_w = mustGet(b + ".attn_k.weight");
-    bw.attn_v_w = mustGet(b + ".attn_v.weight");
-    bw.attn_output_w = mustGet(b + ".attn_output.weight");
-    bw.attn_q_norm_w = mustGet(b + ".attn_q_norm.weight");
-    bw.attn_k_norm_w = mustGet(b + ".attn_k_norm.weight");
-    bw.ffn_norm_w = mustGet(b + ".ffn_norm.weight");
-    bw.ffn_gate_w = mustGet(b + ".ffn_gate.weight");
-    bw.ffn_up_w = mustGet(b + ".ffn_up.weight");
-    bw.ffn_down_w = mustGet(b + ".ffn_down.weight");
-  }
-
-  // ── VL fusion ─────────────────────────────────────────────────────────
-  m->vlfusion.vlln_w = mustGet("vlfusion.vlln.weight");
-  m->vlfusion.vlln_b = mustGet("vlfusion.vlln.bias");
-  m->vlfusion.blocks.resize(m->vlfusion_num_layers);
-  for (int i = 0; i < m->vlfusion_num_layers; ++i) {
-    const std::string b = "vlfusion.blk." + std::to_string(i);
-    auto& bw = m->vlfusion.blocks[i];
-    bw.norm1_w = mustGet(b + ".norm1.weight");
-    bw.norm1_b = mustGet(b + ".norm1.bias");
-    bw.norm3_w = mustGet(b + ".norm3.weight");
-    bw.norm3_b = mustGet(b + ".norm3.bias");
-    bw.attn_q_w = mustGet(b + ".attn_q.weight");
-    bw.attn_q_b = mustGet(b + ".attn_q.bias");
-    bw.attn_k_w = mustGet(b + ".attn_k.weight");
-    bw.attn_k_b = mustGet(b + ".attn_k.bias");
-    bw.attn_v_w = mustGet(b + ".attn_v.weight");
-    bw.attn_v_b = mustGet(b + ".attn_v.bias");
-    bw.attn_out_w = mustGet(b + ".attn_out.weight");
-    bw.attn_out_b = mustGet(b + ".attn_out.bias");
-    bw.ffn_in_w = mustGet(b + ".ffn_in.weight");
-    bw.ffn_in_b = mustGet(b + ".ffn_in.bias");
-    bw.ffn_out_w = mustGet(b + ".ffn_out.weight");
-    bw.ffn_out_b = mustGet(b + ".ffn_out.bias");
-  }
-
-  // ── DiT ───────────────────────────────────────────────────────────────
-  m->dit.timestep_embedder_l1_w =
-      mustGet("dit.timestep_embedder.linear_1.weight");
-  m->dit.timestep_embedder_l1_b =
-      mustGet("dit.timestep_embedder.linear_1.bias");
-  m->dit.timestep_embedder_l2_w =
-      mustGet("dit.timestep_embedder.linear_2.weight");
-  m->dit.timestep_embedder_l2_b =
-      mustGet("dit.timestep_embedder.linear_2.bias");
-  m->dit.blocks.resize(m->dit_num_layers);
-  for (int i = 0; i < m->dit_num_layers; ++i) {
-    const std::string b = "dit.blk." + std::to_string(i);
-    auto& bw = m->dit.blocks[i];
-    bw.norm1_linear_w = mustGet(b + ".norm1_linear.weight");
-    bw.norm1_linear_b = mustGet(b + ".norm1_linear.bias");
-    bw.attn_q_w = mustGet(b + ".attn_q.weight");
-    bw.attn_q_b = mustGet(b + ".attn_q.bias");
-    bw.attn_k_w = mustGet(b + ".attn_k.weight");
-    bw.attn_k_b = mustGet(b + ".attn_k.bias");
-    bw.attn_v_w = mustGet(b + ".attn_v.weight");
-    bw.attn_v_b = mustGet(b + ".attn_v.bias");
-    bw.attn_out_w = mustGet(b + ".attn_out.weight");
-    bw.attn_out_b = mustGet(b + ".attn_out.bias");
-    bw.ffn_in_w = mustGet(b + ".ffn_in.weight");
-    bw.ffn_in_b = mustGet(b + ".ffn_in.bias");
-    bw.ffn_out_w = mustGet(b + ".ffn_out.weight");
-    bw.ffn_out_b = mustGet(b + ".ffn_out.bias");
-  }
-  m->dit.proj_out_1_w = mustGet("dit.proj_out_1.weight");
-  m->dit.proj_out_1_b = mustGet("dit.proj_out_1.bias");
-  m->dit.proj_out_2_w = mustGet("dit.proj_out_2.weight");
-  m->dit.proj_out_2_b = mustGet("dit.proj_out_2.bias");
-  m->dit.position_embedding_w = mustGet("dit.position_embedding.weight");
-
-  // ── Embodiment-conditioned encode/decode ─────────────────────────────
-  auto getLinear = [&](const std::string& prefix) -> GrootLinearWeights {
-    return {mustGet(prefix + ".weight"), mustGet(prefix + ".bias")};
-  };
-  m->embodiment.state_encoder_layer1 =
-      getLinear("embodiment.state_encoder.layer1");
-  m->embodiment.state_encoder_layer2 =
-      getLinear("embodiment.state_encoder.layer2");
-  m->embodiment.action_encoder_w1 = getLinear("embodiment.action_encoder.w1");
-  m->embodiment.action_encoder_w2 = getLinear("embodiment.action_encoder.w2");
-  m->embodiment.action_encoder_w3 = getLinear("embodiment.action_encoder.w3");
-  m->embodiment.action_decoder_layer1 =
-      getLinear("embodiment.action_decoder.layer1");
-  m->embodiment.action_decoder_layer2 =
-      getLinear("embodiment.action_decoder.layer2");
 
   // Multi-embodiment GGUFs store these with the row dim kept; slice the
   // load-time-selected row down to plain 2-D/1-D weights before anything below
@@ -2384,16 +2456,6 @@ struct ggml_tensor* grootBuildTextDecoderGraph(
 
 // ── M4.5: Qwen3-VL vision tower ─────────────────────────────────────────
 
-// GR00T reads patch/position-embedding weights host-side and assumes raw F32 or
-// F16 element storage. Quantized tensors use block layouts, so reinterpreting
-// their bytes as ggml_fp16_t[] would read garbage or past the element layout; a
-// malformed GGUF could also carry an unexpected type. Require contiguous
-// F32/F16 before any raw data[] index so these paths fail closed instead.
-static bool grootIsRawF32OrF16(const struct ggml_tensor* t) {
-  return t != nullptr && ggml_is_contiguous(t) &&
-         (t->type == GGML_TYPE_F32 || t->type == GGML_TYPE_F16);
-}
-
 struct ggml_tensor* grootBuildPatchEmbedLinear(
     struct ggml_context* ctx, const struct ggml_tensor* conv0,
     const struct ggml_tensor* conv1, int nEmbd, int inChannels,
@@ -2407,12 +2469,7 @@ struct ggml_tensor* grootBuildPatchEmbedLinear(
   const int inFlat = numCh * temporalPatch * patch * patch;
   const struct ggml_tensor* conv[2] = {conv0, conv1};
 
-  // readVal below indexes each conv half up to patch·patch·numCh·nEmbd-1 using
-  // dims taken from GGUF metadata (patchSize/inChannels/nEmbd). mustGet() only
-  // proves the tensor exists, not that its actual shape matches that metadata —
-  // a GGUF whose declared dims exceed the real tensor triggers a heap OOB read.
-  // Reject the mismatch cleanly (callers treat nullptr as a load/infer
-  // failure).
+  // Also check the span for callers that build the graph directly.
   const int64_t convNeed = static_cast<int64_t>(patch) * patch * numCh * nEmbd;
   if (ggml_nelements(conv0) < convNeed || ggml_nelements(conv1) < convNeed) {
     return nullptr;
