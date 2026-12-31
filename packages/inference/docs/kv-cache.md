@@ -9,6 +9,17 @@ KV-cache behavior is owned by the llama.cpp completion plugin under
   decodes only what follows the shared prefix, so the plugin keeps no record of
   what a file covers.
 - Keep on-disk state and active references under one session owner.
+- A caller session opened with a grant has a cache folder of its own, which no
+  other caller can read, seed from, overwrite or evict. `kvCacheRootFor` returns
+  it for the session a request runs under. It is in the process's run folder and
+  is deleted when the session closes, when the engine shuts down, and when a
+  later process takes over the run folder of one that crashed. The owner and
+  sessions without a grant share the app's folder, which outlives the process.
+  Pass the root to every path helper; never build a cache path without it.
+- The size and idle limits of auto caches apply to each folder separately, so
+  one session cannot evict the caches of another. `deleteCache({ kvCacheKey })`
+  covers the app's folder only; `all` and `auto` cover the folders of open
+  sessions too.
 - Use the session begin/commit/rollback lifecycle; do not update individual cache
   bookkeeping structures from handlers.
 - Serialize writes for one cache identity and keep cache keys portable across
@@ -32,8 +43,8 @@ KV-cache behavior is owned by the llama.cpp completion plugin under
   `cacheShareAcrossKeys` defaults to `false` when it is omitted, so a keyed request
   reuses only its own state and a keyless request starts cold and resets. Set it
   to `true` to let any request reuse the longest prefix held by another
-  conversation; keyless state then remains available in model memory. The
-  setting stays part of the model id, but not of the cache folder name, so
+  conversation, in any session that uses the model; keyless state then remains
+  available in model memory. The setting stays part of the model id, but not of the cache folder name, so
   turning it on keeps reading the files existing conversations already wrote.
 - The model id and the cache folder name are hashes of the camelCase model
   config. A cache file under any other folder name, such as one written by a

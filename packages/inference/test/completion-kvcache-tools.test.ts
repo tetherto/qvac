@@ -1,4 +1,5 @@
 import test from 'brittle'
+import { getKVCacheDir } from '@/utils/cache/paths'
 import { AttachmentNotFoundError, RequestValidationFailedError } from '@/errors/index'
 import { llmPlugin } from '@/plugins/builtin/llamacpp-completion/plugin'
 import {
@@ -249,6 +250,7 @@ test('completion: auto prefill commits the full normalized history without an as
   const longer = [...history, user('Hello'), assistant(' <think>plan</think> Hello. ')]
   const configHash = generateConfigHash(history[0]!.content)
   const prefix = await getCurrentCacheInfo(
+    getKVCacheDir(),
     modelId,
     configHash,
     longer.slice(0, -1).map(normalizeCacheMessage),
@@ -257,7 +259,12 @@ test('completion: auto prefill commits the full normalized history without an as
   await writeCacheFile(prefix.cachePath)
   await complete(longer, [areaTool], undefined, true)
   t.is(paths[2], prefix.cachePath, 'priming starts at the shorter cached history')
-  const target = await getCurrentCacheInfo(modelId, configHash, longer.map(normalizeCacheMessage))
+  const target = await getCurrentCacheInfo(
+    getKVCacheDir(),
+    modelId,
+    configHash,
+    longer.map(normalizeCacheMessage)
+  )
   t.ok(
     await holdsCommittedBytes(target.cachePath),
     'prime moves to the normalized full-history key'
@@ -347,6 +354,7 @@ test('completion: interrupted auto prefills do not commit new caches', async (t)
       const paths: string[] = []
       const history = [system('Hello')]
       const info = await getCurrentCacheInfo(
+        getKVCacheDir(),
         modelId,
         generateConfigHash('Hello'),
         history.map(normalizeCacheMessage)

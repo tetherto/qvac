@@ -12,7 +12,8 @@ const logger = getEngineLogger()
 
 // <home>/.qvac/models/                 model files, shared by every app
 // <home>/.qvac/apps/<app>/             links to the app's models, KV caches
-// <home>/.qvac/apps/<app>/run/<n>/     one running process: registry and Hyperdrive stores
+// <home>/.qvac/apps/<app>/run/<n>/     one running process: registry and Hyperdrive stores,
+//                                      KV caches of sessions with a grant
 // <home>/.qvac/apps/.locks/<app>.lock  held by every process of the app while it runs
 //
 // With a custom cacheDirectory, or a models folder on another disk, the links sit
@@ -231,9 +232,11 @@ function takeRunSlot(appDir: string): RunSlot {
 }
 
 function onRunSlotTaken(taken: RunSlot): void {
-  // Scene packs belong to the session that wrote them, and any left here were
-  // left by a process that ended without unloading.
-  fs.rmSync(path.join(taken.dir, 'world-scenes'), { recursive: true, force: true })
+  // Scene packs and session KV caches belong to the session that wrote them, and
+  // any left here were left by a process that ended without cleaning up.
+  for (const name of ['world-scenes', 'session-kv-cache']) {
+    fs.rmSync(path.join(taken.dir, name), { recursive: true, force: true })
+  }
   const modelsDir = getConfiguredCacheDir()
   updateAppInfo(taken.appDir, (info) => {
     const modelsDirs = new Set(info?.modelsDirs ?? [])

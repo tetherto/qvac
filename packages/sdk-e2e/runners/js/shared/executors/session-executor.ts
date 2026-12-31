@@ -1,8 +1,13 @@
 import {
   cancel,
+  CAPABILITY_CONTRACTS,
+  capabilityPermissions,
+  completion,
+  deleteCache,
   getLoadedModelInfo,
   heartbeat,
   InferenceCancelledError,
+  KvCacheSeedSourceNotFoundError,
   ModelLeasedError,
   openSession,
   SessionInvalidatedError,
@@ -21,6 +26,7 @@ import {
   sessionConfigHashSeparatesModels,
   sessionReloadRefusedWhileLeased,
   sessionLastLeaseUnloadKeepsRuntime,
+  sessionKvCacheIsPrivate,
   sessionTests
 } from '../../../../catalog/session-tests.js'
 
@@ -50,6 +56,12 @@ interface ReloadParams {
   dependency: string
   modelType: string
   reloadConfig: Record<string, unknown>
+}
+
+interface KvCacheParams {
+  prompt: string
+  cacheKey: string
+  sharingDependency: string
 }
 
 interface DependencyParams {
@@ -112,7 +124,8 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
     [sessionDiffusionSharedModel.testId]: this.diffusionSharedModel.bind(this),
     [sessionConfigHashSeparatesModels.testId]: this.configHashSeparatesModels.bind(this),
     [sessionReloadRefusedWhileLeased.testId]: this.reloadRefusedWhileLeased.bind(this),
-    [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this)
+    [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this),
+    [sessionKvCacheIsPrivate.testId]: this.kvCachePrivate.bind(this)
   } as never
 
   // Two sessions hold the same model as the owner does: three leases.
@@ -335,6 +348,78 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
       }
     }
     return { passed: true, output: 'calls after close() fail locally with SessionInvalidatedError' }
+  }
+
+  // `promptTokens` counts the prompt tokens the addon did not take from a cache,
+  // so a session that reached the owner's cache would report fewer than a cold run.
+  async kvCachePrivate(params: KvCacheParams, _expectation: Expectation): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('llm')
+    const sharing = await this.resources.loadParams(params.sharingDependency)
+    const { cacheKey } = params
+    const ownerOnlyKey = `${cacheKey}-owner-only`
+    const session = openSession({
+      name: 'e2e-kv-cache',
+      grant: ['runtime/loadModel', ...capabilityPermissions(CAPABILITY_CONTRACTS.completion)]
+    })
+    const promptTokens = async (
+      run: typeof completion,
+      options: { modelId?: string; kvCache: string | boolean; seedFrom?: string }
+    ) => {
+      const final = await run({
+        modelId,
+        history: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: params.prompt }
+        ],
+        stream: false,
+        generationParams: { temperature: 0, seed: 42, predict: 8 },
+        ...options
+      }).final
+      return final.stats?.promptTokens
+    }
+    try {
+      await deleteCache({ kvCacheKey: cacheKey })
+      const cold = await promptTokens(completion, { kvCache: cacheKey })
+      const foreign = await promptTokens(session.completion, { kvCache: cacheKey })
+      const foreignAuto = await promptTokens(session.completion, { kvCache: true })
+      const own = await promptTokens(session.completion, { kvCache: cacheKey })
+      const owner = await promptTokens(completion, { kvCache: cacheKey })
+      const counts = `owner cold=${cold}, session=${foreign}, session auto=${foreignAuto}, session again=${own}, owner again=${owner}`
+      if (cold === undefined || own === undefined || owner === undefined) {
+        return { passed: false, output: `a run reported no promptTokens: ${counts}` }
+      }
+      if (foreign !== cold || foreignAuto !== cold) {
+        return { passed: false, output: `the session reused the owner's cache: ${counts}` }
+      }
+      if (own >= cold || owner >= cold) {
+        return { passed: false, output: `a caller did not reuse its own cache: ${counts}` }
+      }
+
+      // The session loads its own copy of the model, one that allows sharing, and
+      // names a key only the owner has used.
+      await promptTokens(completion, { kvCache: ownerOnlyKey })
+      const sharingModelId = await session.loadModel(sharing as never)
+      try {
+        const seeded = await promptTokens(session.completion, {
+          modelId: sharingModelId,
+          kvCache: 'seeded',
+          seedFrom: ownerOnlyKey
+        })
+        return {
+          passed: false,
+          output: `the session seeded from the owner's cache: ${counts}, seeded=${seeded}`
+        }
+      } catch (err) {
+        if (!(err instanceof KvCacheSeedSourceNotFoundError)) {
+          return { passed: false, output: `unexpected seedFrom failure: ${describeError(err)}` }
+        }
+      }
+      return { passed: true, output: counts }
+    } finally {
+      await closeQuietly([session])
+      await deleteCache({ kvCacheKey: cacheKey })
+      await deleteCache({ kvCacheKey: ownerOnlyKey })
+    }
   }
 
   // Two completions on one model run one after the other: the second waits for

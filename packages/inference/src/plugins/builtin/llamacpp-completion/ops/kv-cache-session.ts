@@ -17,6 +17,7 @@ import {
   removeAutoCacheMarkerIfMissing
 } from '@/plugins/ops/kv-cache-retention'
 import { isMobile } from '@/runtime/state'
+import { allKvCacheRoots, removeSessionKvCache } from '@/runtime/session-kv-cache'
 import { type CacheMessage, getKVCacheDir } from '@/utils/index'
 import type { Tool } from '@/schemas/tools'
 import {
@@ -168,8 +169,8 @@ function snapshotActivePaths(): string[] {
   return Array.from(activeCachePaths.keys())
 }
 
-function isCacheKeyActive(cacheKey: string): boolean {
-  const cacheDirectory = path.join(getKVCacheDir(), cacheKey)
+function isCacheKeyActive(cacheRoot: string, cacheKey: string): boolean {
+  const cacheDirectory = path.join(cacheRoot, cacheKey)
   return Array.from(activeCachePaths.keys()).some((cachePath) =>
     isCachePathWithinDirectory(cacheDirectory, cachePath)
   )
@@ -186,12 +187,15 @@ function getAutoCacheMaxBytes(): number {
  * between: each one is re-checked against the active paths under the
  * cache-state lock rather than trusted from the plan.
  */
-async function evictPlannedAutoCaches(cacheKeys: readonly string[]): Promise<number> {
+async function evictPlannedAutoCaches(
+  cacheRoot: string,
+  cacheKeys: readonly string[]
+): Promise<number> {
   let evicted = 0
   await withCacheStateLock(async () => {
     for (const cacheKey of cacheKeys) {
-      if (isCacheKeyActive(cacheKey)) continue
-      await deleteKvCacheState({ kvCacheKey: cacheKey })
+      if (isCacheKeyActive(cacheRoot, cacheKey)) continue
+      await deleteCacheKey(cacheRoot, cacheKey)
       evicted++
     }
   })
@@ -233,13 +237,19 @@ async function maybeSweepAutoCaches(
   lastAutoCacheSweepMs = nowMs
   const sweep = async () => {
     try {
-      const cacheKeys = await planAutoCacheEvictions({
-        activeCachePaths: snapshotActivePaths(),
-        maxBytes: overrides?.maxBytes ?? getAutoCacheMaxBytes(),
-        maxIdleMs: overrides?.maxIdleMs ?? AUTO_CACHE_MAX_IDLE_MS,
-        nowMs
-      })
-      const evictionCount = await evictPlannedAutoCaches(cacheKeys)
+      let evictionCount = 0
+      // Each root has a quota of its own: under a common one, a session that
+      // fills its folder would evict the caches of the owner and other sessions.
+      for (const cacheRoot of allKvCacheRoots()) {
+        const cacheKeys = await planAutoCacheEvictions({
+          cacheRoot,
+          activeCachePaths: snapshotActivePaths(),
+          maxBytes: overrides?.maxBytes ?? getAutoCacheMaxBytes(),
+          maxIdleMs: overrides?.maxIdleMs ?? AUTO_CACHE_MAX_IDLE_MS,
+          nowMs
+        })
+        evictionCount += await evictPlannedAutoCaches(cacheRoot, cacheKeys)
+      }
       if (evictionCount > 0) {
         logger.debug(`[kv-cache] Evicted ${evictionCount} inactive auto-cache entries`)
       }
@@ -276,18 +286,21 @@ function scheduleAutoCacheSweep(logger: Logger): void {
  * considered, so caller-owned named caches stay out of scope.
  */
 async function deleteInactiveAutoCaches(): Promise<void> {
-  const cacheKeys = await planAutoCacheEvictions({
-    activeCachePaths: snapshotActivePaths(),
-    // The quota pass stops at `retainedBytes <= maxBytes`, and a total reaches
-    // 0 while zero-byte caches remain (an empty `.bin` from an interrupted save).
-    // A negative quota is unreachable, so every inactive entry is selected.
-    maxBytes: -1,
-    // No age threshold: the quota pass above already selects everything.
-    maxIdleMs: 0,
-    nowMs: Date.now()
-  })
-
-  const evicted = await evictPlannedAutoCaches(cacheKeys)
+  let evicted = 0
+  for (const cacheRoot of allKvCacheRoots()) {
+    const cacheKeys = await planAutoCacheEvictions({
+      cacheRoot,
+      activeCachePaths: snapshotActivePaths(),
+      // The quota pass stops at `retainedBytes <= maxBytes`, and a total reaches
+      // 0 while zero-byte caches remain (an empty `.bin` from an interrupted save).
+      // A negative quota is unreachable, so every inactive entry is selected.
+      maxBytes: -1,
+      // No age threshold: the quota pass above already selects everything.
+      maxIdleMs: 0,
+      nowMs: Date.now()
+    })
+    evicted += await evictPlannedAutoCaches(cacheRoot, cacheKeys)
+  }
   if (evicted > 0) {
     moduleLogger.debug(`[kv-cache] Reclaimed ${evicted} inactive auto-cache entries`)
   }
@@ -408,7 +421,8 @@ interface InternalTurnState {
 
 /**
  * Construct a session bound to one `(modelId, turn-owning request)`
- * scope. `options.logger` is the per-instance logger the session emits
+ * scope. `cacheRoot` is the folder its caches live under, from
+ * `kvCacheRootFor`. `options.logger` is the per-instance logger the session emits
  * through (typically `withRequestContext(getEngineLogger(), ctx)`);
  * falls back to the module-scoped logger when omitted. `options.discardCache`
  * drops the addon's copy of a conversation whose cache the session rolls
@@ -417,6 +431,7 @@ interface InternalTurnState {
  */
 export function createKvCacheSession(
   modelId: string,
+  cacheRoot: string,
   options?: { logger?: Logger; discardCache?: (cachePath: string) => Promise<void> }
 ): KvCacheSession {
   const logger = options?.logger ?? moduleLogger
@@ -452,7 +467,7 @@ export function createKvCacheSession(
   }
 
   async function beginCustom(input: BeginCustomTurnInput): Promise<TurnHandle> {
-    const cachePath = await getCacheFilePath(modelId, input.configHash, input.customKey)
+    const cachePath = await getCacheFilePath(cacheRoot, modelId, input.configHash, input.customKey)
     // Held for the whole turn so a same-file peer can't interleave writes.
     // Released on commit/rollback/error; throws if aborted while queued.
     let releaseWriteLock: () => void
@@ -463,14 +478,14 @@ export function createKvCacheSession(
       // already mkdir'd this key's parent (a distinct dir under a case variant),
       // so prune it before the cancellation propagates.
       if (error instanceof CacheLockAbortError) {
-        await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
+        await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
       }
       throw error
     }
     // getCacheFilePath already mkdir'd the parent, so prune it before surfacing
     // the cancellation the plugin rides.
     if (input.signal?.aborted) {
-      await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
+      await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
       releaseWriteLock()
       throw new CacheLockAbortError(input.signal.reason)
     }
@@ -495,7 +510,7 @@ export function createKvCacheSession(
       return handle
     } catch (error) {
       releaseCachePath(cachePath)
-      await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
+      await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
       releaseWriteLock()
       throw error
     }
@@ -507,6 +522,7 @@ export function createKvCacheSession(
     // re-check existence under the lock in case a same-file peer just renamed it.
     const discovered = await withCacheStateLock(async () => {
       const existingCache = await findMatchingCache(
+        cacheRoot,
         modelId,
         input.configHash,
         input.history,
@@ -514,7 +530,13 @@ export function createKvCacheSession(
       )
       const cacheInfo =
         existingCache ??
-        (await getCurrentCacheInfo(modelId, input.configHash, input.history, input.tools))
+        (await getCurrentCacheInfo(
+          cacheRoot,
+          modelId,
+          input.configHash,
+          input.history,
+          input.tools
+        ))
       return {
         cachePath: cacheInfo.cachePath,
         cacheKey: cacheInfo.cacheKey
@@ -530,16 +552,16 @@ export function createKvCacheSession(
       // mkdir'd the parent and wrote the auto marker; clean both before the
       // cancellation propagates.
       if (error instanceof CacheLockAbortError) {
-        await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
-        await removeAutoCacheMarkerIfMissing(cacheKey)
+        await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
+        await removeAutoCacheMarkerIfMissing(cacheRoot, cacheKey)
       }
       throw error
     }
     // Discovery already mkdir'd the parent and wrote the auto marker; clean both
     // before surfacing the cancellation.
     if (input.signal?.aborted) {
-      await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
-      await removeAutoCacheMarkerIfMissing(cacheKey)
+      await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
+      await removeAutoCacheMarkerIfMissing(cacheRoot, cacheKey)
       releaseWriteLock()
       throw new CacheLockAbortError(input.signal.reason)
     }
@@ -582,8 +604,8 @@ export function createKvCacheSession(
       return handle
     } catch (error) {
       releaseCachePath(cachePath)
-      await pruneEmptyCacheDirectories(cachePath, snapshotActivePaths())
-      await removeAutoCacheMarkerIfMissing(cacheKey)
+      await pruneEmptyCacheDirectories(cacheRoot, cachePath, snapshotActivePaths())
+      await removeAutoCacheMarkerIfMissing(cacheRoot, cacheKey)
       releaseWriteLock()
       throw error
     }
@@ -638,12 +660,16 @@ export function createKvCacheSession(
         markCachePathActive(result.targetCachePath)
         try {
           await fsPromises.mkdir(path.dirname(result.targetCachePath), { recursive: true })
-          await markAutoCacheKey(targetCacheKey)
+          await markAutoCacheKey(cacheRoot, targetCacheKey)
 
           if (!(await renameCacheFile(sourceCachePath, result.targetCachePath))) {
             releaseCachePath(result.targetCachePath)
-            await pruneEmptyCacheDirectories(result.targetCachePath, snapshotActivePaths())
-            await removeAutoCacheMarkerIfMissing(targetCacheKey)
+            await pruneEmptyCacheDirectories(
+              cacheRoot,
+              result.targetCachePath,
+              snapshotActivePaths()
+            )
+            await removeAutoCacheMarkerIfMissing(cacheRoot, targetCacheKey)
             return false
           }
         } catch (setupError) {
@@ -651,17 +677,17 @@ export function createKvCacheSession(
           // taken: release it (first, so it can't leak) and prune any directory
           // or marker created above, then propagate.
           releaseCachePath(result.targetCachePath)
-          await pruneEmptyCacheDirectories(result.targetCachePath, snapshotActivePaths())
-          await removeAutoCacheMarkerIfMissing(targetCacheKey)
+          await pruneEmptyCacheDirectories(cacheRoot, result.targetCachePath, snapshotActivePaths())
+          await removeAutoCacheMarkerIfMissing(cacheRoot, targetCacheKey)
           throw setupError
         }
 
         releaseCachePath(sourceCachePath)
         state.cachePath = result.targetCachePath
         state.autoCacheKey = targetCacheKey
-        await pruneEmptyCacheDirectories(sourceCachePath, snapshotActivePaths())
+        await pruneEmptyCacheDirectories(cacheRoot, sourceCachePath, snapshotActivePaths())
         if (sourceCacheKey !== undefined) {
-          await removeAutoCacheMarkerIfMissing(sourceCacheKey)
+          await removeAutoCacheMarkerIfMissing(cacheRoot, sourceCacheKey)
         }
         // state.cachePath was just reassigned to the target; clear the SOURCE
         // entry, not the freshly-valid target.
@@ -750,9 +776,9 @@ export function createKvCacheSession(
     // Release before pruning so an empty parent can go; a sibling still holding
     // the path keeps it in the active snapshot and protects the directory.
     releaseCachePath(state.cachePath)
-    await pruneEmptyCacheDirectories(state.cachePath, snapshotActivePaths())
+    await pruneEmptyCacheDirectories(cacheRoot, state.cachePath, snapshotActivePaths())
     if (state.autoCacheKey !== undefined) {
-      await removeAutoCacheMarkerIfMissing(state.autoCacheKey)
+      await removeAutoCacheMarkerIfMissing(cacheRoot, state.autoCacheKey)
     }
     initializedCaches.delete(state.cachePath)
     state.rolledBack = true
@@ -784,6 +810,9 @@ export function createKvCacheSession(
  * delete a method would force callers to materialise an irrelevant
  * session for cross-model administrative cleanups.
  *
+ * The keyed form deletes from the app's folder only. `all` and `auto` also
+ * cover the sessions that have a folder of their own.
+ *
  * Layers cleared, in order:
  *   1. On-disk: `deleteCache(...)` removes the matching directory
  *      tree (or wipes and recreates the root for `all: true`).
@@ -808,24 +837,39 @@ export async function deleteKvCacheState(
   if ('auto' in target) return deleteInactiveAutoCaches()
 
   if ('all' in target) {
-    const removed = await deleteCacheUtil({ all: true })
+    const roots = allKvCacheRoots()
+    for (const cacheRoot of roots) await deleteCacheUtil(cacheRoot, { all: true })
     initializedCaches.clear()
-    // `removed` is the kv-cache root dir; surfaces it for ops
-    // visibility but isn't part of the contract.
-    moduleLogger.debug(`[kv-cache] Cleared all caches under ${removed}`)
+    moduleLogger.debug(`[kv-cache] Cleared all caches under ${roots.join(', ')}`)
     return
   }
 
-  const removedPath = await deleteCacheUtil({
-    kvCacheKey: target.kvCacheKey,
-    ...(target.modelId !== undefined && { modelId: target.modelId })
+  await deleteCacheKey(getKVCacheDir(), target.kvCacheKey, target.modelId)
+}
+
+/** Deletes a closed session's own cache folder, if it has one. */
+export async function deleteSessionKvCacheState(sessionId: string): Promise<void> {
+  const removedRoot = await removeSessionKvCache(sessionId)
+  if (removedRoot !== undefined) clearInitializedCachesByPrefix(removedRoot, path.sep)
+}
+
+// ----- private helpers -----
+
+async function deleteCacheKey(
+  cacheRoot: string,
+  kvCacheKey: string,
+  modelId?: string
+): Promise<void> {
+  const removedPath = await deleteCacheUtil(cacheRoot, {
+    kvCacheKey,
+    ...(modelId !== undefined && { modelId })
   })
-  if (target.modelId === undefined) {
+  if (modelId === undefined) {
     // Remove the marker by the root-relative key: an alias like "./<16hex>"
     // still resolves to the canonical auto key, while a nested key such as
     // "tenant/<16hex>" stays distinct — path.basename would wrongly collapse it
     // onto the unrelated top-level auto marker.
-    await removeAutoCacheMarker(path.relative(getKVCacheDir(), removedPath))
+    await removeAutoCacheMarker(cacheRoot, path.relative(cacheRoot, removedPath))
   }
 
   // The on-disk directory tree is `{kvCacheRoot}/{kvCacheKey}[/{modelId}]/`,
@@ -833,8 +877,6 @@ export async function deleteKvCacheState(
   // it must go.
   clearInitializedCachesByPrefix(removedPath, path.sep)
 }
-
-// ----- private helpers -----
 
 /**
  * Verify the cache file exists before recording it as established. The file

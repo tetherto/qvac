@@ -1,4 +1,5 @@
 import test from 'brittle'
+import { getKVCacheDir } from '@/utils/cache/paths'
 import env from 'bare-env'
 import fs from 'bare-fs'
 import os from 'bare-os'
@@ -141,7 +142,7 @@ test('kv cache folder: turning on sharing and raising verbosity keeps the folder
     verbosity: 0
   })
   t.teardown(() => unregisterModel(quietId))
-  const savedPath = await getCacheFilePath(quietId, CONFIG_HASH, 'chat-v')
+  const savedPath = await getCacheFilePath(getKVCacheDir(), quietId, CONFIG_HASH, 'chat-v')
   fs.writeFileSync(savedPath, 'kv')
   t.is(path.basename(path.dirname(savedPath)), quietId)
 
@@ -153,7 +154,7 @@ test('kv cache folder: turning on sharing and raising verbosity keeps the folder
   t.teardown(() => unregisterModel(verboseId))
 
   t.not(verboseId, quietId)
-  t.is(resolveCacheFilePath(verboseId, CONFIG_HASH, 'chat-v'), savedPath)
+  t.is(resolveCacheFilePath(getKVCacheDir(), verboseId, CONFIG_HASH, 'chat-v'), savedPath)
 })
 
 test('kv cache folder: turning on cacheShareAcrossKeys keeps the folder an existing chat wrote', async (t) => {
@@ -162,7 +163,7 @@ test('kv cache folder: turning on cacheShareAcrossKeys keeps the folder an exist
 
   const isolatedId = await load(modelSrc, { ctxSize: 2048, cacheShareAcrossKeys: false })
   t.teardown(() => unregisterModel(isolatedId))
-  const savedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-k')
+  const savedPath = await getCacheFilePath(getKVCacheDir(), isolatedId, CONFIG_HASH, 'chat-k')
   fs.writeFileSync(savedPath, 'kv')
   t.is(
     path.basename(path.dirname(savedPath)),
@@ -174,7 +175,7 @@ test('kv cache folder: turning on cacheShareAcrossKeys keeps the folder an exist
   t.teardown(() => unregisterModel(sharingId))
 
   t.is(
-    resolveCacheFilePath(sharingId, CONFIG_HASH, 'chat-k'),
+    resolveCacheFilePath(getKVCacheDir(), sharingId, CONFIG_HASH, 'chat-k'),
     savedPath,
     'the next turn with sharing on finds the file the chat already has'
   )
@@ -212,8 +213,8 @@ test('kv cache folder: other config changes still give a new folder', async (t) 
   t.teardown(() => unregisterModel(largeId))
 
   t.not(
-    path.dirname(resolveCacheFilePath(largeId, CONFIG_HASH, 'chat-k')),
-    path.dirname(resolveCacheFilePath(smallId, CONFIG_HASH, 'chat-k'))
+    path.dirname(resolveCacheFilePath(getKVCacheDir(), largeId, CONFIG_HASH, 'chat-k')),
+    path.dirname(resolveCacheFilePath(getKVCacheDir(), smallId, CONFIG_HASH, 'chat-k'))
   )
 })
 
@@ -226,10 +227,10 @@ test('kv cache folder: deleteCache by the sharing model id removes the shared fo
   const sharingId = await load(modelSrc, { ctxSize: 512, cacheShareAcrossKeys: true })
   t.teardown(() => unregisterModel(sharingId))
 
-  const savedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-d')
+  const savedPath = await getCacheFilePath(getKVCacheDir(), isolatedId, CONFIG_HASH, 'chat-d')
   fs.writeFileSync(savedPath, 'kv')
 
-  const removed = await deleteCache({ kvCacheKey: 'chat-d', modelId: sharingId })
+  const removed = await deleteCache(getKVCacheDir(), { kvCacheKey: 'chat-d', modelId: sharingId })
 
   t.is(removed, path.dirname(savedPath))
   t.absent(fs.existsSync(savedPath))
@@ -241,18 +242,23 @@ test('kv cache folder: deleteCache by model id finds the shared folder in a proc
 
   const isolatedId = await load(modelSrc, { ctxSize: 640, cacheShareAcrossKeys: false })
   const sharingId = await load(modelSrc, { ctxSize: 640, cacheShareAcrossKeys: true })
-  const sharedPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-f')
+  const sharedPath = await getCacheFilePath(getKVCacheDir(), isolatedId, CONFIG_HASH, 'chat-f')
   fs.writeFileSync(sharedPath, 'kv')
-  const isolatedOnlyPath = await getCacheFilePath(isolatedId, CONFIG_HASH, 'chat-g')
+  const isolatedOnlyPath = await getCacheFilePath(
+    getKVCacheDir(),
+    isolatedId,
+    CONFIG_HASH,
+    'chat-g'
+  )
   fs.writeFileSync(isolatedOnlyPath, 'kv')
   unregisterModel(isolatedId)
   unregisterModel(sharingId)
   __kvCacheDirIdTestHooks.forgetInMemory()
 
-  await deleteCache({ kvCacheKey: 'chat-f', modelId: sharingId })
+  await deleteCache(getKVCacheDir(), { kvCacheKey: 'chat-f', modelId: sharingId })
   t.absent(fs.existsSync(sharedPath), 'the sharing model id reaches the shared folder')
 
-  await deleteCache({ kvCacheKey: 'chat-g', modelId: isolatedId })
+  await deleteCache(getKVCacheDir(), { kvCacheKey: 'chat-g', modelId: isolatedId })
   t.absent(fs.existsSync(isolatedOnlyPath), 'a sharing-off model id still names its own folder')
 })
 
@@ -274,14 +280,18 @@ test('kv cache folder: a damaged saved mapping falls back to the model id', asyn
   fs.writeFileSync(mappingPath, isolatedId.slice(0, 7))
   __kvCacheDirIdTestHooks.forgetInMemory()
 
-  const removed = await deleteCache({ kvCacheKey: 'chat-p', modelId: sharingId })
+  const removed = await deleteCache(getKVCacheDir(), { kvCacheKey: 'chat-p', modelId: sharingId })
   t.is(path.basename(removed), sharingId, 'a partial id is not used as a folder name')
 })
 
 test('kv cache folder: a model id this process never loaded names its own folder', (t) => {
   t.is(kvCacheDirIdFor('never-loaded-model'), 'never-loaded-model')
   t.is(
-    path.basename(path.dirname(resolveCacheFilePath('never-loaded-model', CONFIG_HASH, 'chat-x'))),
+    path.basename(
+      path.dirname(
+        resolveCacheFilePath(getKVCacheDir(), 'never-loaded-model', CONFIG_HASH, 'chat-x')
+      )
+    ),
     'never-loaded-model'
   )
 })
