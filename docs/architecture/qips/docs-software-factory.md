@@ -285,7 +285,7 @@ flowchart LR
     Code["Source code"] --> Surface["Public surface"]
     Surface --> Gen["Generated content"]
     Surface --> Bind["Bindings and reviews"]
-    Rules["Page rules"] --> Skills
+    Rules["Collection rules"] --> Skills
     Bind --> Skills
     Skills --> Prose["Prose"]
     Bind --> Checks
@@ -297,7 +297,7 @@ flowchart LR
 
 | Component | What it is | What it guarantees | Requirements |
 | --- | --- | --- | --- |
-| **Page rules** | The kinds of page, such as index, use case, and API reference, and the parts each one needs. Also the writing guidelines | Every package is documented with the same structure. A rule can become stricter later, without moving pages | 3, 6 |
+| **Collection rules** | What the documentation of a package must have, given what the package is. A **collection** is the group of pages that documents one package. The rules define what a collection, a page, and a section declare, the types of page, and the sections each type needs. Also the writing guidelines | Every package is documented with the same structure. A rule can become stricter later, without moving pages | 3, 6 |
 | **Public surface** | What a package exposes: functions, parameters, types, defaults, commands, and endpoints. A script extracts it in one format for every language | The factory sees every package in the same way, and notices every change to its public API | 4, 6 |
 | **Generated content** | The references of the API, the CLI, and the HTTP server, and the parameter tables, built from the public surface with the website. Never committed | Facts always match the code | 1, 2, 4, 7 |
 | **Bindings** | The declaration, in each section of prose, of the code it describes: part of the public surface, an example, or a source folder | A change points to the sections it affects, and only to them | 1, 5 |
@@ -311,6 +311,7 @@ flowchart LR
 ### Decisions to approve
 
 - **The checks block.** After a trial period, a pull request cannot merge while an affected section is not reviewed. A noisy check is narrowed, not turned into a warning.
+- **The mechanism first, the content second.** The factory is complete before existing documentation is rewritten to meet the new rules. Until then, a rule that current pages do not meet does not block.
 - **Measure before blocking.** A check starts as advisory. It blocks only after it runs on the SDK and on the pilot addon, and after a replay over past pull requests shows that it rarely asks for unnecessary reviews.
 - **Package teams own their documentation.** Each documented package needs an owning pod in `.github/teams/`. The pod files are agreed with the leads before the checks block.
 - **One human review publishes a version.** The version pull request always needs two people. After they merge it, no other approval is needed.
@@ -330,11 +331,13 @@ flowchart LR
 
 ## Implementation
 
+The work has two phases. **Phase 1** builds the factory. **Phase 2** updates the documentation that exists today, to meet the rules that it does not meet yet.
+
 The factory is delivered in twelve pull requests. Each one has a single theme, links to this QIP, and leaves `main` working. Each one has its own OpenSpec change, which holds the detailed design.
 
 ```mermaid
 flowchart TD
-    Q["This QIP"] --> P1["PR 1<br/>Page rules"]
+    Q["This QIP"] --> P1["PR 1<br/>Collection rules"]
     Q --> P2["PR 2<br/>Public surface"]
     P2 --> P3["PR 3<br/>Generated reference"]
     P2 --> P4["PR 4<br/>Bindings and reviews"]
@@ -358,11 +361,11 @@ flowchart TD
 - **Parallel work.** PRs 1 and 2 can run in parallel. So can PRs 3 and 4.
 - **If the schedule slips.** Move these out first, in this order: the trial skill build (PR 6), the Kotlin extraction (PR 2), PR 8.
 
-### PR 1. Page rules
+### PR 1. Collection rules
 
-**Scope.** The first version of the page rules and writing guidelines, in `docs/website/contract/`, and a check that compares documentation with them.
+**Scope.** The first version of the collection rules and writing guidelines, in `docs/website/contract/`, and a check that compares documentation with them. Each package declares what it is: how developers use it, in which languages, and whether they choose an AI model to run.
 
-**Not included.** Correcting what the check finds.
+**Not included.** Correcting what the check finds, which is phase 2.
 
 **Needs.** Nothing.
 
@@ -370,11 +373,12 @@ Accepted when:
 
 - The check runs in CI on the SDK and CLI documentation. It names the page and the part of the page where each problem is, and does not block.
 - The same command gives the same result on a developer's machine.
-- A page kind or a required part of a page can be added by editing data, with no code change.
+- A page type or a required section can be added by editing data, with no code change.
+- The rules are readable without reading code: every field, its meaning, and its accepted values are in the contract.
 
 ### PR 2. Public surface
 
-**Scope.** Extraction of the public surface from TypeScript, JSON Schema, CLI, OpenAPI, Python, and Kotlin. CI decides which packages to check from their versions files.
+**Scope.** Extraction of the public surface from TypeScript, JSON Schema, CLI, OpenAPI, Python, and Kotlin. CI decides which packages to check from what each package declares.
 
 **Not included.** Any change to the published documentation.
 
@@ -504,6 +508,7 @@ Accepted when:
 - A pull request that changes nothing documented passes with no action from the developer.
 - CI lists every `no-change` with its reason, and highlights the breaking changes among them.
 - A documented package with no owning pod is reported as an error.
+- A collection rule that current pages do not meet stays as a warning until phase 2.
 - The contributor guide explains what to do when a check fails.
 
 ### PR 8. Related sections
@@ -553,6 +558,17 @@ Accepted when:
 - If the website to publish differs from the preview that was approved, nothing is published and the reviewers are told.
 - A published version can be reverted with a pull request that goes through the same review.
 - The manual promotion still works, for emergencies.
+
+### Phase 2. Existing content
+
+Some rules ask for more than today's pages have. For example, a page can lack a section that its type now needs. These pages are updated in pull requests of their own:
+
+- They contain only content, with one pull request for each package.
+- They start after PR 9, and do not depend on PR 10.
+- The documentation owner decides which ones exist and what each one changes.
+- When the pages of a rule are updated, the rule starts to block.
+
+The factory works and can be presented before this phase.
 
 ### When the project is complete
 
