@@ -1074,6 +1074,7 @@ async function main() {
       baseCommit: params["base-commit"] || undefined,
       baseVersion: params["base-version"] || undefined,
       releaseType: params["release-type"] || undefined,
+      fromPublished: true,
       dryRun: true, // Don't let generic script write files
     });
 

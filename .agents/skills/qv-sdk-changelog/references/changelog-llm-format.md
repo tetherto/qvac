@@ -46,7 +46,7 @@ Create `{PACKAGE_ROOT}/changelog/{VERSION}/CHANGELOG_LLM.md` with these guidelin
    - Use complete sentences, not bullet fragments
    - Lead with benefits/impact
    - Group related changes together
-   - Add context where helpful (why this matters)
+   - Add context where helpful (why this matters), without widening a claim past what the code does
    - Keep code examples clean and commented
    - Remove internal jargon, make it accessible
    - **Do NOT include PR links or references to the original CHANGELOG.md** — this is a standalone document
