@@ -450,6 +450,7 @@ test('seedModel: a registry model is served at its registry address and returns 
         downloadModel: async (_path: string, _source: string, options: Record<string, unknown>) => {
           downloads.push(options)
           fs.writeFileSync(options['outputFile'] as string, content)
+          return { artifact: { path: options['outputFile'] } }
         }
       } as unknown as SeedRegistryClient['client'],
       seed: async (seeded) => {

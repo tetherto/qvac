@@ -282,7 +282,6 @@ test('downloadAsset rejects with the typed token errors, and a session downloads
     type: 'downloadAsset',
     assetSrc: GATED_URL,
     withProgress: false,
-    seed: false,
     requestId: 'hub-token-download-request',
     sessionId: 'hub-token-download'
   }).then(
