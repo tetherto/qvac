@@ -3,10 +3,17 @@ import type { AbortSignal } from 'bare-abort-controller'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import { fitLoad, unknownFit, type FitLoadOptions } from '@/model-fit/fit-load'
-import { describeAccounting, describePool } from '@/model-fit/describe'
-import { combineFits, USABLE_SHARE, type CombinedFit } from '@/model-fit/sum'
+import { describeAccounting, describeOverLimit, describeSettings } from '@/model-fit/describe'
+import {
+  combineFits,
+  isOverLimit,
+  judgingFor,
+  type CombinedFit,
+  type FitJudging
+} from '@/model-fit/sum'
 import type { ModelFitModelResult } from '@/schemas/assess-model-fit'
 import type { CanonicalModelType, ModelFitProbe } from '@/schemas/index'
+import type { ModelFitSettings } from '@/schemas/model-fit-settings'
 
 export interface LoadCheckInput {
   modelId: string
@@ -15,6 +22,7 @@ export interface LoadCheckInput {
   modelConfig: unknown
   artifacts?: Record<string, string> | undefined
   isShardedModel: boolean
+  settings: ModelFitSettings
 }
 
 /**
@@ -25,6 +33,7 @@ export interface LoadCheckOptions {
   signal?: AbortSignal
   logger?: Logger
   runFit?: FitLoadOptions['runFit']
+  appLimited?: boolean
 }
 
 export interface LoadCheck {
@@ -33,13 +42,13 @@ export interface LoadCheck {
   detail?: string
 }
 
-/** The pools the load overflows, or the fitter's own refusal when none does. */
-function refusalDetail(combined: CombinedFit): string {
-  const over = combined.pools.filter(
-    (pool) => pool.freeBytes !== undefined && pool.usedBytes > pool.freeBytes * USABLE_SHARE
-  )
-  if (over.length === 0) return 'the engine fitter projects it will not fit its devices'
-  return `needs ${over.map(describePool).join(', ')}`
+/** The memory that is short, and the settings that set what is available. */
+function refusalDetail(combined: CombinedFit, judging: FitJudging): string {
+  const why = combined.pools
+    .filter(isOverLimit)
+    .map((pool) => describeOverLimit(pool, judging))
+    .join('; ')
+  return `${why}; ${describeSettings(judging)}`
 }
 
 function report(
@@ -63,9 +72,7 @@ function report(
     return
   }
 
-  const line = `${prefix} no fit verdict: ${fit.reason ?? 'a device reported no free memory'}`
-  // A model type with no fitter answers this on every load, so it stays at
-  // `debug`; anywhere a fitter should have answered, `info` says why it did not.
+  const line = `${prefix} no fit verdict: ${fit.reason ?? 'a device reported no memory figure'}`
   if (fit.devices.length === 0 && fit.reason?.startsWith('no fitter') === true) {
     logger.debug(line)
     return
@@ -74,8 +81,8 @@ function report(
 }
 
 /**
- * Checks a load that is about to start against what is free, with the fitter
- * of the engine that will run it.
+ * Checks a load that is about to start, with the fitter of the engine that
+ * will run it and the limits its settings set.
  *
  * A fitter that rejects the load is logged and answers `unknown`, so the
  * check never fails a load of its own accord. This function never throws.
@@ -85,6 +92,10 @@ export async function runLoadFitCheck(
   options: LoadCheckOptions = {}
 ): Promise<LoadCheck> {
   const logger = options.logger ?? getEngineLogger()
+  const judging =
+    options.appLimited === undefined
+      ? judgingFor(input.settings)
+      : { settings: input.settings, appLimited: options.appLimited }
 
   let fit: ModelFitModelResult
   try {
@@ -96,6 +107,7 @@ export async function runLoadFitCheck(
         artifacts: input.artifacts,
         isShardedModel: input.isShardedModel
       },
+      judging,
       {
         ...(options.signal !== undefined && { signal: options.signal }),
         ...(options.runFit !== undefined && { runFit: options.runFit })
@@ -108,11 +120,18 @@ export async function runLoadFitCheck(
     } catch {
       // A failing logger must not turn the check into a load failure.
     }
-    return { probe: { verdict: 'unknown', pools: [], models: [unknownFit(message)] } }
+    return {
+      probe: {
+        verdict: 'unknown',
+        settings: input.settings,
+        pools: [],
+        models: [unknownFit(message)]
+      }
+    }
   }
 
-  const combined = combineFits([fit])
-  const detail = combined.verdict === 'does-not-fit' ? refusalDetail(combined) : undefined
+  const combined = combineFits([fit], judging)
+  const detail = combined.verdict === 'does-not-fit' ? refusalDetail(combined, judging) : undefined
 
   try {
     report(logger, input, fit, combined, detail)
@@ -121,7 +140,12 @@ export async function runLoadFitCheck(
   }
 
   return {
-    probe: { verdict: combined.verdict, pools: combined.pools, models: [fit] },
+    probe: {
+      verdict: combined.verdict,
+      settings: input.settings,
+      pools: combined.pools,
+      models: [fit]
+    },
     ...(detail !== undefined && { detail })
   }
 }

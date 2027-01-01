@@ -62,6 +62,8 @@ describe('cli: version & help', () => {
     assert.equal(r.code, 0)
     for (const s of [
       '--set',
+      '--strategy',
+      '--reserve-bytes',
       '--catalog',
       '--json',
       '--config',
@@ -76,6 +78,12 @@ describe('cli: version & help', () => {
     const r = await runCli(['fit'])
     assert.equal(r.code, 1)
     assert.match(r.stderr, /Name at least one model, or pass --catalog/)
+  })
+
+  it('fit with a reserve that is not a whole number of bytes is a usage error', async () => {
+    const r = await runCli(['fit', 'QWEN3_600M_INST_Q4', '--reserve-bytes', '1.5'])
+    assert.equal(r.code, 1)
+    assert.match(r.stderr, /--reserve-bytes takes a whole number of bytes, not "1.5"/)
   })
 
   it('bundle sdk --help shows options', async () => {

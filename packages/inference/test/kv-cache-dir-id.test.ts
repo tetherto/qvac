@@ -49,7 +49,7 @@ async function load(modelSrc: string, modelConfig: Record<string, unknown>): Pro
     modelSrc,
     modelType: PLUGIN_TYPE,
     modelConfig,
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as never)
   if (!response.success || !response.modelId) {
     throw new Error(`load failed: ${response.error ?? 'no modelId'}`)
@@ -66,7 +66,7 @@ async function loadThroughDispatch(
     modelSrc,
     modelType: ModelType.llamacppCompletion,
     modelConfig,
-    modelFitPolicy: 'off'
+    modelFit: { policy: 'off' }
   } as unknown as Request)) as LoadModelResponse
   if (!response.success || !response.modelId) {
     throw new Error(`load failed: ${response.error ?? 'no modelId'}`)

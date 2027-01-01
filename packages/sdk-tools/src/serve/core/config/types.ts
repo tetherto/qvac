@@ -1,5 +1,5 @@
 import type { ModelConstant } from '@qvac/sdk'
-import type { ModelFitPolicy } from '@qvac/sdk/schemas'
+import type { LoadModelFit } from '@qvac/sdk/schemas'
 
 export interface LoadConfig {
   /** When false, requests never trigger a load; an unloaded model returns
@@ -48,7 +48,7 @@ export interface ResolvedModelEntry {
   endpointCategory: string
   isDefault: boolean
   preload: boolean
-  modelFitPolicy?: ModelFitPolicy
+  modelFit?: LoadModelFit
   /** Alternate source for a catalog model when it cannot be downloaded from the registry. */
   fallbackSrc?: string
   config: Record<string, unknown>

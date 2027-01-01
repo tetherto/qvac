@@ -130,6 +130,25 @@ test('send rejects an unknown request type at the validation guard', async funct
   }
 })
 
+test('send names the field at fault in a request of a known type', async function (t) {
+  clearPlugins()
+  registerPlugin(makeFakePlugin(ModelType.llamacppCompletion))
+  try {
+    await send({
+      type: 'assessModelFit',
+      models: [{ modelSrc: 'model.gguf', modelType: ModelType.llamacppCompletion }],
+      strategy: 'use-all-memory'
+    } as unknown as Request)
+    t.fail('expected send to reject an unknown strategy')
+  } catch (error) {
+    t.ok(error instanceof RequestValidationFailedError)
+    t.ok((error as Error).message.includes('strategy'), (error as Error).message)
+  } finally {
+    await close()
+    clearPlugins()
+  }
+})
+
 test('send rejects an invalid load config value at the validation guard', async function (t) {
   clearPlugins()
   registerPlugin(makeFakePlugin(ModelType.llamacppEmbedding))

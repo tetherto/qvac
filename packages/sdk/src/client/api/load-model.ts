@@ -94,7 +94,8 @@ export function loadModel<S extends ModelDescriptor>(
  *   - fallbackSrc: For a built-in catalog model, an HTTP URL or local file path to load from when the registry is unreachable (validated against the model checksum)
  *   - requireHttpChecksum: Per-call override — reject a Hugging Face HTTP download that exposes no usable SHA-256 and has no `sha256Checksum` instead of downloading it unverified. Defaults to the engine config (false).
  *   - requireSecureTransport: Per-call override — reject plaintext http:// and HTTPS→HTTP downgrades for every HTTP source (loopback exempt); when unset, only Hugging Face transport is hardened. Defaults to the engine config (false).
- *   - modelFitPolicy: Per-call override — "log" reports the engine fitter's verdict and loads anyway, "refuse" rejects a load it projects will not fit, "off" skips the check. Defaults to the engine config ("log").
+ *   - modelFit: Per-call override of the fit check before the load. `policy`: "log" reports the answer and loads anyway, "refuse" rejects a load that does not fit, "off" skips the check. `strategy` and `reserveBytes` decide how fit is judged, as `assessModelFit` takes them; llama.cpp loads also keep `reserveBytes` free when they place the model. Each key not set comes from the config's `modelFit`.
+ *   - modelFitPolicy: Deprecated. Use `modelFit.policy`, which wins when both are set.
  *   - onProgress: Callback for download progress updates
  *   - logger: Logger instance for model operation logs
  * @param rpcOptions - Optional RPC options including per-call profiling configuration

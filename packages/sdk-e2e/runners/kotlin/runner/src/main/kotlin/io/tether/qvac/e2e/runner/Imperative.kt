@@ -16,6 +16,8 @@ typealias Body = suspend (BodyContext, Map<String, Any?>, Map<String, Any?>) -> 
 
 /** testId -> the body that runs it on this client. */
 val IMPERATIVE: Map<String, Body> = mapOf(
+    "model-fit-invalid-settings" to ::modelFitInvalidSettings,
+    "model-fit-refuse-load" to ::modelFitRefuseLoad,
     "shared-runtime-two-callers" to { context, params, _ -> sharedRuntimeTwoCallers(context, params) },
     "shared-runtime-replaced" to { context, _, _ -> sharedRuntimeReplaced(context) },
 )

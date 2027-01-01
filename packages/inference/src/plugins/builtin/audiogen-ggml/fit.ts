@@ -1,6 +1,7 @@
 import type { AudiogenFitRequest } from '@qvac/audiogen-ggml'
 
 import { gpuLayersFromGate } from '@/model-fit/gpu'
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import type { AudioGenRuntimeConfig, MinimaxAudioGenRuntimeConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 
@@ -46,7 +47,8 @@ function minimaxFitRequest(
     ...(config.coremlComputeUnits !== undefined && {
       coremlComputeUnits: config.coremlComputeUnits
     }),
-    ...(config.threads !== undefined && { threads: config.threads })
+    ...(config.threads !== undefined && { threads: config.threads }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }
@@ -82,7 +84,8 @@ export function audiogenFitRequest(load: FitLoad): FitRequestPlan {
     gpuLayers: gpuLayersFromGate(config.useGpu, layers),
     ...(config.backend !== undefined && { backend: config.backend }),
     ...(config.lmBackend !== undefined && { lmBackend: config.lmBackend }),
-    ...(config.threads !== undefined && { threads: config.threads })
+    ...(config.threads !== undefined && { threads: config.threads }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   return { request }
 }

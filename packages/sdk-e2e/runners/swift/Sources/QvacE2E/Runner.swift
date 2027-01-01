@@ -176,5 +176,7 @@ public final class Runner: @unchecked Sendable {
         "shared-runtime-two-callers": Runner.sharedRuntimeTwoCallers,
         "shared-runtime-replaced": Runner.sharedRuntimeReplaced,
         "model-fit-diffusion-flux2-coreml": Runner.assessFit,
+        "model-fit-invalid-settings": Runner.assessInvalidSettings,
+        "model-fit-refuse-load": Runner.refuseLoad,
     ]
 }

@@ -3,12 +3,14 @@ import path from 'bare-path'
 import type { TtsFitRequest } from '@qvac/tts-ggml'
 
 import { gpuLayersFromCount } from '@/model-fit/gpu'
+import { FIT_MARGIN_BYTES } from '@/model-fit/margin'
 import type { TtsRuntimeConfig } from '@/schemas/index'
 import type { FitLoad, FitRequestPlan } from '@/schemas/plugin'
 
 interface TtsCommon {
   nGpuLayers: number
   backend?: string
+  marginBytes: number
 }
 
 const COSYVOICE_COMPANIONS_MISSING =
@@ -71,7 +73,8 @@ export function ttsFitRequest(load: FitLoad): FitRequestPlan {
   // the projection lands on that device rather than on the `useGpu` policy's.
   const common: TtsCommon = {
     nGpuLayers: gpuLayersFromCount(config.useGpu, config.nGpuLayers),
-    ...(config.backend !== undefined && { backend: config.backend })
+    ...(config.backend !== undefined && { backend: config.backend }),
+    marginBytes: FIT_MARGIN_BYTES
   }
   const request = (fit: TtsFitRequest): FitRequestPlan => ({ request: fit })
 

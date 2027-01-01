@@ -28,7 +28,8 @@ test('carries the embedder, the device, the decoder count and the duration', (t)
     gpuLayers: 1,
     gpuDevice: 1,
     decoders: 5,
-    audioSeconds: 30
+    audioSeconds: 30,
+    marginBytes: 0
   })
 })
 
