@@ -1,12 +1,13 @@
 # Browser (WebAssembly + WebGPU)
 
 `@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
-Whisper transcription of whole recordings and VAD streaming, and Parakeet
+Whisper transcription of whole recordings and VAD streaming; Parakeet
 transcription, diarization and speaker-attributed transcription of whole
-recordings, and live Parakeet streaming. The Whisper and Parakeet engine
-sources the Bare addon uses are compiled with Emscripten, with both engines
-from the same speech engine pin, and linked against Fabric's WebGPU backend.
-The engines are exposed through the same `ASRGgml` class.
+recordings, and live Parakeet streaming; and MOSS-Transcribe-Diarize
+transcription of whole recordings. The Whisper, Parakeet and MOSS-Transcribe
+engine sources the Bare addon uses are compiled with Emscripten, from the
+same speech engine pin, and linked against Fabric's WebGPU backend. The
+engines are exposed through the same `ASRGgml` class.
 
 ## How it is selected
 
@@ -32,16 +33,19 @@ cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
 
 - Run it in a **Dedicated Worker**. Between GPU waits the engine runs on the
   calling thread.
-- Set `contextParams.use_gpu: true` (Whisper) or `parakeetConfig.useGPU: true`
-  (Parakeet) for WebGPU. As on native, both engines run on the CPU unless the
-  GPU is requested. WebGPU with `shader-f16` is required for the GPU path;
+- Set `contextParams.use_gpu: true` (Whisper), `parakeetConfig.useGPU: true`
+  (Parakeet) or `mossTranscribeConfig.useGPU: true` (MOSS-Transcribe) for
+  WebGPU. As on native, the engines run on the CPU unless the GPU is
+  requested. WebGPU with `shader-f16` is required for the GPU path;
   without a compatible adapter the engine runs on the CPU. Check
   `getBackendInfo().backendId === 5` (WebGPU) after `load()` when GPU
   execution is required.
-- The engine is single-threaded: Whisper's `n_threads` and Parakeet's
-  `maxThreads` run as 1. A negative or non-numeric Whisper `n_threads` is
-  rejected at `load()` as natively. CPU transcription is therefore much slower
-  than native; use WebGPU.
+- The engine is single-threaded: Whisper's `n_threads` and the Parakeet and
+  MOSS-Transcribe `maxThreads` run as 1. A negative or non-numeric Whisper
+  `n_threads`, and a MOSS-Transcribe `maxThreads` outside 0 to 1024, are
+  rejected at `load()` as natively. CPU transcription is
+  therefore much slower than native (MOSS-Transcribe takes about 3 minutes for
+  a 13 s clip on the CPU); use WebGPU.
 - Models loaded in the same worker share one engine and run one call at a
   time; native instances run concurrently.
 - No cross-origin isolation is needed. The build uses no threads or
@@ -204,9 +208,33 @@ Supported, with the same behaviour as native:
   - Session options are sent to the engine as JSON: only the options object's
     own properties are read, and a value JSON cannot encode fails the start.
 
+- MOSS-Transcribe-Diarize (`engine: 'moss-transcribe'`) with its q8_0 and F16
+  GGUFs: `run()` on whole recordings, with `hotwords`, `prompt`,
+  `maxNewTokens` and `onProgress`. Segments, speaker labels and timestamps,
+  progress events and runtime stats match native. A long recording takes
+  about 2.3 times as long as native Vulkan: 91 s for a 6-minute clip on an
+  NVIDIA GPU (native 40 s). The F16 checkpoint loads and transcribes the 6-minute
+  clip within the engine's memory.
+  - `cancel()` stops the decode at the next generated token (within 40 ms on
+    WebGPU) and fails the run with `Job cancelled`, as natively. A stop during
+    the audio encoder or the prompt prefill, which run before decoding starts,
+    waits until they finish in the browser: about 12 s on a 6-minute clip.
+    Natively the encoder also stops between its audio chunks.
+  - Overlapping cancels, including one made from inside `onProgress`, settle
+    together; a run whose `onProgress` threw fails with that error.
+  - `assessFit()` with `engine: 'moss-transcribe'` validates the request as
+    natively and reads the model's metadata on the CPU, whatever `backend` or
+    `gpuLayers` asks for; a valid request resolves to `unknown` with reason
+    `backend-memory-unavailable`.
+  - `reload()` and `runStreaming()` are rejected as natively: the engine
+    transcribes whole recordings only.
+
 Chunked runs (`streaming: true`), live sessions and diarization probabilities
 depend on GPU arithmetic, so they can differ from native by a word, a token or
-a punctuation mark, as native CPU and Vulkan runs differ from each other.
+a punctuation mark, as native CPU and Vulkan runs differ from each other. The
+same holds for long MOSS-Transcribe recordings with the q8_0 GGUF: on a
+6-minute clip, all 113 segments keep native's speakers and 96 keep its exact
+text; with the F16 GGUF all 113 texts match.
 
 Cancelling a Parakeet job: the engine cannot be stopped from JavaScript while
 a decode runs, because the browser build cannot call into the engine while it
@@ -217,14 +245,13 @@ with `streaming: true`, or one slice of a speaker-attributed run), so
 between the windows or chunks of a long recording. On the
 CPU the worker does not handle messages until the decode returns.
 
-A Parakeet configuration the engine rejects fails `load()` with
-`FAILED_TO_ACTIVATE`; natively the same configuration fails creating the
-instance, also inside `load()`.
+A Parakeet or MOSS-Transcribe configuration the engine rejects fails
+`load()` with `FAILED_TO_ACTIVATE`; natively the same configuration fails
+creating the instance, also inside `load()`.
 
 | Outside the current binding scope         | Behaviour                                   |
 | ----------------------------------------- | ------------------------------------------- |
-| MOSS-Transcribe-Diarize                   | Rejected at load and by `assessFit()`       |
-| `n_threads` or `maxThreads` above 1       | Runs with 1 thread                          |
+| `n_threads` or `maxThreads` above 1 (MOSS-Transcribe: 2 to 1024) | Runs with 1 thread |
 | Whisper `NaN` or `Infinity` config values | Rejected at load (JSON cannot carry them)   |
 | An empty `whisperConfig.vad_model_path`   | Rejected at load (natively every run fails) |
 | `reload()` to a VAD model that is missing | Rejected, keeping the loaded files (natively later runs fail) |

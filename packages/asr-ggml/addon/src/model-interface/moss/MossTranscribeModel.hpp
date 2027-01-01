@@ -42,6 +42,12 @@ public:
   void setOnProgressCallback(ProgressCallback callback) {
     onProgress_ = std::move(callback);
   }
+  // A cancel request held outside the model (the single-threaded browser
+  // build): polled between generated tokens and once more when the engine
+  // returns, a true return fails the job as cancel() does.
+  void setCancelRequestedHook(std::function<bool()> hook) {
+    cancelRequestedHook_ = std::move(hook);
+  }
 
   struct AnyInput {
     std::vector<float> samples;
@@ -91,6 +97,7 @@ public:
 
 private:
   static const AnyInput& requireAnyInput(const std::any& input);
+  bool cancelRequested() const;
   void claimJob();
   std::shared_ptr<::parakeet::moss::TranscribeEngine> snapshot() const;
   void requireCompleted(const ::parakeet::moss::TranscribeResult& result) const;
@@ -123,6 +130,7 @@ private:
   bool encoderOnCoreml_ = false;
   std::string backendDescription_;
   ProgressCallback onProgress_;
+  std::function<bool()> cancelRequestedHook_;
 
   int backendDevice_ = 0;
   int backendId_ = 0;

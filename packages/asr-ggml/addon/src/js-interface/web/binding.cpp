@@ -5,7 +5,9 @@
 // src/engines/whisper/whisper.ts and src/engines/parakeet/parakeet.ts expect.
 // Whisper transcription of whole recordings and VAD streaming sessions, which
 // the caller steps one append at a time instead of running them on a worker
-// thread, and Parakeet transcription and diarization of whole recordings.
+// thread, Parakeet transcription and diarization of whole recordings and live
+// Parakeet sessions, and MOSS-Transcribe-Diarize transcription of whole
+// recordings.
 #include <algorithm>
 #include <any>
 #include <chrono>
@@ -17,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -27,6 +30,7 @@
 #include <nlohmann/json.hpp>
 #include <parakeet/fit.h>
 #include <parakeet/log.h>
+#include <parakeet/moss_transcribe_fit.h>
 #include <qvac-fabric.h>
 
 #include "addon/GgmlLogForwarding.hpp"
@@ -37,6 +41,7 @@
 #include "model-interface/ParakeetTypes.hpp"
 #include "model-interface/StreamingProcessor.hpp"
 #include "model-interface/WhisperTypes.hpp"
+#include "model-interface/moss/MossTranscribeModel.hpp"
 #include "model-interface/parakeet/ParakeetConfig.hpp"
 #include "model-interface/parakeet/ParakeetModel.hpp"
 #include "model-interface/whisper/WhisperConfig.hpp"
@@ -51,6 +56,7 @@ using qvac::asrggml::whisper::VadStateUpdate;
 using qvac::asrggml::whisper::WhisperConfig;
 using qvac::asrggml::whisper::WhisperModel;
 namespace pk = qvac::asrggml::parakeet;
+namespace moss = qvac::asrggml::moss;
 
 // The ggml backends are linked statically and register themselves, so there
 // is no backends directory to load from. Bare gets these from @qvac/fabric.
@@ -97,10 +103,11 @@ using Clock = std::chrono::steady_clock;
 // postMessage (cancel) is serviced even when no GPU wait yields for us.
 constexpr auto K_YIELD_INTERVAL = std::chrono::milliseconds(30);
 
-// One engine model per handle: Whisper or Parakeet.
+// One engine model per handle: Whisper, Parakeet or MOSS-Transcribe.
 struct Instance {
   std::unique_ptr<WhisperModel> whisper;
   std::unique_ptr<pk::ParakeetModel> parakeet;
+  std::unique_ptr<moss::MossTranscribeModel> moss;
 };
 
 std::unordered_map<int, Instance> instances;
@@ -148,7 +155,7 @@ WhisperModel& whisperModel(int handle) {
   if (model.whisper == nullptr) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "Not supported by the parakeet engine");
+        "Not supported by this engine");
   }
   return *model.whisper;
 }
@@ -158,9 +165,19 @@ pk::ParakeetModel& parakeetModel(int handle) {
   if (model.parakeet == nullptr) {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
-        "Not supported by the whisper engine");
+        "Not supported by this engine");
   }
   return *model.parakeet;
+}
+
+moss::MossTranscribeModel& mossModel(int handle) {
+  Instance& model = instance(handle);
+  if (model.moss == nullptr) {
+    throw qvac_errors::StatusError(
+        qvac_errors::general_error::InvalidArgument,
+        "Not supported by this engine");
+  }
+  return *model.moss;
 }
 
 void invalidKey(const std::string& key) {
@@ -400,6 +417,48 @@ pk::ParakeetConfig parseParakeetConfig(const json& params) {
   }
   config.maxThreads = 1;
   return config;
+}
+
+// Mirrors JSAdapter::buildMossTranscribeConfig. The build is single-threaded,
+// so a valid maxThreads (0 to 1024) becomes 1; any other is left for the model
+// to reject at load, as natively.
+moss::MossTranscribeConfig parseMossConfig(const json& params) {
+  moss::MossTranscribeConfig config;
+  readString(params, "modelPath", config.modelPath);
+  readInt(params, "maxThreads", config.maxThreads);
+  readBool(params, "useGPU", config.useGPU);
+  readString(params, "backend", config.backend);
+  readString(params, "backendsDir", config.backendsDir);
+  if (config.maxThreads >= 0 && config.maxThreads <= 1024)
+    config.maxThreads = 1;
+  return config;
+}
+
+// Mirrors JSAdapter::readMossTranscribeRequest, with readOptionalStringArray
+// for hotwords.
+moss::MossTranscribeRequest parseMossRequest(const json& job) {
+  moss::MossTranscribeRequest request;
+  readString(job, "prompt", request.prompt);
+  if (const auto it = job.find("hotwords");
+      it != job.end() && !it->is_null() &&
+      !(it->is_object() && it->contains("$undefined"))) {
+    if (!it->is_array()) {
+      throw qvac_errors::StatusError(
+          qvac_errors::general_error::InvalidArgument,
+          "hotwords must be an array of strings");
+    }
+    for (const auto& word : *it) {
+      if (!word.is_string()) {
+        throw qvac_errors::StatusError(
+            qvac_errors::general_error::InvalidArgument,
+            "hotwords must contain only strings");
+      }
+      request.hotwords.push_back(word.get<std::string>());
+    }
+  }
+  readInt(job, "maxNewTokens", request.maxNewTokens);
+  readBool(job, "emitProgress", request.emitProgress);
+  return request;
 }
 
 // Same fields and presence rules as whisperTranscriptToJsObject in
@@ -880,6 +939,35 @@ struct ParakeetRunHooks {
   ParakeetRunHooks& operator=(const ParakeetRunHooks&) = delete;
 };
 
+// The run's hooks report to its job id, so none outlives the run. Progress
+// goes out under the event name the Bare binding gives it (the C++ type name),
+// which the interface routes to onProgress by its "progress" type.
+struct MossRunHooks {
+  moss::MossTranscribeModel& model;
+  MossRunHooks(moss::MossTranscribeModel& model, int handle, int jobId)
+      : model(model) {
+    model.setCancelRequestedHook(cancelPoll(handle, jobId));
+    model.setOnProgressCallback(
+        [handle, jobId](const moss::MossTranscribeModel::Progress& progress) {
+          emit(
+              handle,
+              jobId,
+              typeid(moss::MossTranscribeModel::Progress).name(),
+              toJson(
+                  json{
+                      {"type", "progress"},
+                      {"generatedTokens", progress.generatedTokens},
+                      {"maxNewTokens", progress.maxNewTokens}}));
+        });
+  }
+  ~MossRunHooks() {
+    model.setCancelRequestedHook(nullptr);
+    model.setOnProgressCallback(nullptr);
+  }
+  MossRunHooks(const MossRunHooks&) = delete;
+  MossRunHooks& operator=(const MossRunHooks&) = delete;
+};
+
 // Routes the engines' logs through qvac's log levels, once.
 void installLogForwarding() {
   static const bool installed = [] {
@@ -899,17 +987,21 @@ EMSCRIPTEN_KEEPALIVE const char* qvac_web_result() {
 }
 
 // Returns a handle (> 0) or -1 with the error in qvac_web_result(). An
-// `engineType` of "parakeet" creates a Parakeet model, anything else Whisper
-// (binding.browser.js accepts only those two).
+// `engineType` of "parakeet" creates a Parakeet model, "moss-transcribe" a
+// MOSS-Transcribe model, anything else Whisper (binding.browser.js resolves
+// the engine type as natively).
 EMSCRIPTEN_KEEPALIVE int qvac_web_create(const char* config) {
   try {
     installLogForwarding();
     Instance model;
     const json params = json::parse(config);
-    if (const auto it = params.find("engineType");
-        it != params.end() && *it == "parakeet") {
+    const auto engineType = params.find("engineType");
+    if (engineType != params.end() && *engineType == "parakeet") {
       model.parakeet =
           std::make_unique<pk::ParakeetModel>(parseParakeetConfig(params));
+    } else if (engineType != params.end() && *engineType == "moss-transcribe") {
+      model.moss =
+          std::make_unique<moss::MossTranscribeModel>(parseMossConfig(params));
     } else {
       model.whisper = std::make_unique<WhisperModel>(parseConfig(config));
     }
@@ -927,6 +1019,8 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_activate(int handle) {
     Instance& model = instance(handle);
     if (model.parakeet != nullptr) {
       model.parakeet->waitForLoadInitialization();
+    } else if (model.moss != nullptr) {
+      model.moss->waitForLoadInitialization();
     } else {
       model.whisper->waitForLoadInitialization();
     }
@@ -1060,6 +1154,36 @@ qvac_web_run_parakeet(int handle, int jobId, int includeSpeakerProbabilities) {
     }
     emitParakeetOutput(
         handle, jobId, std::any_cast<const pk::ParakeetModel::Output&>(output));
+    emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
+    return 0;
+  } catch (const std::exception& error) {
+    eraseStaged(handle);
+    emit(handle, jobId, "Error", toJson(errorJson(error)));
+    return fail(error);
+  }
+}
+
+// Runs one MOSS-Transcribe job over the float samples staged for it, as the
+// Bare job runner does: `progress` events while it decodes when the request
+// asks for them, the transcripts in one `Output` event, then `JobEnded` with
+// the runtime stats, or `Error`. @p request is the job object as
+// readMossTranscribeRequest reads it.
+EMSCRIPTEN_KEEPALIVE int
+qvac_web_run_moss(int handle, int jobId, const char* request) {
+  try {
+    moss::MossTranscribeModel& model = mossModel(handle);
+    moss::MossTranscribeModel::AnyInput input;
+    input.request = parseMossRequest(json::parse(request));
+    input.samples = takeStagedFloats(handle, jobId);
+    std::any output;
+    {
+      const MossRunHooks hooks(model, handle, jobId);
+      output = model.process(std::any(std::move(input)));
+    }
+    emitParakeetOutput(
+        handle,
+        jobId,
+        std::any_cast<const moss::MossTranscribeModel::Output&>(output));
     emit(handle, jobId, "JobEnded", toJson(statsJson(model.runtimeStats())));
     return 0;
   } catch (const std::exception& error) {
@@ -1245,6 +1369,20 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_backend_info(int handle) {
                parakeetModel->supportsCacheAwareStreaming()}});
       return 0;
     }
+    if (const auto* model = instance(handle).moss.get()) {
+      lastResult = toJson(
+          json{
+              {"backendDevice",
+               qvac::asrggml::backendDeviceLabel(
+                   model->getBackendDeviceClass())},
+              {"backendId", model->getBackendId()},
+              {"backendName", model->getBackendName()},
+              {"backendDescription", model->getBackendDescription()},
+              {"encoderBackend", model->getEncoderBackend()},
+              {"encoderOnCoreml", model->getEncoderOnCoreml()},
+              {"modelType", "moss-transcribe"}});
+      return 0;
+    }
     const WhisperModel& model = whisperModel(handle);
     lastResult = toJson(
         json{
@@ -1312,6 +1450,29 @@ EMSCRIPTEN_KEEPALIVE int qvac_web_fit(const char* text) {
       whisper_fit_params(&options, &fit);
       sized = fit.status == WHISPER_FIT_SUCCESS ||
               fit.status == WHISPER_FIT_FAILURE;
+      reason = fit.reason;
+    } else if (request.at("engine") == "moss-transcribe") {
+      // Mirrors parseMossTranscribeFit and runEngineFit(MossFitRequest).
+      moss::MossTranscribeConfig config;
+      config.modelPath = request.at("modelPath").get<std::string>();
+      config.maxThreads = static_cast<int>(request.value("threads", 0.0));
+      // As for Whisper: no device memory to project against, so the
+      // projection reads the model on the CPU device. An explicit backend
+      // would override useGPU, so the CPU is selected by name too: a worker
+      // with no compatible GPU adapter still reads a valid model, and the
+      // measurement never runs on WebGPU.
+      config.useGPU = false;
+      config.backend = "cpu";
+      config.backendsDir = request.value("backendsDir", config.backendsDir);
+      const moss::MossTranscribeRequest call =
+          parseMossRequest(request.at("call"));
+      const ::parakeet::FitResult fit = ::parakeet::moss::fit_params(
+          moss::MossTranscribeModel::toEngineOptions(config),
+          moss::MossTranscribeModel::toEngineRequest(call),
+          request.at("audioSeconds").get<double>(),
+          static_cast<uint64_t>(count("marginBytes", 1.8e19)));
+      sized = fit.status == ::parakeet::FitStatus::Success ||
+              fit.status == ::parakeet::FitStatus::Failure;
       reason = fit.reason;
     } else {
       ::parakeet::FitOptions options;
