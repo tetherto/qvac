@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { emitOpenApiSpec, renderOpenApiSpec } from '@/openai/spec'
+import { emitOpenApiSpec, renderOpenApiSpec, renderServerSpec } from '@/openai/spec'
+import { EXTENSIONS } from '@/serve/extensions'
 
 describe('renderOpenApiSpec', () => {
   it('returns a valid OpenAPI 3.1.0 JSON string by default', async () => {
@@ -41,6 +42,17 @@ describe('renderOpenApiSpec', () => {
   it('JSON output ends with a trailing newline (pipe-friendly)', async () => {
     const text = await renderOpenApiSpec()
     assert.ok(text.endsWith('\n'))
+  })
+})
+
+describe('renderServerSpec', () => {
+  it('has the routes of every extension, and the ones of the openai spec', async () => {
+    const paths = (text: string) =>
+      Object.keys((JSON.parse(text) as { paths: Record<string, unknown> }).paths)
+    const server = paths(await renderServerSpec())
+    for (const path of paths(await renderOpenApiSpec())) assert.ok(server.includes(path), path)
+    assert.ok(server.includes('/qvac/v1/translate'))
+    assert.ok(EXTENSIONS.length > 1)
   })
 })
 

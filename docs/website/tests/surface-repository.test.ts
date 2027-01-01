@@ -4,7 +4,7 @@
  *
  *   SURFACE_ROOT=../.. npx vitest run tests/surface-repository.test.ts
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { run } from '../scripts/build-surface'
@@ -117,6 +117,17 @@ describe.runIf(root)('the command line and the HTTP API', () => {
     expect(index.get('command:serve openai')?.deprecated).toBeDefined()
     expect(find(index, 'command:serve#--port')?.node).toMatchObject({ default: '11435' })
     expect(index.get('command:bundle sdk')?.isDefault).toBe(true)
+  })
+
+  it('has every route that the server registers', () => {
+    const routes = path.join(root as string, 'packages/sdk-tools/src/serve/extensions')
+    const registered = readdirSync(routes, { recursive: true, encoding: 'utf-8' })
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => [...readFileSync(path.join(routes, file), 'utf-8').matchAll(/\.(get|post|put|patch|delete)(?:<[^(]*>)?\(\s*'(\/[^']+)'/g)])
+      .map(([, method, route]) => `${method.toUpperCase()} ${route.replace(/:(\w+)/g, '{$1}')}`)
+    const documented = cli.surfaces['cli/http'].symbols.map(({ name }) => name)
+    expect(registered.length).toBeGreaterThan(60)
+    expect(registered.filter((route) => !documented.includes(route))).toEqual([])
   })
 })
 

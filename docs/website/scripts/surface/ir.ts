@@ -62,12 +62,16 @@ export interface Param extends Field {
   in?: 'argument' | 'option' | 'path' | 'query' | 'header' | 'body'
   /** How an option is written: `-p, --port <number>`. */
   flags?: string
+  /** The formats of a body: `application/json`. */
+  media?: string[]
 }
 
 export interface Response {
   status: string
   description?: string
   type?: TypeNode
+  /** The formats of the answer: `text/event-stream`. */
+  media?: string[]
 }
 
 export const SYMBOL_KINDS = [
@@ -186,6 +190,7 @@ const param: z.ZodType<Param> = z
     ...fieldShape,
     in: z.enum(['argument', 'option', 'path', 'query', 'header', 'body']).optional(),
     flags: z.string().optional(),
+    media: z.array(z.string()).optional(),
   })
   .strict()
 const signature: z.ZodType<Signature> = z
@@ -210,7 +215,7 @@ const symbol: z.ZodType<SurfaceSymbol> = z
       .optional(),
     responses: z
       .array(
-        z.object({ status: z.string(), description: z.string().optional(), type: typeNode.optional() }).strict(),
+        z.object({ status: z.string(), description: z.string().optional(), type: typeNode.optional(), media: z.array(z.string()).optional() }).strict(),
       )
       .optional(),
     group: z.string().optional(),

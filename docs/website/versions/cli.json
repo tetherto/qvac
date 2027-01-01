@@ -14,6 +14,15 @@
       "prepare": [
         "@qvac/sdk:build"
       ]
+    },
+    {
+      "id": "http",
+      "adapter": "openapi",
+      "interface": "http-api",
+      "entry": "packages/sdk-tools/src/openai/spec.ts#renderServerSpec",
+      "prepare": [
+        "@qvac/sdk:build"
+      ]
     }
   ],
   "path": "/cli",

@@ -30,6 +30,6 @@ describe('a command line of Commander', () => {
   it('stops with 2 when the entry starts no command line', async () => {
     const root = checkout()
     edit(root, 'packages/tool/src/index.ts', 'program.parse()', '')
-    expect(await command(root, temporary(), '--package', 'tool')).toMatchObject({ code: 2, stderr: expect.stringContaining('does not start a command line') })
+    expect(await command(root, temporary(), '--package', 'tool', '--entry', 'commands')).toMatchObject({ code: 2, stderr: expect.stringContaining('does not start a command line') })
   })
 })
