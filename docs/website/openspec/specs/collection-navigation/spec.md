@@ -42,7 +42,7 @@ The site SHALL present a second level of navigation, below the existing top navb
 #### Scenario: The first navbar keeps its existing items
 
 - **WHEN** a documentation page is rendered
-- **THEN** the existing top navbar still offers the logo linking to the docs home, search, the AI assistant, the For AI entry, the main website link, and the social and repository links
+- **THEN** the existing top navbar still offers the logo linking to the docs home, search, the For AI entry, the main website link, and the social and repository links
 
 ### Requirement: Collection entries share the sidebar's hover and active treatment
 
@@ -300,4 +300,3 @@ The trail SHALL be checked against the rendered HTML, because the rules that sha
 
 - **WHEN** the last entry of a built trail carries a link
 - **THEN** the check fails and names the page
-
