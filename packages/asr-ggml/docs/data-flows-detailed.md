@@ -133,7 +133,7 @@ This flow covers a complete transcription from `run()` through to receiving all 
 
 ```mermaid
 flowchart TB
-    START([Consumer calls run(audioStream)]) --> APPEND_EMPTY
+    START(["Consumer calls run(audioStream)"]) --> APPEND_EMPTY
     APPEND_EMPTY["append({type: 'audio', input: empty Uint8Array})<br/>Opens a new job, returns jobId"]
     APPEND_EMPTY --> CREATE_RESP["_createResponse(jobId)<br/>Creates QvacResponse with cancel/pause/continue handlers"]
     CREATE_RESP --> SPAWN_STREAM["_handleAudioStream(audioStream)<br/>Async: consumes stream in background"]

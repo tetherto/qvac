@@ -303,7 +303,7 @@ sequenceDiagram
 
     AddonJs->>AddonJs: JsInterface.getInstance, getLlamaModel(instance), llamaModel->finetuner().isFinetuneRunning() check
     AddonJs->>LlamaFinetunerCpp: llamaModel->finetuner().requestPause()
-    LlamaFinetunerCpp->>LlamaFinetunerCpp: currentCheckpointState_->pauseRequested.store(true) — only flag set; no llama_opt_request_stop here
+    LlamaFinetunerCpp->>LlamaFinetunerCpp: currentCheckpointState_->pauseRequested.store(true) — only flag set#59; no llama_opt_request_stop here
 
     Note over AddonJs: Always returns Promise (JsAsyncTask::run). If requestPause() returned false (no active state), runs empty task so Promise resolves immediately.
 
@@ -314,8 +314,8 @@ sequenceDiagram
     par scheduler worker thread (finetune job) reacts to pauseRequested when finetuning was running
         LlamaModelCpp->>Helpers: per-batch optEpochCallback observes pauseRequested
         Helpers->>Helpers: tryHandlePauseRequest() → llama_opt_request_stop(ctx)
-        Helpers->>Helpers: savePauseCheckpoint(); set pauseCheckpointSaved, shouldExit, isPaused
-        Helpers->>Helpers: pauseWaitDone=true; pauseDoneCv.notify_all()
+        Helpers->>Helpers: savePauseCheckpoint()#59; set pauseCheckpointSaved, shouldExit, isPaused
+        Helpers->>Helpers: pauseWaitDone=true#59; pauseDoneCv.notify_all()
         LlamaFinetunerCpp->>Queue: queueJobEnded({ op:'finetune', status:'PAUSED', stats? })
         Queue->>LlamaModel: _addonOutputCallback(...) -> _outputCallback(..., 'JobEnded', ...)
         LlamaModel->>LlamaModel: QvacResponse.ended(data)
