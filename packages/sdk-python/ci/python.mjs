@@ -2,13 +2,14 @@
 // sdk-python's PR checks in one .venv from the host's Python 3.10 or newer: typecheck and unit generate the client and
 // check it on every change that reaches this package, and format and lint run only when a pull request changed
 // packages/sdk-python. Generating exports the SDK contract, which needs the SDK installed and @qvac/inference built.
+// The unit tests also kill real workers, which run from the SDK's build.
 // The e2e runs the shared catalog through packages/sdk/ci/e2e.mjs.
 
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ownChanged, prepareSdk } from '../../sdk/ci/clients.mjs'
+import { buildSdk, ownChanged, prepareSdk } from '../../sdk/ci/clients.mjs'
 
 const pkg = fileURLToPath(new URL('..', import.meta.url))
 const run = (cmd, args, env = {}) =>
@@ -58,5 +59,8 @@ if (['format', 'lint', 'typecheck', 'unit'].includes(step)) {
     // mypy cannot follow the package's star re-exports, so names imported from tetherto.qvac_sdk are untyped here.
     run(py, ['-m', 'mypy', 'examples', '--disable-error-code', 'attr-defined'])
   }
-  if (step === 'unit') run(py, ['-m', 'pytest', 'tests/', '-v'])
+  if (step === 'unit') {
+    buildSdk()
+    run(py, ['-m', 'pytest', 'tests/', '-v'])
+  }
 } else throw new Error('usage: python.mjs format | lint | typecheck | unit')

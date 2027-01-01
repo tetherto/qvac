@@ -48,10 +48,22 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
+  OWNER_HANDLE_ID,
   sessionOf,
+  sessionsToRestore,
   type SessionConnection,
   type SessionRecord
 } from '@/client/session-registry'
+import {
+  assertModelRecovered,
+  awaitRecovered,
+  isRecovering,
+  onRecoveryGivenUp,
+  onWorkerLost as recoverWorker,
+  recordCompleted,
+  setSendRestore,
+  stopRecovery
+} from '@/client/recovery'
 import { formatZodError } from '@/utils/zod-error'
 import { z } from 'zod'
 import {
@@ -408,11 +420,40 @@ function invalidateRPCInstance(): void {
   resetConnectionTracking()
 }
 
-// The worker died under the sessions: every handle this process opened is
-// now invalid, and later calls on them fail locally.
-function onWorkerLost(): void {
+// The worker died under the sessions. Unless recovery restores them on a new
+// worker, every handle this process opened is now invalid, and later calls on
+// them fail locally.
+function onWorkerLost(this: AbortSignal | void): void {
   invalidateRPCInstance()
-  endAllSessions('crashed')
+  const reason: unknown = this?.reason
+  // A planned close has stopped the recovery and ended the sessions itself.
+  if (reason instanceof WorkerShutdownError) return endAllSessions('crashed')
+  if (!recoverWorker(reason, sessionsToRestore())) endAllSessions('crashed')
+}
+
+setSendRestore(async function* (request) {
+  yield* streamBase(request, (await getRPCInstance()).rpc)
+})
+onRecoveryGivenUp(() => endAllSessions('crashed'))
+
+/**
+ * While the worker's state is being restored, a call waits for the part it
+ * needs, within its own timeout.
+ */
+async function untilRecovered(request: Request, options: AbortableRPCOptions | undefined) {
+  const waiting = withTimeout(awaitRecovered(request), options?.timeout)
+  const signal = options?.signal
+  if (!signal) return waiting
+  let onAbort = () => {}
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = resolve
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    await Promise.race([waiting, aborted])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
 }
 
 /**
@@ -434,10 +475,22 @@ function stampSession<T extends Request>(request: T, options?: RPCOptions): T | 
   const sessionId = options?.sessionId
   const target = request as { modelId?: string | undefined }
   if (sessionId === undefined) {
+    if (isRecovering()) return stampRecoveredRequest(request, options)
     assertOwnerModelUsable(request)
+    assertModelRecovered(request, OWNER_HANDLE_ID)
     return request
   }
   return stampSessionRequest(request, sessionId, options, target)
+}
+
+async function stampRecoveredRequest<T extends Request>(
+  request: T,
+  options: RPCOptions | undefined
+): Promise<T> {
+  await untilRecovered(request, options)
+  assertOwnerModelUsable(request)
+  assertModelRecovered(request, OWNER_HANDLE_ID)
+  return request
 }
 
 async function stampSessionRequest<T extends Request>(
@@ -450,6 +503,10 @@ async function stampSessionRequest<T extends Request>(
   // worker decides whether that session is open.
   const record = sessionOf(options)
   if (record) await awaitSessionUsable(record, target)
+  if (!record?.connection) {
+    if (isRecovering()) await untilRecovered(request, options)
+    assertModelRecovered(request, sessionId)
+  }
   if (request.type === 'openSession' || request.type === 'closeSession') return request
   return { ...request, sessionId }
 }
@@ -498,7 +555,7 @@ async function getRPCInstance(): Promise<RPCResult> {
   // records connectionMs again as a "first" connection.
   const lifeSignal = getWorkerLifeSignal()
   if (lifeSignal?.aborted) {
-    onWorkerLost()
+    onWorkerLost.call(lifeSignal)
   } else if (lifeSignal) {
     lifeSignal.addEventListener('abort', onWorkerLost, {
       once: true
@@ -552,10 +609,11 @@ export async function send<T extends Request>(
     rpc ?? connectedSession(options)?.connection?.rpc
   )
 
-  if (!ctx.profilingEnabled) {
-    return sendBase(request, ctx.rpc, options, ctx.signalDisable)
-  }
-  return sendProfiled(request, ctx.rpc, options)
+  const response = ctx.profilingEnabled
+    ? await sendProfiled(request, ctx.rpc, options)
+    : await sendBase(request, ctx.rpc, options, ctx.signalDisable)
+  if (!connectedSession(options)) recordCompleted(request, response)
+  return response
 }
 
 async function sendBase<T extends Request>(
@@ -665,11 +723,15 @@ export async function* stream<T extends Request>(
   )
   if (options.signal?.aborted) return
 
-  if (!ctx.profilingEnabled) {
-    yield* streamBase(request, ctx.rpc, options, ctx.signalDisable)
-    return
+  let last: Response | undefined
+  const responses = ctx.profilingEnabled
+    ? streamProfiled(request, ctx.rpc, options)
+    : streamBase(request, ctx.rpc, options, ctx.signalDisable)
+  for await (const response of responses) {
+    last = response
+    yield response
   }
-  yield* streamProfiled(request, ctx.rpc, options)
+  if (!options.signal?.aborted && !connectedSession(options)) recordCompleted(request, last)
 }
 
 async function* streamBase<T extends Request>(
@@ -1069,6 +1131,7 @@ async function duplexProfiled<T extends Request>(
 
 /** Owner shutdown. Every session handle opened on this runtime ends with it. */
 export async function close() {
+  stopRecovery(new WorkerShutdownError())
   endAllSessions('shutdown')
   if (closePromise) return closePromise
   if (!rpcInstance && !getWorkerLifeSignal()) {

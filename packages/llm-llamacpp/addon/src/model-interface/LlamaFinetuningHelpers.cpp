@@ -278,7 +278,10 @@ findLatestPauseCheckpoint(const std::filesystem::path& checkpointDir) {
       const std::string stepStr = dirName.substr(prefix.size());
       try {
         int64_t step = std::stoll(stepStr);
-        if (step > latestStep) {
+        // Written last: a folder without it was left by a process killed while
+        // it saved, and an older complete checkpoint must be found instead.
+        if (step > latestStep &&
+            std::filesystem::exists(entry.path() / "metadata.txt")) {
           latestStep = step;
           latestPath = entry.path();
         }

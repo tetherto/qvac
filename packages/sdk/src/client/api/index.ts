@@ -60,6 +60,7 @@ export {
   type SessionAccess
 } from './mint-session-token'
 export { getSessionUsage, type SessionUsageReport } from './get-session-usage'
+export { getLastRuntimeExit } from './get-last-runtime-exit'
 export { setHuggingFaceToken } from './set-hugging-face-token'
 export { vla, vlaHparams, vlaSetEmbodiment } from './vla'
 export {

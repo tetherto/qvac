@@ -1,6 +1,7 @@
 import { requestParent, type PluginHandlerContext } from '@/schemas/plugin'
 import type LlmLlamacpp from '@qvac/llm-llamacpp'
 import fs from 'bare-fs'
+import path from 'bare-path'
 import { getModel, type AnyModel } from '@/runtime/model-registry'
 import type {
   FinetuneRunParams,
@@ -19,6 +20,9 @@ import { OWNER_SESSION_ID, resolveSessionId } from '@/runtime/session-id'
 import { getEngineLogger } from '@/logging/index'
 
 const PAUSE_CHECKPOINT_PREFIX = 'pause_checkpoint_step_'
+// Written last, so a folder without one was left by a process killed while it
+// saved. The browser build keeps the files one level down and has its own marker.
+const CHECKPOINT_END_FILES = ['metadata.txt', '.qvac-complete']
 
 type FinetuneOptions = FinetuneRunParams['options']
 
@@ -175,12 +179,20 @@ export async function getFinetuneStateFromCheckpoints(
   }
 
   for (const entry of entries) {
-    if (typeof entry === 'string' && entry.startsWith(PAUSE_CHECKPOINT_PREFIX)) {
-      return 'PAUSED'
-    }
+    if (typeof entry !== 'string' || !entry.startsWith(PAUSE_CHECKPOINT_PREFIX)) continue
+    if (await isCompleteCheckpoint(path.join(checkpointDirectory, entry))) return 'PAUSED'
   }
 
   return 'IDLE'
+}
+
+async function isCompleteCheckpoint(directory: string): Promise<boolean> {
+  try {
+    const files = (await fs.promises.readdir(directory)) as string[]
+    return CHECKPOINT_END_FILES.some((file) => files.includes(file))
+  } catch {
+    return false
+  }
 }
 
 async function validateExplicitFinetuneOperation(request: FinetuneRunRequest) {

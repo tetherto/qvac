@@ -2,7 +2,7 @@
 // The SDK's browser worker started for real, as a consumer gets it: this build's tarball with the in-repo
 // @qvac/inference, @qvac/llm-llamacpp from npm at the version the SDK declares, a Vite production build of a page that
 // imports @qvac/sdk, and that build served as built to headless Chrome. It checks the worker starts and answers, then
-// closes and restarts; no model runs. Run by the sdk's test:unit after its build, in temporary directories only.
+// closes and restarts, and is replaced with its session after a crash; no model runs. Run by the sdk's test:unit after its build, in temporary directories only.
 // CHROME_PATH names the browser when it is not at a standard path. Without one it fails in CI and is skipped elsewhere.
 
 import {
@@ -107,6 +107,7 @@ writeFileSync(
   join(app, 'index.html'),
   '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><script type="module" src="/main.js"></script>\n'
 )
+const CRASH = 'crash made by the smoke'
 // A well-formed session descriptor; nothing listens at its address.
 const DESCRIPTOR =
   'qvac-session-1:7b2261646472657373223a222f746d702f71652f343332312ec3a9616263222c22746f6b656e223a2230303031303230333034303530363037303830393061306230633064306530663130313131323133313431353136313731383139316131623163316431653166222c2272756e74696d654964223a2230313233343536373839616263646566227d'
@@ -115,9 +116,11 @@ writeFileSync(
   `import {
   close,
   connectSession,
+  getLastRuntimeExit,
   getReadiness,
   mintSessionToken,
   mountBrowserFile,
+  openSession,
   SessionConnectUnavailableError,
   SessionEndpointUnavailableError
 } from '@qvac/sdk'
@@ -131,6 +134,15 @@ async function refusal(call, expected) {
   }
 }
 
+// The browser reports a crashed worker with this event; the SDK then ends it and starts another.
+async function crash() {
+  const session = openSession({ name: 'kept' })
+  const lost = (await session.getReadiness()).runtime
+  window.smokeWorkers.at(-1).dispatchEvent(new ErrorEvent('error', { message: ${JSON.stringify(CRASH)} }))
+  const replacement = (await session.getReadiness()).runtime
+  return { lost, replacement, exit: await getLastRuntimeExit() }
+}
+
 async function smoke() {
   const before = (await getReadiness()).runtime
   const mounted = await mountBrowserFile(new File(['GGUF'], 'tiny.gguf'))
@@ -138,8 +150,9 @@ async function smoke() {
   const mint = await refusal(() => mintSessionToken({ grant: [] }), SessionEndpointUnavailableError)
   await close()
   const after = (await getReadiness()).runtime
+  const crashed = await crash()
   await close()
-  return { before, mounted, connect, mint, after }
+  return { before, mounted, connect, mint, after, crashed }
 }
 
 smoke().then(
@@ -200,19 +213,22 @@ try {
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
   // The SDK handles a worker's error events and prevents their default, so they never
   // reach pageerror: record every one the page's workers fire, as they are constructed.
-  await page.addInitScript(() => {
+  await page.addInitScript((crash) => {
     const errors = (globalThis.smokeWorkerErrors = [])
+    globalThis.smokeWorkers = []
     const PageWorker = globalThis.Worker
     globalThis.Worker = class extends PageWorker {
       constructor(...args) {
         super(...args)
-        this.addEventListener('error', (event) =>
+        globalThis.smokeWorkers.push(this)
+        this.addEventListener('error', (event) => {
+          if (event.message === crash) return
           errors.push(`worker error: ${event.message || event.error?.message || 'failed to load'}`)
-        )
+        })
         this.addEventListener('messageerror', () => errors.push('worker messageerror'))
       }
     }
-  })
+  }, CRASH)
   page.on('console', (message) =>
     console.log(`browser smoke [${message.type()}] ${message.text()}`)
   )
@@ -225,7 +241,7 @@ try {
   if (!outcome.ok) {
     problems.push(`smoke failed: ${outcome.error}`)
   } else {
-    const { before, mounted, connect, mint, after } = outcome.result
+    const { before, mounted, connect, mint, after, crashed } = outcome.result
     console.log(`browser smoke: ${JSON.stringify(outcome.result)}`)
     if (before.state !== 'active') {
       problems.push(`runtime before close is ${before.state}, not active`)
@@ -233,6 +249,12 @@ try {
     if (after.state !== 'active') problems.push(`runtime after close is ${after.state}, not active`)
     if (!before.runtimeId || !after.runtimeId || before.runtimeId === after.runtimeId) {
       problems.push('the runtime after close has the same runtimeId: no new worker started')
+    }
+    if (crashed.replacement.runtimeId === crashed.lost.runtimeId) {
+      problems.push('the session is still on the crashed runtime: no new worker started')
+    }
+    if (crashed.exit?.reason !== 'unknown') {
+      problems.push(`the crashed run is reported as ${JSON.stringify(crashed.exit)}, not unknown`)
     }
     if (!mounted.startsWith('/.qvac/mounted/')) {
       problems.push(`mount path ${mounted} is outside /.qvac/mounted/`)
@@ -261,4 +283,6 @@ if (problems.length > 0) {
   for (const problem of problems) console.log(`::error::${problem}`)
   process.exit(1)
 }
-console.log('::notice::browser smoke: the worker started, answered, closed and started again')
+console.log(
+  '::notice::browser smoke: the worker started, answered, closed, started again and was replaced after a crash'
+)

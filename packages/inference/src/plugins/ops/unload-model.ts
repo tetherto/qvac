@@ -16,6 +16,7 @@ import {
 } from '@/utils/cache/paths'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
 import { markModelUnloaded, markModelUnloading } from '@/runtime/readiness'
+import { recordModelRemoved } from '@/runtime/run-record'
 import { releaseModelFileHolds } from '@/runtime/model-file-holds'
 import {
   claimModelsForCleanup,
@@ -86,6 +87,7 @@ async function unloadModelLocked(params: UnloadModelParams): Promise<UnloadModel
       releaseModelFileHolds(modelId)
       // The model is unregistered either way, so a failed native unload is reported unloaded too.
       markModelUnloaded(modelId, entry.local.modelType)
+      recordModelRemoved(modelId)
     }
 
     if (clearStorage && entry.local.path) {

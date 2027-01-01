@@ -7,6 +7,7 @@ import { getAppFolderName } from '@/utils/cache/layout'
 import { getConfig, getConfiguredCacheDir } from '@/runtime/state'
 import { getEngineLogger } from '@/logging/index'
 import { CleanupStorageFailedError } from '@/errors/index'
+import { isEndedRun, startRunRecord } from '@/runtime/run-record'
 
 const logger = getEngineLogger()
 
@@ -22,6 +23,7 @@ export const DEFAULT_APP_NAME = 'default'
 
 const APP_INFO_FILE = 'app.json'
 const RUN_LOCK_FILE = '.lock'
+const RUN_RECORD_FILE = 'run.json'
 const APP_LOCK_DIR = '.locks'
 const MAX_RUN_SLOTS = 1024
 // Engines in one process share the pid, so the pid alone does not keep their names apart.
@@ -129,6 +131,11 @@ export function getRunDir(): string {
   return slot.dir
 }
 
+/** Take the run folder now, for engine startup. */
+export async function takeRunDir(): Promise<void> {
+  getRunDir()
+}
+
 /** A subfolder of this process's run folder, created if missing. */
 export function getRunPath(...subPaths: string[]): string {
   const dir = path.join(getRunDir(), ...subPaths)
@@ -194,7 +201,7 @@ function takeRunSlot(appDir: string): RunSlot {
   try {
     const runRoot = path.join(appDir, 'run')
     fs.mkdirSync(runRoot, { recursive: true })
-    for (let index = 0; index < MAX_RUN_SLOTS; index++) {
+    for (const index of runSlotOrder(appDir)) {
       const dir = path.join(runRoot, String(index))
       fs.mkdirSync(dir, { recursive: true })
       const lockFile = path.join(dir, RUN_LOCK_FILE)
@@ -230,6 +237,18 @@ function takeRunSlot(appDir: string): RunSlot {
   }
 }
 
+// The folder of the process this one replaces comes first: its record says how
+// that process ended, and its stores are the ones to go on with.
+function* runSlotOrder(appDir: string): Generator<number> {
+  const replaced = listRunDirs(appDir)
+    .filter((dir) => isEndedRun(path.join(dir, RUN_RECORD_FILE)))
+    .map((dir) => Number(path.basename(dir)))
+  yield* replaced
+  for (let index = 0; index < MAX_RUN_SLOTS; index++) {
+    if (!replaced.includes(index)) yield index
+  }
+}
+
 function onRunSlotTaken(taken: RunSlot): void {
   // Scene packs belong to the session that wrote them, and any left here were
   // left by a process that ended without unloading.
@@ -244,6 +263,7 @@ function onRunSlotTaken(taken: RunSlot): void {
       ...(modelsDirs.size > 0 && { modelsDirs: [...modelsDirs] })
     }
   })
+  startRunRecord(path.join(taken.dir, RUN_RECORD_FILE))
   logger.debug(`Using run folder ${taken.dir}`)
 }
 

@@ -20,6 +20,7 @@ import {
 import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { withModelWorkLock } from '@/runtime/model-work-lock'
 import { markModelReady } from '@/runtime/readiness'
+import { recordModelLoading, recordModelReady, recordModelRemoved } from '@/runtime/run-record'
 import {
   startLogBuffering,
   stopLogBufferingWithTimeout,
@@ -68,7 +69,18 @@ export async function loadModel(
   options?: LoadModelOptions
 ): Promise<LoadModelResult> {
   const parsed = loadModelServerParamsSchema.parse(params)
-  return withModelWorkLock(parsed.modelId, () => loadModelLocked(parsed, options), options?.request)
+  return withModelWorkLock(
+    parsed.modelId,
+    async () => {
+      try {
+        return await loadModelLocked(parsed, options)
+      } catch (error) {
+        if (!isModelLoaded(parsed.modelId)) recordModelRemoved(parsed.modelId)
+        throw error
+      }
+    },
+    options?.request
+  )
 }
 
 async function loadModelLocked(
@@ -137,6 +149,9 @@ async function loadModelLocked(
       throw new ModelFileLocateFailedError(modelType, modelPath, error)
     }
   }
+
+  // The fit check also runs native code, so the record precedes it.
+  await recordModelLoading(modelId, modelType, modelName)
 
   // Runs after config resolution and path validation so it sees the same state
   // the real load uses, and before `createModel()` so it never competes with
@@ -238,6 +253,7 @@ async function loadModelLocked(
       sessionId
     )
     markModelReady(modelId)
+    recordModelReady(modelId)
 
     const loadResult: LoadModelResult =
       modelInitializationTimeMs !== undefined ? { timing: { modelInitializationTimeMs } } : {}

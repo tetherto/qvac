@@ -44,6 +44,13 @@ export function prepareSdk(env = process.env) {
   run('git', ['checkout', '--', 'package.json'], SDK)
 }
 
+// In CI, the SDK's own build, for tests that start a worker from it.
+export function buildSdk(env = process.env) {
+  if (!env.CI || existsSync(join(SDK, 'dist/src/worker/start.js'))) return
+  run(join(SDK, 'node_modules/.bin/tsc'), ['--project', 'tsconfig.json'], SDK)
+  run('npm', ['run', 'postcompile:aliases'], SDK)
+}
+
 if (argv[1] === fileURLToPath(import.meta.url)) {
   if (argv[2] !== 'prepare-sdk') throw new Error('usage: clients.mjs prepare-sdk')
   prepareSdk()

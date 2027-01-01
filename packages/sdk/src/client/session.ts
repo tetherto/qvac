@@ -176,17 +176,22 @@ export function openSession(options: OpenSessionOptions = {}): QvacSession {
   const sessionId = generateClientRequestId()
   const name = options.name
   const grant = options.grant ? [...options.grant] : undefined
-  const opened = sendOpenSession({
+  const request: OpenSessionRequest = {
     type: 'openSession',
     sessionId,
     ...(name && { name }),
     ...(grant && { grant }),
     ...(options.limits && { limits: { ...options.limits } })
-  })
+  }
+  const opened = sendOpenSession(request)
   // Later calls surface the failure themselves; an unobserved rejection here
   // must not crash the host.
   opened.catch(() => {})
-  return createSessionHandle(createSessionRecord(sessionId, opened), name, grant)
+  return createSessionHandle(
+    createSessionRecord(sessionId, opened, undefined, request),
+    name,
+    grant
+  )
 }
 
 async function sendOpenSession(request: OpenSessionRequest): Promise<void> {

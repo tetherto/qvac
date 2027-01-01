@@ -12,6 +12,11 @@ import kotlin.concurrent.Volatile
  * The owner of a runtime. Besides every operation a [QvacSession] may call,
  * it opens sessions, calls the operations that change the runtime for every
  * session, and shuts the runtime down with [close].
+ *
+ * When the worker is lost, a transport with a [QvacTransport.replacement] gets
+ * another one, and the client opens its sessions and loads its models again.
+ * Calls in flight fail and are not sent again. After three losses in a row with
+ * no completed request between them the client ends; connect a new one.
  */
 open class QvacClient private constructor(
     private val ownerModels: OwnerModelTransport,
@@ -20,7 +25,7 @@ open class QvacClient private constructor(
     constructor(
         transport: QvacTransport,
         json: Json = defaultClientJson,
-    ) : this(OwnerModelTransport(transport), json)
+    ) : this(OwnerModelTransport(if (transport.replacement == null) transport else RecoveringTransport(transport)), json)
 
     /** The transport a session handle wraps; see [openSession]. */
     internal val transportForSessions: QvacTransport get() = ownerModels

@@ -723,8 +723,10 @@ async function downloadVerifyAndPublish(
   await verifyHttpModelFile(url, partialPath, meta.hubSha256, requireChecksum, hooks, appChecksum)
   // Unchecked sources can end early without an error, so the size must match too.
   const { size } = await fsPromises.stat(partialPath)
-  await publishDownload(finalPath)
+  // Before the publish: a process killed between the two would leave a whole
+  // file that is downloaded again, or refused offline.
   if (size === meta.totalBytes) await markDownloadComplete(finalPath, size)
+  await publishDownload(finalPath)
 }
 
 export interface HttpFileDownloadOptions {

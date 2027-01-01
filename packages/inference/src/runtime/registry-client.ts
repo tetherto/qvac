@@ -1,6 +1,7 @@
 import type { AbortSignal } from 'bare-abort-controller'
 import { QVACRegistryClient } from '@qvac/registry-client'
 import { getRunPath } from '@/runtime/app-storage'
+import { openRepairingStore } from '@/runtime/store-repair'
 import {
   getLifecycleState,
   onResume,
@@ -150,20 +151,7 @@ function untilAborted<T>(
 async function openStore(): Promise<OpenStore> {
   const storage = getRunPath('registry-corestore', DEFAULT_REGISTRY_CORE_KEY)
   logger.info('🔗 Creating new registry client...')
-  // The client prints its log straight to the console, so it follows the
-  // engine's console setting.
-  const client = new QVACRegistryClient({
-    registryCoreKey: DEFAULT_REGISTRY_CORE_KEY,
-    storage,
-    corestoreOpts: { wait: false },
-    logger: { enabled: getConfig().loggerConsoleOutput === true }
-  })
-  try {
-    await client.ready()
-  } catch (error) {
-    await releaseHandles(client)
-    throw error
-  }
+  const client = await openRepairingStore(storage, () => openClient(storage))
 
   const lifecycle: SuspendableStore = {
     suspend: () => client.suspend(),
@@ -182,6 +170,24 @@ async function openStore(): Promise<OpenStore> {
   scheduleIdleClose()
   logger.info('✅ Registry client ready')
   return store
+}
+
+async function openClient(storage: string): Promise<QVACRegistryClient> {
+  // The client prints its log straight to the console, so it follows the
+  // engine's console setting.
+  const client = new QVACRegistryClient({
+    registryCoreKey: DEFAULT_REGISTRY_CORE_KEY,
+    storage,
+    corestoreOpts: { wait: false },
+    logger: { enabled: getConfig().loggerConsoleOutput === true }
+  })
+  try {
+    await client.ready()
+  } catch (error) {
+    await releaseHandles(client)
+    throw error
+  }
+  return client
 }
 
 // A store registered during a transition may have missed it: a suspend that

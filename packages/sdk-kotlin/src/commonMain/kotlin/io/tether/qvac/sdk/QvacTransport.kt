@@ -17,6 +17,14 @@ interface QvacTransport {
     val lost: Deferred<Unit>?
         get() = null
 
+    /**
+     * Starts the worker that replaces this one after it was lost. [QvacClient]
+     * then restores the sessions and models on it. Null when the loss ends the
+     * client.
+     */
+    val replacement: (suspend () -> QvacTransport)?
+        get() = null
+
     suspend fun call(payload: JsonObject): JsonObject
 
     fun stream(payload: JsonObject): Flow<JsonObject>

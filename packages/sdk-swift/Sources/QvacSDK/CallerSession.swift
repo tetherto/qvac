@@ -290,20 +290,25 @@ struct SessionTransport: QvacTransport {
     /// `unloadModel` reply that released the lease drops it. A load with
     /// progress sends that reply as its last frame.
     private func track(_ request: [String: JSONValue], _ reply: Data) {
-        guard let type = request["type"]?.stringValue,
-            case .object(let response)? = try? JSONDecoder().decode(JSONValue.self, from: reply),
-            response["type"]?.stringValue == type,
-            response["success"] != .bool(false)
+        guard case .object(let response)? = try? JSONDecoder().decode(JSONValue.self, from: reply),
+            let (modelId, held) = heldModelChange(request, response)
         else { return }
-        switch type {
-        case "loadModel":
-            if let modelId = response["modelId"]?.stringValue { state.record(modelId, held: true) }
-        case "unloadModel":
-            if response["released"] != .bool(false), let modelId = request["modelId"]?.stringValue {
-                state.record(modelId, held: false)
-            }
-        default:
-            break
-        }
+        state.record(modelId, held: held)
+    }
+}
+
+/// The model a reply to `request` made its caller hold (true) or release
+/// (false), or nil for any other reply.
+func heldModelChange(_ request: [String: JSONValue], _ response: [String: JSONValue]) -> (String, Bool)? {
+    guard let type = request["type"]?.stringValue, response["type"]?.stringValue == type,
+        response["success"] != .bool(false)
+    else { return nil }
+    switch type {
+    case "loadModel":
+        return response["modelId"]?.stringValue.map { ($0, true) }
+    case "unloadModel" where response["released"] != .bool(false):
+        return request["modelId"]?.stringValue.map { ($0, false) }
+    default:
+        return nil
     }
 }

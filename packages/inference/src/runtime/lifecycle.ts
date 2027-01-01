@@ -20,6 +20,8 @@ import { clearSessionTokens } from '@/runtime/session-tokens'
 import { setHuggingFaceToken } from '@/runtime/hub-token'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { releaseRunSlot } from '@/runtime/app-storage'
+import { clearUnrestoredModels } from '@/runtime/unrestored-models'
+import { endRunRecord } from '@/runtime/run-record'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
 
@@ -90,6 +92,7 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
     // Before the first await: a handle's close() made once shutdown has begun
     // is refused, instead of starting a runtime to close a session it never had.
     endAllInProcessSessions()
+    clearUnrestoredModels()
     setRegistryShuttingDown(true)
     destroyResourceCollector()
     // Callers in other processes lose their connection before their sessions
@@ -145,6 +148,7 @@ export async function cleanupForTerminate(): Promise<void> {
     logger.error('❌ Error during pre-terminate cleanup:', error)
     throw error
   } finally {
+    await endRunRecord()
     // The run folder's lock descriptors outlive the isolate; a next one in this
     // process needs them free, even when a model failed to unload.
     releaseRunSlot()
@@ -178,6 +182,7 @@ export async function close(options: CloseOptions = {}): Promise<void> {
     // A model kept after a failed unload keeps its process's cache and its
     // app's storage until a later close unloads it.
     if (!kept) {
+      await endRunRecord()
       releaseCacheLock()
       releaseRunSlot()
     }

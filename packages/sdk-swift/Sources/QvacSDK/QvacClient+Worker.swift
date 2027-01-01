@@ -49,6 +49,8 @@ extension QvacClient {
 
     /// Connects to a worker started by `start()` of a `bundleSdk` bundle
     /// (target `bare-kit`, language `swift`) and sends it its configuration.
+    /// The client does not replace this worker when it ends: start and connect
+    /// another one.
     ///
     /// - Parameters:
     ///   - ipc: The `ipc` of the started worker.

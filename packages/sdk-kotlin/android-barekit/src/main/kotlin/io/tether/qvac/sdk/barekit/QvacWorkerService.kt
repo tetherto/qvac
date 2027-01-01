@@ -3,6 +3,7 @@ package io.tether.qvac.sdk.barekit
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.os.Process
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,10 @@ class QvacWorkerService : Service() {
         explicitNulls = false
     }
     private val worker = CompletableDeferred<AndroidBareKitTransport>()
+
+    @Volatile
+    private var stopping = false
+
     private class DuplexInput {
         val channel = Channel<ByteArray>(capacity = 8)
         lateinit var job: Job
@@ -106,6 +111,7 @@ class QvacWorkerService : Service() {
         }
 
         override fun close() {
+            stopping = true
             streamJobs.values.forEach(Job::cancel)
             duplexInputs.values.forEach(DuplexInput::cancel)
             serviceScope.launch {
@@ -179,13 +185,24 @@ class QvacWorkerService : Service() {
         serviceScope.launch {
             runCatching {
                 AndroidBareKitTransport.connect(applicationContext)
-            }.onSuccess(worker::complete).onFailure(worker::completeExceptionally)
+            }.onSuccess { transport ->
+                worker.complete(transport)
+                endProcessWithWorker(transport)
+            }.onFailure(worker::completeExceptionally)
         }
+    }
+
+    // The client only sees this process end. A worker that ended on its own left it
+    // running, and may have left addon state that a next worker could crash on.
+    private suspend fun endProcessWithWorker(transport: AndroidBareKitTransport) {
+        transport.lost.await()
+        if (!stopping) Process.killProcess(Process.myPid())
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        stopping = true
         streamJobs.values.forEach(Job::cancel)
         streamJobs.clear()
         duplexInputs.values.forEach(DuplexInput::cancel)

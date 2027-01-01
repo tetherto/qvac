@@ -143,7 +143,7 @@ await setHuggingFaceToken(null); // clear it
 A download with the token resumes, retries and is verified against the Hub's SHA-256 like any other Hugging Face download, and the file is cached under the same path as without a token.
 
 - **Where the token goes.** The runtime sends it only to `https://huggingface.co`, and only after that host answered a request without it with HTTP 401 or 403. Public files are fetched with no credential. The host the Hub redirects the download to never receives the token, and neither does any other host. An `hf.co` link redirects to `huggingface.co`, where the same rule applies.
-- **Where it is kept.** The runtime holds the token in memory until it closes. It is not written to the cache, to logs, to errors or to progress events. Set it again after a new runtime starts, including one that replaces a crashed worker.
+- **Where it is kept.** The runtime holds the token in memory until it closes. It is not written to the cache, to logs, to errors or to progress events. Set it again after a new runtime starts. A worker that [replaces a crashed one](/sdk/runtime/readiness#crash-recovery) gets it from the SDK.
 - **Who may set it.** Only the runtime owner. A [session](/sdk/runtime/sessions) has no method for it and the worker refuses the request from one with `OwnerOnlyError`. A session that may load or download models downloads with the owner's token, but cannot read or change it.
 
 `loadModel()` and `downloadAsset()` reject with a typed error when the Hub refuses a file:

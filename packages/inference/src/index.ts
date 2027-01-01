@@ -83,6 +83,7 @@ export {
   type SessionTokenOptions,
   type SessionAccess,
   getSessionUsage,
+  getLastRuntimeExit,
   setHuggingFaceToken,
   type SessionUsageReport,
   openSession,

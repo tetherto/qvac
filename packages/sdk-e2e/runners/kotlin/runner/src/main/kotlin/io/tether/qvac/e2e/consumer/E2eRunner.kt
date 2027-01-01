@@ -1,5 +1,6 @@
 package io.tether.qvac.e2e.consumer
 
+import io.tether.qvac.e2e.runner.Body
 import io.tether.qvac.e2e.runner.BodyContext
 import io.tether.qvac.e2e.runner.Calls
 import io.tether.qvac.e2e.runner.IMPERATIVE
@@ -39,6 +40,8 @@ class Runtime(
 class E2eRunner(
     private val start: suspend () -> Runtime,
     private val log: (String) -> Unit,
+    /** Bodies that need this host, on top of [IMPERATIVE]. */
+    private val hostBodies: Map<String, Body> = emptyMap(),
 ) : TestRunner {
     private var started: Runtime? = null
 
@@ -96,7 +99,8 @@ class E2eRunner(
         if (steps.isEmpty()) {
             // A test without a declarative body is written per client.
             val testId = definition["testId"].toString()
-            val body = IMPERATIVE[testId]
+            val body = hostBodies[testId]
+                ?: IMPERATIVE[testId]
                 ?: return StepResult.incomplete("$testId carries no steps and this client has no body for it")
             val runtime = runtime()
             return try {

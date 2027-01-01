@@ -26,6 +26,24 @@ function exitOf(cause: unknown) {
   }
 }
 
+// SIGKILL is not one: the system sends it to free memory, and a user can send it too.
+const FAULT_SIGNALS: ReadonlySet<string> = new Set([
+  'SIGABRT',
+  'SIGBUS',
+  'SIGFPE',
+  'SIGILL',
+  'SIGSEGV',
+  'SIGTRAP'
+])
+// Windows reports a fault as its NTSTATUS error code, 0xC0000000 and above.
+const WINDOWS_FAULT_CODE = 0xc0000000
+
+/** Whether the worker process ended on a native fault. */
+export function endedOnFault(error: WorkerCrashedError): boolean {
+  if (error.exitSignal !== null) return FAULT_SIGNALS.has(error.exitSignal)
+  return error.exitCode !== null && error.exitCode >>> 0 >= WINDOWS_FAULT_CODE
+}
+
 export function workerCrashed(cause: unknown, recoverable = true): WorkerCrashedError {
   const { exitCode, exitSignal } = exitOf(cause)
   return new WorkerCrashedError(exitCode, exitSignal, cause, recoverable)

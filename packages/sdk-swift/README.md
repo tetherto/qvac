@@ -313,8 +313,19 @@ one case per variant. They also decode from their JSON.
 - `QvacSessionClosedError`, `QvacModelHandleInvalidatedError` and
   `QvacOwnerOnlyError` are calls a caller session refuses before sending them.
 
-An uncaught error inside the worker ends only the worker. A crash in
-native code, or the system ending the app for memory, ends the app with it.
+An uncaught JavaScript error inside the worker ends only the worker. A client from
+`start` or `with` then starts another worker, opens its sessions again and loads
+its models again. Calls in flight fail and are not sent again. Set `recovery` to
+`manual` in `config` to turn this off. After three losses with no completed
+request in between, the client ends: start a new one. A client from
+`connect(ipc:worklet:)` does not replace its worker, because the app started it.
+
+A worker that stops before its cleanup finished cannot be replaced: starting one
+throws `QvacWorkerError` with code `WORKER_UNCLEAN_STOP` until the app is relaunched.
+
+A crash in native code, or the system ending the app for memory, ends the app with
+the worker. On the next launch, `client.getLastRuntimeExit()` tells how the
+previous run ended and which models it had loaded.
 
 ## iOS example
 

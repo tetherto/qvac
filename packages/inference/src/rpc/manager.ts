@@ -60,7 +60,8 @@ export function createRpcServerManager(deps: RpcServerDependencies) {
 
   async function startOwned(
     options: StartRpcServerOptions,
-    ctx: RequestContext
+    ctx: RequestContext,
+    serverId: string
   ): Promise<RpcServerInfo> {
     throwIfAborted(ctx.signal)
     if (
@@ -73,7 +74,6 @@ export function createRpcServerManager(deps: RpcServerDependencies) {
     }
     await using scope = createDisposableScope()
     const handle = await deps.start(options)
-    const serverId = generateRandomRequestId()
     const entry: OwnedServer = { handle, active: false }
     servers.set(serverId, entry)
     let transferred = false
@@ -94,9 +94,13 @@ export function createRpcServerManager(deps: RpcServerDependencies) {
     return { serverId, url: handle.url, rdmaCapable: handle.rdmaCapable }
   }
 
-  function start(options: StartRpcServerOptions, ctx: RequestContext): Promise<RpcServerInfo> {
+  function start(
+    options: StartRpcServerOptions,
+    ctx: RequestContext,
+    serverId = generateRandomRequestId()
+  ): Promise<RpcServerInfo> {
     if (closing) return Promise.reject(new Error('RPC server manager is closing'))
-    const task = startOwned(options, ctx)
+    const task = startOwned(options, ctx, serverId)
     starts.add(task)
     void task.then(
       () => starts.delete(task),

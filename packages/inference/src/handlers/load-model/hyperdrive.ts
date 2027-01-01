@@ -8,6 +8,7 @@ import type { Entry } from 'hyperdrive'
 import { type Readable, type Writable } from 'bare-stream'
 import type { AbortSignal } from 'bare-abort-controller'
 import { getRunPath } from '@/runtime/app-storage'
+import { openRepairingStore } from '@/runtime/store-repair'
 import {
   getModelsCacheDir,
   generateShortHash,
@@ -75,12 +76,22 @@ function getCorestoreDir(hyperdriveKey: string): string {
   return getRunPath('corestore', hyperdriveKey)
 }
 
+async function openCorestore(corestoreDir: string): Promise<Corestore> {
+  const corestore = new Corestore(corestoreDir)
+  try {
+    await corestore.ready()
+  } catch (error) {
+    await corestore.close().catch(() => {})
+    throw error
+  }
+  return corestore
+}
+
 async function setupHyperdrive(
   hyperdriveKey: string,
   corestoreDir: string
 ): Promise<HyperdriveSetup> {
-  const corestore = new Corestore(corestoreDir)
-  await corestore.ready()
+  const corestore = await openRepairingStore(corestoreDir, () => openCorestore(corestoreDir))
 
   const drive = new Hyperdrive(corestore, Buffer.from(hyperdriveKey, 'hex'))
   await drive.ready()

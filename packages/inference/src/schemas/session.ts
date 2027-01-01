@@ -77,7 +77,8 @@ export const closeSessionResponseSchema = z.object({
  * Operations only the owner may call. Most change the shared runtime for
  * every session: pausing and resuming it, deleting its model storage,
  * starting or stopping its RPC servers, and issuing tokens that open sessions
- * on it. The usage report changes nothing but describes every session's work.
+ * on it. The usage report and the last exit change nothing but describe every
+ * session's work.
  * A session that calls one is refused with `OwnerOnlyError` before the
  * handler runs. The SDK contract marks them, with session management, as
  * owner-only, so generated clients leave them off a session handle.
@@ -91,6 +92,8 @@ export const OWNER_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
   'stopRpcServer',
   'mintSessionToken',
   'getSessionUsage',
+  'getLastRuntimeExit',
+  'restore',
   'setHuggingFaceToken'
 ])
 

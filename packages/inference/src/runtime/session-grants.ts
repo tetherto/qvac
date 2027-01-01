@@ -93,6 +93,8 @@ const GRANT_RULES = {
   stopRpcServer: 'ownerOnly',
   mintSessionToken: 'ownerOnly',
   getSessionUsage: 'ownerOnly',
+  getLastRuntimeExit: 'ownerOnly',
+  restore: 'ownerOnly',
   setHuggingFaceToken: 'ownerOnly'
 } as const satisfies Record<RequestType, GrantRule>
 

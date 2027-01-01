@@ -26,7 +26,7 @@ import {
 } from '@/utils/errors-client'
 import { assertModelSrcMatchesModelType } from '@/utils/load-model-validation'
 import { parseClientInput } from '@/client/parse-input'
-import { getClientLogger } from '@/logging'
+import { getClientLogger, type Logger } from '@/logging'
 import { decoratePromise } from '@/utils/decorate-promise'
 import { generateClientRequestId } from '@/client/api/client-request-id'
 import { recordHeldModel } from '@/client/session-registry'
@@ -334,6 +334,14 @@ async function runLoadModel(
     ? undefined
     : (resolvedOptions['onProgress'] as LoadModelOptions['onProgress'])
 
+  const loaded = (modelId: string): string => {
+    // Started in the background: a log stream that fails must not fail the load.
+    const startLogger = modelLogger && (() => startModelLogger(modelId, modelLogger, rpcOptions))
+    recordHeldModel(rpcOptions, modelId, request, startLogger)
+    startLogger?.()
+    return modelId
+  }
+
   if (onProgress) {
     // Use streaming for progress updates
     for await (const response of stream(request, rpcOptions)) {
@@ -344,19 +352,7 @@ async function runLoadModel(
           throw new ModelLoadFailedError(response.error)
         }
 
-        const modelId = response.modelId!
-        recordHeldModel(rpcOptions, modelId)
-
-        // Start logging stream in the background if logger is provided, catch to avoid failing the entire loadModel operation
-        if (modelLogger) {
-          try {
-            startLoggingStreamForModel(modelId, modelLogger, rpcOptions)
-          } catch (error) {
-            logger.warn(`Failed to start logging stream for model ${modelId}:`, error)
-          }
-        }
-
-        return modelId
+        return loaded(response.modelId!)
       }
     }
     throw new StreamEndedError()
@@ -372,16 +368,13 @@ async function runLoadModel(
     throw new ModelLoadFailedError(response.error)
   }
 
-  const modelId = response.modelId!
-  recordHeldModel(rpcOptions, modelId)
+  return loaded(response.modelId!)
+}
 
-  if (modelLogger) {
-    try {
-      startLoggingStreamForModel(modelId, modelLogger, rpcOptions)
-    } catch (error) {
-      logger.warn(`Failed to start logging stream for model ${modelId}:`, error)
-    }
+function startModelLogger(modelId: string, modelLogger: Logger, rpcOptions?: RPCOptions): void {
+  try {
+    startLoggingStreamForModel(modelId, modelLogger, rpcOptions)
+  } catch (error) {
+    logger.warn(`Failed to start logging stream for model ${modelId}:`, error)
   }
-
-  return modelId
 }

@@ -73,6 +73,8 @@ export const UNTRACKED_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'getReadiness',
   'getRuntimeCapabilities',
   'getSessionUsage',
+  'getLastRuntimeExit',
+  'restore',
   'setHuggingFaceToken',
   'getSystemResources',
   'heartbeat',

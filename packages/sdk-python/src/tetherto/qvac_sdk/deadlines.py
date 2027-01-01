@@ -27,6 +27,8 @@ UNTRACKED_REQUEST_TYPES = frozenset(
         "cleanupStorage",
         "closeSession",
         "deleteCache",
+        "getLastRuntimeExit",
+        "restore",
         "getLoadedModelInfo",
         "getModelInfo",
         "getReadiness",

@@ -99,6 +99,11 @@ import {
   getSessionUsageResponseSchema
 } from '@/schemas/session-usage'
 import {
+  getLastRuntimeExitRequestSchema,
+  getLastRuntimeExitResponseSchema
+} from '@/schemas/runtime-exit'
+import { restoreRequestSchema, restoreResponseSchema } from '@/schemas/restore'
+import {
   setHuggingFaceTokenRequestSchema,
   setHuggingFaceTokenResponseSchema
 } from '@/schemas/hub-token'
@@ -184,6 +189,8 @@ export const requestSchema = z.union([
   closeSessionRequestSchema,
   mintSessionTokenRequestSchema,
   getSessionUsageRequestSchema,
+  getLastRuntimeExitRequestSchema,
+  restoreRequestSchema,
   setHuggingFaceTokenRequestSchema,
   loadModelRequestSchema,
   downloadAssetRequestSchema,
@@ -248,6 +255,8 @@ export const responseSchema = z.discriminatedUnion('type', [
   closeSessionResponseSchema,
   mintSessionTokenResponseSchema,
   getSessionUsageResponseSchema,
+  getLastRuntimeExitResponseSchema,
+  restoreResponseSchema,
   setHuggingFaceTokenResponseSchema,
   loadModelResponseSchema,
   downloadAssetResponseSchema,

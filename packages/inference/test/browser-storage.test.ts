@@ -6,6 +6,7 @@ import { getQvacPath } from '@/utils/qvac-paths'
 import * as appStorage from '@/browser/app-storage'
 import * as links from '@/browser/model-links'
 import * as cleanup from '@/browser/storage-cleanup'
+import { endRunRecord, getLastExit } from '@/runtime/run-record'
 import { useTempHome } from './fixtures/app-home'
 
 // The browser build has one storage namespace per origin and no hard links:
@@ -30,6 +31,7 @@ test('the browser build swaps in the storage modules without the native lock add
   t.is(pkg.browser['./dist/runtime/app-storage.js'], './dist/browser/app-storage.js')
   t.is(pkg.browser['./dist/utils/cache/model-links.js'], './dist/browser/model-links.js')
   t.is(pkg.browser['./dist/utils/cache/storage-cleanup.js'], './dist/browser/storage-cleanup.js')
+  t.is(pkg.browser['./dist/runtime/run-record-file.js'], './dist/browser/run-record-file.js')
   t.absent(pkg.browser['fs-native-extensions'])
 })
 
@@ -347,4 +349,39 @@ test('browser load: a load waits for a removal running in another worker, then f
     t.ok((await load) instanceof links.SharedFileGoneError, `round ${round}: the load is told`)
     t.absent(links.isUnitInUse(unit), `round ${round}: and holds nothing`)
   }
+})
+
+test('browser run record: a tab reads the record no live tab holds', async (t) => {
+  useTempHome(t)
+  const held = new Set<string>()
+  const scope = (globalThis as unknown as { navigator: { locks?: unknown } }).navigator
+  const saved = scope.locks
+  scope.locks = {
+    async request(
+      name: string,
+      _options: object,
+      callback: (lock: object | null) => Promise<void> | undefined
+    ) {
+      if (held.has(name)) return callback(null)
+      held.add(name)
+      await callback({ name })
+      held.delete(name)
+    }
+  }
+  t.teardown(async () => {
+    appStorage.releaseRunSlot()
+    await endRunRecord()
+    scope.locks = saved
+  })
+
+  await appStorage.takeRunDir()
+  t.is(getLastExit(), undefined, 'first run')
+  appStorage.releaseRunSlot()
+  held.add('qvac-run-0')
+  await appStorage.takeRunDir()
+  t.is(getLastExit(), undefined, 'the record of a live tab is not read as an ended run')
+  appStorage.releaseRunSlot()
+  held.delete('qvac-run-0')
+  await appStorage.takeRunDir()
+  t.is(getLastExit()?.reason, 'unknown', 'the ended run is found once its lock is free')
 })

@@ -244,10 +244,20 @@ fragmented into 64 KiB Binder transactions, and buffered with bounded
 backpressure. Cancelling collection cancels the service-side duplex request
 instead of merely sending EOF.
 
+When the worker is lost, the client starts another one, opens its sessions again
+and loads its models again. Calls in flight fail and are not sent again. With
+`AndroidServiceTransport` this covers a native crash and a kill for memory,
+because only the service's process ends. Turn it off with
+`AndroidServiceTransport.connect(context, QvacRecovery.MANUAL)`, or with
+`recovery` set to `manual` in the `config` of `AndroidBareKitTransport`. After
+three losses with no completed request in between, the client ends: connect a new
+one. `client.getLastRuntimeExit()` tells how the previous run ended.
+
 A stopping worker gets 10 seconds to unload its models before it is killed. A
-worker killed that way, or one that dies, leaves native state in the process,
-so every later `connect()` in that process throws `QvacWorkerStartException`
-until the app restarts.
+worker killed that way, or one that dies before its cleanup finished, leaves
+native state in the process, so every later `connect()` in that process throws
+`QvacWorkerStartException` until the app restarts. `QvacWorkerService` ends its
+own process in that case, so it is not affected.
 
 `QvacWorkerService` is declared `android:exported="false"` in the library
 manifest and has no intent filter, so Android only lets components running
@@ -292,7 +302,8 @@ worker shares the JVM process, so a native addon crash ends the application,
 and a worker killed before its cleanup finished makes later `connect()` calls
 throw `QvacWorkerStartException` until the process restarts.
 Always call `close()` in `finally`. Close is idempotent and cancellation-safe.
-The SDK never silently restarts/replays inference.
+The client replaces a worker that ended on an uncaught JavaScript exception, unless
+`config` sets `recovery` to `manual`. The SDK never sends an interrupted request again.
 
 ## Full worker contract
 

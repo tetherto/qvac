@@ -1,5 +1,6 @@
 package io.tether.qvac.sdk.jvm
 
+import io.tether.qvac.sdk.QvacRecovery
 import io.tether.qvac.sdk.QvacRuntimeProfile
 import io.tether.qvac.sdk.QvacTransport
 import io.tether.qvac.sdk.QvacWorkerStartException
@@ -7,6 +8,7 @@ import io.tether.qvac.sdk.startFailureAfterClose
 import io.tether.qvac.sdk.RpcLimits
 import io.tether.qvac.sdk.WorkerRpc
 import io.tether.qvac.sdk.jvm.worker.start
+import io.tether.qvac.sdk.recoveryOf
 import io.tether.qvac.sdk.requireSuccessfulWorkerControlResponse
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -39,13 +41,15 @@ class JvmBareKitTransport private constructor(
     private val ipc: Ipc,
     private val worklet: Worklet,
     override val runtimeProfile: QvacRuntimeProfile,
+    override val replacement: (suspend () -> QvacTransport)?,
 ) : QvacTransport {
     private val closeMutex = Mutex()
     private var closed = false
 
     // Ends with the worker's ipc: the worker exited, crashed or was killed, or close() stopped it.
+    // The unclean stop is noted first, so a replacement is refused after one.
     override val lost: Deferred<Unit> = exitWatch.async {
-        runCatching { ipc.wait() }
+        if (runCatching { ipc.wait() }.getOrNull() == null) uncleanStop = true
     }
 
     override suspend fun call(payload: JsonObject): JsonObject = rpc.call(payload)
@@ -121,6 +125,10 @@ class JvmBareKitTransport private constructor(
          * Starts the worker in this JVM. Refused once a worker in this process was
          * killed or died before its cleanup finished, since a new worker could crash
          * on the addon state it left behind; restart the process to start one.
+         *
+         * A worker that ended after an uncaught JavaScript exception did clean up, and
+         * [io.tether.qvac.sdk.QvacClient] replaces it, unless `config` sets `recovery`
+         * to `manual`.
          */
         suspend fun connect(
             homeDirectory: String = defaultHomeDirectory(),
@@ -141,7 +149,14 @@ class JvmBareKitTransport private constructor(
             }
             watchExit(started.ipc)
             val rpc = WorkerRpc(data = started.ipc.data, send = started.ipc::write, limits = rpcLimits)
-            val transport = JvmBareKitTransport(rpc, started.ipc, started.worklet, profile)
+            val replacement = suspend { connect(homeDirectory, config, runtimeContext, memoryLimitBytes, rpcLimits) }
+            val transport = JvmBareKitTransport(
+                rpc,
+                started.ipc,
+                started.worklet,
+                profile,
+                replacement.takeIf { recoveryOf(config) == QvacRecovery.AUTO },
+            )
             try {
                 val response = withTimeoutOrNull(START_TIMEOUT - launched.elapsedNow()) {
                     transport.call(

@@ -283,7 +283,6 @@ class Client:
         self._transport = BareRpcTransport(
             worker.start, home_dir=home_dir, config=config
         )
-        self._transport.on_worker_lost(lambda: self._end_sessions("crashed"))
         self._connected = False
         self._sessions: list[Session] = []
 
@@ -319,6 +318,8 @@ class Client:
             limits=limits,
             on_closed=self._sessions.remove,
         )
+        # Those a lost worker ended did not close.
+        self._sessions[:] = [s for s in self._sessions if s.transport.ended is None]
         self._sessions.append(session)
         return session
 

@@ -60,7 +60,8 @@ async function withContext<T>(
   }
 }
 
-export async function handleStartRpcServer(request: StartRpcServerRequest) {
+/** `serverId` is set when the server is started again after a crash, under the id it had. */
+export async function handleStartRpcServer(request: StartRpcServerRequest, serverId?: string) {
   return run('startRpcServer', () =>
     withContext(
       'rpcServer',
@@ -68,7 +69,7 @@ export async function handleStartRpcServer(request: StartRpcServerRequest) {
       request.sessionId,
       async (ctx) => ({
         type: 'startRpcServer' as const,
-        ...(await rpcServers.start(request, ctx))
+        ...(await rpcServers.start(request, ctx, serverId))
       })
     )
   )

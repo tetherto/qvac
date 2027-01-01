@@ -197,6 +197,7 @@
     "./dist/handlers/rpc-server.js": "./dist/browser/rpc-server.js",
     "./dist/handlers/hub-token.js": "./dist/browser/hub-token.js",
     "./dist/runtime/app-storage.js": "./dist/browser/app-storage.js",
+    "./dist/runtime/run-record-file.js": "./dist/browser/run-record-file.js",
     "./dist/utils/cache/model-links.js": "./dist/browser/model-links.js",
     "./dist/utils/cache/storage-cleanup.js": "./dist/browser/storage-cleanup.js",
     "./dist/plugins/builtin/llamacpp-completion/ops/media-content.js": "./dist/browser/media-content.js",

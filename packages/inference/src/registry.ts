@@ -3,7 +3,7 @@ import {
   handleStopRpcServer,
   handleDiscoverRpcServers
 } from '@/handlers/rpc-server'
-import { type Request } from '@/schemas/index'
+import type { Request, StartRpcServerRequest } from '@/schemas/index'
 import { dispatchPluginReply, dispatchPluginStream } from '@/handlers/plugin-dispatch'
 import { handleLoadModel } from '@/handlers/load-model/index'
 import { handleUnloadModel } from '@/handlers/unload-model'
@@ -34,6 +34,8 @@ import { handleState } from '@/handlers/state'
 import { handleOpenSession, handleCloseSession } from '@/handlers/session'
 import { handleMintSessionToken } from '@/handlers/session-token'
 import { handleGetSessionUsage } from '@/handlers/session-usage'
+import { handleGetLastRuntimeExit } from '@/handlers/last-runtime-exit'
+import { handleRestore } from '@/handlers/restore'
 import { handleSetHuggingFaceToken } from '@/handlers/hub-token'
 import type {
   HandlerEntry,
@@ -64,7 +66,10 @@ function finetuneSupportsProgress(request: Request): boolean {
 }
 
 export const registry: Record<string, HandlerEntry> = {
-  startRpcServer: { type: 'reply', handler: handleStartRpcServer },
+  startRpcServer: {
+    type: 'reply',
+    handler: (request: StartRpcServerRequest) => handleStartRpcServer(request)
+  },
   stopRpcServer: { type: 'reply', handler: handleStopRpcServer },
   discoverRpcServers: { type: 'reply', handler: handleDiscoverRpcServers },
   // Reply
@@ -76,6 +81,7 @@ export const registry: Record<string, HandlerEntry> = {
   closeSession: { type: 'reply', handler: handleCloseSession },
   mintSessionToken: { type: 'reply', handler: handleMintSessionToken },
   getSessionUsage: { type: 'reply', handler: handleGetSessionUsage },
+  getLastRuntimeExit: { type: 'reply', handler: handleGetLastRuntimeExit },
   setHuggingFaceToken: { type: 'reply', handler: handleSetHuggingFaceToken },
   unloadModel: {
     type: 'reply',
@@ -151,6 +157,7 @@ export const registry: Record<string, HandlerEntry> = {
   classify: { type: 'stream', pluginOp: true, handler: pluginStream('classify') },
   loggingStream: { type: 'stream', handler: handleLoggingStream, endsOnAbort: true },
   watchReadiness: { type: 'stream', handler: handleWatchReadiness, endsOnAbort: true },
+  restore: { type: 'stream', handler: handleRestore },
   pluginInvokeStream: { type: 'stream', handler: handlePluginInvokeStream },
 
   // Duplex

@@ -13,6 +13,7 @@ shares its consumer, so it is one too.
 | `runner/src/main/kotlin/.../runner/Imperative.kt` | The hand-written bodies of definitions without `steps`, by test id                  |
 | `runner/src/main/kotlin/.../e2e/consumer/`        | The consumer protocol (port of `consumer-base.ts`), MQTT 3.1.1 and 5                |
 | `app/src/main/kotlin/.../e2e/E2eSession.kt`       | Android: starts the consumer, then the worker once the producer has acknowledged it |
+| `app/src/main/kotlin/.../e2e/WorkerCrash.kt`      | Android: ends the worker of `AndroidServiceTransport`, in its own process           |
 | `desktop/src/main/kotlin/.../e2e/desktop/Main.kt` | Desktop: the same, with the worker in-process through `jvm-barekit`                 |
 | `scripts/device.mjs`                              | Builds, installs, launches and follows the Android app                              |
 | `scripts/desktop.mjs`                             | Builds and runs the desktop program                                                 |

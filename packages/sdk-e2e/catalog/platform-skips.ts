@@ -490,14 +490,6 @@ const RULES: Rule[] = [
     }
   },
   {
-    match: /^worker-crash-/,
-    skip: {
-      reason:
-        "Ends the worker process the JS client spawned and asserts that the JS client's next call starts another. After a crash the Python client keeps raising WorkerCrashedError until the app connects again, which its own unit tests cover, so a body here would be testing a different thing under the same name",
-      platforms: ['desktop-python']
-    }
-  },
-  {
     match: ['error-invalid-response-type', 'error-structured-error-code'],
     skip: {
       reason:
@@ -582,9 +574,10 @@ const RULES: Rule[] = [
     match: /^worker-crash-/,
     skip: {
       reason:
-        'The Kotlin desktop and Swift macOS clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer',
-      platforms: ['desktop-kotlin', 'swift-macos']
-    }
+        'These clients run the worker in-process as a Bare Kit worklet, so ending the worker ends the consumer. The Kotlin client on Android also has a worker in a service process, which it ends',
+      platforms: ['desktop-kotlin', 'swift-macos', 'mobile-ios', 'mobile-android', 'swift-ios']
+    },
+    client: true
   },
   {
     match: ['worker-crash-native-fault'],
@@ -592,6 +585,14 @@ const RULES: Rule[] = [
       reason:
         'Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a worker that ends without warning there',
       platforms: ['desktop-windows', 'electron-windows']
+    }
+  },
+  {
+    match: ['worker-crash-native-fault'],
+    skip: {
+      reason:
+        "The Python client is one platform on every OS, and Windows cannot send a process SIGSEGV; worker-crash-memory-kill covers a lost worker there, and the client's unit tests cover SIGSEGV",
+      platforms: ['desktop-python']
     }
   },
   {
