@@ -2,6 +2,7 @@
 
 const Hyperswarm = require('hyperswarm')
 const HyperDHT = require('hyperdht')
+const b4a = require('b4a')
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
 
 // Hyperswarm's defaults open 500+ UDP NAT mappings within seconds, enough to
@@ -44,8 +45,26 @@ function invalidSwarmOptions(adds) {
   return new QvacErrorRegistryClient({ code: ERR_CODES.INVALID_SWARM_OPTIONS, adds })
 }
 
+// Hyperswarm dials a peer whose retry backoff ran out even when its topics were
+// left meanwhile, so the owner is asked at that moment.
+class RegistrySwarm extends Hyperswarm {
+  _requeue(batch) {
+    if (this.suspended || !this.shouldRedial) return super._requeue(batch)
+    const redialled = []
+    for (const peerInfo of batch) {
+      if (this.shouldRedial(peerInfo)) {
+        redialled.push(peerInfo)
+        continue
+      }
+      peerInfo.waiting = false
+      this._maybeDeletePeer(peerInfo)
+    }
+    super._requeue(redialled)
+  }
+}
+
 function createSwarm({ maxPeers, maxParallel, dhtConcurrency }, dhtOpts = {}) {
-  return new Hyperswarm({
+  return new RegistrySwarm({
     maxPeers,
     maxParallel,
     dht: new HyperDHT({ ...dhtOpts, concurrency: dhtConcurrency })
@@ -56,6 +75,8 @@ function createSwarm({ maxPeers, maxParallel, dhtConcurrency }, dhtOpts = {}) {
 const LIFTED_MAX_PEERS = 64
 
 const lifts = new WeakMap()
+// Slots reserved for the peers a swarm serves, on top of its configured cap.
+const served = new WeakMap()
 
 // Lifts the peer cap to the peers already found, while a download that got none
 // of its blob from the connected ones runs. The returned release restores the
@@ -71,7 +92,7 @@ function liftPeerCap(swarm) {
     lifts.set(swarm, lift)
   }
   if (holding) {
-    swarm.maxPeers = Math.max(swarm.maxPeers, Math.min(swarm.peers.size, LIFTED_MAX_PEERS))
+    swarm.maxPeers = Math.max(swarm.maxPeers, Math.min(swarm.peers.size, liftCeiling(swarm)))
     // No public method drains the connect queue; without it they connect on the next swarm event.
     if (typeof swarm._attemptClientConnections === 'function') swarm._attemptClientConnections()
   }
@@ -88,8 +109,60 @@ function liftPeerCap(swarm) {
   return release
 }
 
+// Hyperswarm counts the peers that dialled in against maxPeers too. Raising the
+// cap by one per served peer keeps it a cap on the peers this client dials.
+function reservePeerSlot(swarm) {
+  if (!swarm || swarm.destroyed) return noop
+  adjustPeerCap(swarm, 1)
+  let released = false
+  return function release() {
+    if (released) return
+    released = true
+    adjustPeerCap(swarm, -1)
+  }
+}
+
+function adjustPeerCap(swarm, by) {
+  swarm.maxPeers += by
+  served.set(swarm, (served.get(swarm) || 0) + by)
+  // The cap a lift restores moves with it.
+  const lift = lifts.get(swarm)
+  if (lift) lift.maxPeers += by
+}
+
+// Served peers have slots of their own, so they do not count towards the most a lift dials.
+function liftCeiling(swarm) {
+  return LIFTED_MAX_PEERS + (served.get(swarm) || 0)
+}
+
+// Hyperswarm keeps dialling the peers it queued for a topic after the topic is
+// left, as slots free up. `shouldForget` picks the peers no work needs any more.
+function forgetQueuedPeers(swarm, shouldForget) {
+  if (!swarm || !swarm.peers) return
+  const queue = swarm._queue
+  if (!queue || typeof queue.has !== 'function' || typeof queue.remove !== 'function') return
+  for (const peer of [...swarm.peers.values()]) {
+    if (!peer || !peer.queued || !queue.has(peer) || !shouldForget(peer)) continue
+    queue.remove(peer)
+    peer.queued = false
+    // A pending flush counts the peer until its dial settles.
+    if (typeof swarm._flushMaybe === 'function') swarm._flushMaybe(peer)
+    if (typeof swarm._maybeDeletePeer === 'function') swarm._maybeDeletePeer(peer)
+  }
+}
+
+function noop() {}
+
+// Hyperswarm makes a topic joined again wait for its earlier leave. Offline that
+// leave rejects, and every later refresh of the new join would fail with it.
+function joinTopic(swarm, topic, opts) {
+  const left = swarm._discovery?.get(b4a.toString(topic, 'hex'))
+  if (left && left.destroying) left.destroying = left.destroying.catch(noop)
+  return swarm.join(topic, opts)
+}
+
 function isHoldingPeersBack(swarm) {
-  if (swarm.suspended || swarm.maxPeers >= LIFTED_MAX_PEERS) return false
+  if (swarm.suspended || swarm.maxPeers >= liftCeiling(swarm)) return false
   // Dead connections still count against the cap until they time out.
   if (swarm.dht && swarm.dht.online === false) return false
   // Hyperswarm counts connects still in flight against the cap.
@@ -131,6 +204,9 @@ module.exports = {
   LIFTED_MAX_PEERS,
   resolveSwarmOpts,
   createSwarm,
+  joinTopic,
   liftPeerCap,
+  reservePeerSlot,
+  forgetQueuedPeers,
   forgetSuspendedQueue
 }
