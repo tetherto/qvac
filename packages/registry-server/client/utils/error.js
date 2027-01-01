@@ -11,7 +11,11 @@ const ERR_CODES = Object.freeze({
   FAILED_TO_CLOSE: 19002,
   MODEL_NOT_FOUND: 19003,
   INVALID_SWARM_OPTIONS: 19004,
-  STORAGE_FULL: 19005
+  STORAGE_FULL: 19005,
+  INVALID_BLOB_BINDING: 19006,
+  BLOB_BLOCKS_MISSING: 19007,
+  BLOB_SEEDED: 19008,
+  INVALID_OPTIONS: 19009
 })
 
 addCodes(
@@ -35,6 +39,22 @@ addCodes(
     [ERR_CODES.STORAGE_FULL]: {
       name: 'STORAGE_FULL',
       message: (message) => `Not enough disk space to download, error: ${message}`
+    },
+    [ERR_CODES.INVALID_BLOB_BINDING]: {
+      name: 'INVALID_BLOB_BINDING',
+      message: (message) => `Invalid blob binding: ${message}`
+    },
+    [ERR_CODES.BLOB_BLOCKS_MISSING]: {
+      name: 'BLOB_BLOCKS_MISSING',
+      message: (message) => `Blob blocks are not all stored locally: ${message}`
+    },
+    [ERR_CODES.BLOB_SEEDED]: {
+      name: 'BLOB_SEEDED',
+      message: (message) => `Blob is being seeded. ${message}`
+    },
+    [ERR_CODES.INVALID_OPTIONS]: {
+      name: 'INVALID_OPTIONS',
+      message: (message) => `Invalid options: ${message}`
     }
   },
   {

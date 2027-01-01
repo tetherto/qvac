@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.84.0] - 2026-12-29
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.41.0` -> `^0.42.0`, which carries
+  `qvac-fabric` `12429.5.0` -> `12429.6.0` ([#6496](https://github.com/tetherto/qvac/pull/6496)).
+  The runtime improves Qwen4 and DFlash2 on Metal and Vulkan, fixes BF16
+  copies and unaligned CUDA inputs, and packages Bergamot and IndicTrans.
+  The source release also updates speech and diffusion engines. Mobile
+  development and peer dependencies move to `^0.42.0` together.
+- Rebuild native addons for the changes to `common_params` and
+  `common_speculative_deferred_seq`. All addons in a process must use the
+  same Fabric minor. Update RPC clients and servers together from protocol
+  124 to 126. Mobile apps must update `@qvac/fabric` and the matching
+  Android or iOS package together.
+- The browser build now pins the same Fabric source as the native runtime.
+- On Linux and Windows, a load that places the model on Vulkan devices only sets
+  fabric's `LLAMA_GDN_DEFERRED=1` while fabric creates its contexts, so
+  speculative decoding on gated delta net models (`qwen35`, `qwen35moe` and
+  `qwen4exp`) uses the deferred commit: a verify step writes one recurrent state
+  per sequence and replays the accepted tokens, instead of one state per draft
+  position. On `qwen4exp` it also splits speculative batches per sequence.
+  `assessFit` projects the same recurrent memory. A `LLAMA_GDN_DEFERRED` value
+  that the process sets itself is kept, and `LLAMA_GDN_DEFERRED=0` keeps the
+  per-position states. Android, CPU, CUDA, Metal, OpenCL, XDNA, RPC, mixed and
+  partially offloaded loads are unchanged. A load or fit that needs the other
+  setting waits until a load in progress has created its contexts. Saving a
+  deferred state, as a cache checkpoint does, replays its pending rows on the
+  CPU, so greedy output that starts from a restored checkpoint can differ from a
+  fresh run where two tokens are nearly tied.
+
 ## [0.83.0] - 2026-12-22
 
 ### Changed

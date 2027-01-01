@@ -4,6 +4,7 @@ import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
 import type { AbortSignal } from 'bare-abort-controller'
 import { verifyFile, calculatePercentage } from '@/utils/index'
+import { rememberChecksum } from '@/utils/checksum'
 import { acquireRegistryClient } from '@/runtime/registry-client'
 import { getConfig } from '@/runtime/state'
 import { buildRegistryClientOptions } from '@/handlers/load-model/registry-client-options'
@@ -13,6 +14,11 @@ import type { DownloadHooks } from '@/handlers/load-model/types'
 import { partialDownloadPath, publishDownload } from '@/handlers/load-model/download-lock'
 
 const logger = getEngineLogger()
+
+interface RegistryDownloadResult {
+  // `sha256` is absent for a client older than the digest.
+  artifact: { path?: string; stream?: unknown; sha256?: string }
+}
 
 export {
   DEFAULT_REGISTRY_STREAM_TIMEOUT_MS,
@@ -87,14 +93,15 @@ export async function downloadSingleFileFromRegistry(
     shouldClearCache
   })
 
+  let result: RegistryDownloadResult
   {
     await using lease = await acquireRegistryClient({ signal })
     if (blobBinding) {
       logger.info(`📥 Downloading blob directly: ${modelFileName}`)
-      await lease.client.downloadBlob(blobBinding, clientOptions)
+      result = await lease.client.downloadBlob(blobBinding, clientOptions)
     } else {
       logger.info(`📥 Downloading from registry: ${registryPath}`)
-      await lease.client.downloadModel(registryPath, registrySource, clientOptions)
+      result = await lease.client.downloadModel(registryPath, registrySource, clientOptions)
     }
   }
 
@@ -106,6 +113,11 @@ export async function downloadSingleFileFromRegistry(
       actual: `${stats.size} bytes`
     })
   }
+
+  // The client hashes the bytes as it writes them, so `verifyFile` finds the digest
+  // cached. It reads the file only when the client returned none.
+  const { sha256 } = result.artifact
+  if (sha256) await rememberChecksum(partialPath, sha256)
 
   if (expectedChecksum) {
     try {
