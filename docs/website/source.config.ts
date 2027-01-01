@@ -33,6 +33,12 @@ export const docs = defineDocs({
       ogImage: z.string().optional(),
       schemaType: z.enum(SCHEMA_TYPES).optional(),
       tocMaxDepth: z.number().int().min(2).max(5).optional(),
+      // What the page is for, and the client it documents. The docs contract
+      // (`contract/page.yaml`) defines their values and requires them;
+      // `docs:contract` checks both. Optional here, because released lines do
+      // not have them.
+      pageType: z.string().optional(),
+      client: z.string().optional(),
     }),
     postprocess: {
       includeProcessedMarkdown: true,

@@ -52,6 +52,7 @@ npm run serve
 - `src`: source code of docs website.
 - `content/docs`: docs website content.
 - `versions`: one versions file per documented software, pinning every line it publishes.
+- `contract`: what the documentation of a package must have. See [Docs contract](#docs-contract).
 - `scripts`: integration and automation between the codebase and automatic documentation generation.
 
 ## Documentation lines and versions files
@@ -65,6 +66,9 @@ manifest every version-shaped surface reads, and no other module reads them.
 {
   "package": "@qvac/sdk",
   "kind": "product",                 // product | platform
+  "interfaces": ["api"],             // api | cli | http-api, one or more
+  "inference": true,                 // the user chooses an AI model to run
+  "clients": ["js-ts", "python"],    // the languages, with the interface api
   "path": "/sdk",                        // where it is documented
   "paths": ["packages/sdk/docs/users",   // the documentation root, first
             "packages/sdk/examples"],    // then whatever it imports
@@ -124,6 +128,50 @@ bun run scripts/materialize-lines.ts --override sdk@v0.24=<sha-or-directory>
 unreleased line, read from the working tree, at `/<collection>/preview/` —
 once that software keeps its documentation in its package. Production builds
 never pass it.
+
+## Docs contract
+
+`contract/` defines the documentation of a package, as data:
+
+- `collection.yaml`: every field of a versions file. A collection is a group of
+  pages published together, and each versions file describes the one of a
+  package.
+- `page.yaml`: every field of the frontmatter of a page, and the rules of a page.
+- `section.yaml`: the rules of a section, e.g. its limit of words.
+- `page-types/`: one file per type of page, with its sections in order and when
+  a collection needs it. A page declares its type in `pageType`.
+- `style/`: how to write, which no script checks.
+
+This command compares the documentation of every package with it:
+
+```bash
+npm run docs:contract                       # every package
+npm run docs:contract -- --collection sdk   # one, by the name of its versions file
+npm run docs:contract -- --json             # for a script or an agent
+```
+
+It reads the working tree, so published lines are not checked, and it needs no
+build and no network. The CI runs the same command. It exits with `1` when a
+rule of level `error` is broken, and with `2` when the contract, a versions file
+or a page cannot be read.
+
+To change a rule, edit its file: `value` is its parameter, and `level` is
+`warning` (reports) or `error` (blocks). A new page type is a new file in
+`page-types/`. Neither needs a change in the scripts.
+
+A requirement that the pages do not meet yet is written as a comment beside the
+value it will replace, and the check ignores it:
+
+```yaml
+required: false
+# later: required: true
+```
+
+To activate it, replace the value and delete the comment. To list all of them:
+
+```bash
+grep -rn "later:" contract/
+```
 
 ## Publishing a documentation line
 

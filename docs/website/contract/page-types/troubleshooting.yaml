@@ -1,0 +1,14 @@
+description: >
+  Problems that a user can have, and how to solve them. Each problem is an entry:
+  a heading of level 2, with these sections under it.
+required: false
+per-entry: true
+sections:
+  - heading: Situation
+    required: true
+
+  - heading: Cause
+    required: true
+
+  - heading: Solution
+    required: true

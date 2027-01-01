@@ -1,45 +1,51 @@
 # Editorial guidelines
 
-Every rule below is a pattern the current pages already follow. Obey them and the patch reads like the page it lands in.
+How to write the documentation of a package. These rules are the target. Many pages were written before them, so a page that differs is not a rule: when a page and this file disagree, follow this file in the text you write.
 
-Where the corpus is inconsistent, this file says so. Match the page you are editing. Never normalise a neighbour.
+What a page must have is not here:
 
-Page paths below are relative to the SDK's documentation root, `packages/sdk/docs/users/` — the only line this skill writes to, per [docs-scope.md](docs-scope.md). URLs are written as the site serves them: version-less, because that is what the line answers once its release publishes it.
+- which fields and rules every page has: [page.yaml](../page.yaml);
+- which sections each type of page has, and their order: [page-types/](../page-types/);
+- the limit of size of a section: [section.yaml](../section.yaml).
 
-Primary exemplars: `ai-capabilities/text-generation.mdx` is the richest page, `ai-capabilities/image-classification.mdx` the minimal canonical one.
+`npm run docs:contract`, from `docs/website/`, checks these three. This file has what a script cannot check.
+
+Page paths below are relative to the documentation root of the SDK, `packages/sdk/docs/users/`. URLs are written as the website serves them, without a version.
+
+## Style
+
+- **Write for an agent first.** An agent reads one section, often without the rest of the page. Make each section complete: name the subject, state the condition, and link what it depends on. This also serves a person who arrives from a search.
+- **Use plain English.** Short sentences, common words, active voice. Many readers have English as a second language.
+- **One idea per sentence.** If a sentence needs a second comma to hold together, split it.
+- **One term per concept.** Choose one name for a thing and repeat it. A synonym reads as a second thing.
+- **State facts.** No praise, no promises, and no words such as "simply", "just" or "powerful".
 
 ## Language and terminology
 
 - Write in English only.
-- Call the reader a **user**, never a "consumer". In an SDK context, "consumer" means other software. Use `user`, `users`, `user-facing`. This applies to the skill's own reports too.
+- Call the reader a **user**, never a "consumer". In an SDK context, "consumer" means other software. Use `user`, `users`, `user-facing`.
 - Address the user in the second person ("you control the session identity") or use the bare imperative ("Load any supported model"). Both are current.
 - Use the present tense for behaviour. Describe what the code does, not what it will do.
 - Write headings in sentence case: `## Text generation`, `### Concurrent completions`. Product and command names keep their own casing: `` ### `qvac sdk serve` ``, `## HTTP server`, `## RAG`.
 
-`text-generation.mdx` contains one violation: "so consumers don't have to parse tags from raw text". Do not copy it. Do not fix it either. A drive-by terminology correction is an editorial edit unrelated to the source change, and the Phase 6 diff review rejects it.
+## Pages and sections
 
-## Page structure — `ai-capabilities/`
+The sections of each type of page are in [page-types/](../page-types/). These decisions need judgement:
 
-All 18 capability pages share this skeleton:
+- **When a section deserves a page of its own.** Split it when a reader looks for it by itself, and it makes sense without the rest of the page. Being long is a reason to look, not a reason to split: first try to shorten it.
+- **No page only links to others.** Every page answers something itself. A list of links belongs in the sidebar, or in a section of a page that has content.
+- **Free sections come after the Quickstart or the Example.** A free section is one that the page type does not list. The reader first sees the shortest path to a result, and then the details.
+- **Omit what has no evidence in the source.** A missing optional section is invisible. An invented one is wrong.
 
-```text
-frontmatter:  title, icon, description, schemaType: HowTo
-## Overview
-## Functions
-## Models              (17/18 — rag.mdx has "## Pipeline" instead)
-## Example | ## Examples
-<Callout type="success"> footer tip   (17/18)
-```
+Use `## Example` for exactly one example. Use `## Examples`, with one `###` subsection for each, when there are several.
 
-Use `## Example` for exactly one example. Use `## Examples` with one `###` subsection per example when there are several. Never wrap a single example in `## Examples`.
+The `title` of a page about a capability follows the capability's own name (`Text generation`, `Text-to-Speech`).
 
-Place optional sections between `## Models` and `## Example(s)`, and only with evidence in the source. The ones observed are `## Features`, `## Enable the plugin`, `## Audio output`, `## Training`, `## Pipeline`, and `## Cancellation`. When in doubt, omit: a missing optional section is invisible, an invented one is wrong.
+The `icon` is a Lucide export name, and it draws the entry of the page in the sidebar. The icon of a capability must match the one of its card in the Ecosystem overview.
 
-Frontmatter `title` capitalization is not normalized across the corpus (`Text generation`, `Text-to-Speech`). Follow the capability's own name.
+## Pages of AI capabilities
 
-Frontmatter `icon` is a Lucide export name, and it is what draws the page's sidebar entry: a versioned collection composes its navigation from the content, so the icon is declared here and nowhere else. A capability's icon must match the one its card renders on the Ecosystem overview, which the parity gate checks.
-
-Only capability pages get `schemaType: HowTo`. the CLI line's `index.mdx` uses `schemaType: TechArticle` and adds `ogImage`.
+These patterns are for the pages in `ai-capabilities/`. Other pages do not need them.
 
 ### `## Overview`
 
@@ -62,11 +68,9 @@ Use the following sequence of function calls:
 For how to use each function, see [SDK — API reference](/sdk/reference/api/).
 ```
 
-Copy the closing line verbatim. It is boilerplate.
+Copy the closing line verbatim.
 
-This shape belongs to capability pages only. Pages outside `ai-capabilities/` have their own, and imposing this one on them is a rewrite, not a patch. `runtime/logging.mdx` uses a numbered list with no preamble and items that describe roles. `runtime/cancellation.mdx` groups APIs by mechanism, so its list is not a call order. `ai-capabilities/world-simulation.mdx` adds a `###` subsection per function underneath `## Functions`.
-
-Some pages annotate an item with a trailing em-dash note:
+An item can have a note after a dash:
 
 ```mdx
 1. [`loadModel()`](/sdk/reference/api#loadmodel) — load with `modelConfig.parallel >= 2`.
@@ -76,18 +80,16 @@ Build the anchor by lowercasing the symbol name and stripping the parentheses: `
 
 Take the symbol from `packages/sdk/src/client/api/index.ts`, not from the filename. The barrel is the authority, and `completion-stream.ts` exports `completion`.
 
-**Always link a symbol to its API anchor when one exists.** The anchor is R2's primary binding, so this rule keeps the next run's routing working. Two shapes in the corpus break it:
+**Always link a symbol to its API anchor when one exists.** The skill `qv-docs-update` finds the pages that a change affects through these links. Do not write these two shapes:
 
 ```mdx
 [`getLogger()`](/sdk/reference/api)                                  {/* no anchor */}
 [`batchCompletion()`](/sdk/ai-capabilities/batch-processing)          {/* points at a page, not the anchor */}
 ```
 
-R2 has a secondary pass that catches a symbol linked somewhere other than its anchor, so neither is invisible. The hit is reported as the weaker binding. A symbol mentioned in prose with no link at all is routed by nothing.
-
 ### `## Models`
 
-Write either prose plus a `-` bullet list of cross-references, or a `-` list of families and their file layouts. Both are current.
+Write either prose plus a `-` bullet list of cross-references, or a `-` list of families and their file layouts.
 
 > You can load any [`llama.cpp`](https://github.com/ggml-org/llama.cpp)-compatible text-generation/chat model. Model file format: `*.gguf`.
 
@@ -95,22 +97,11 @@ Write either prose plus a `-` bullet list of cross-references, or a `-` list of 
 >
 > - **MobileNetV3-Small**: single all-in-one `*.gguf` file — the base model or any fine-tune of the same architecture (converted to GGUF).
 
-Nearly every page closes the section with a pointer to the model constants. Every variant ends with the same link:
+Close the section with a pointer to the model constants:
 
+```mdx
+For models available as constants, see [SDK — Models](/sdk#models).
 ```
-[SDK — Models](/sdk#models)
-```
-
-The lead-in has four variants and they are not interchangeable. Match the page you are editing.
-
-| Occurrences | Lead-in |
-| --- | --- |
-| 12 | `For models available as constants, see …` |
-| 2 | `For model artifacts available as constants, see …` |
-| 1 | `For model constants, see …` |
-| 1 | the 12-variant plus a trailing caveat about quantization |
-
-Placement varies too: a standalone paragraph on some pages, the last bullet of a list on others, inside a `###` subsection on `transcription.mdx`. Rewriting one variant into another is an unrelated editorial edit, and the Phase 6 diff review rejects it.
 
 ### `## Features`
 
@@ -120,8 +111,6 @@ Write a bullet list, one entry per control or capability, short prose. Open each
 * Event stream: `completion()` exposes a single ordered `events` async iterable plus an aggregated `final` promise.
 * KV cache: cache and reuse the model's key/value attention state to speed up follow-up turns in long conversations.
 ```
-
-This section uses `*` markers while `## Models` uses `-`. Match whichever the page already uses.
 
 A new essential parameter on a documented function usually belongs here.
 
@@ -160,7 +149,7 @@ Never inline a full example. Always reference the file with `file=<rootDir>/…`
 Rules that follow from that shape:
 
 - Order the tabs `js` → `ts` → `python`, always. `js` carries `default`. If a capability has only a Python example, then that single tab takes `default`.
-- Add the Python tab per example, not per page. Most `<Tabs>` blocks are JS + TS only. Add the tab where the `.py` file exists. Never add an empty tab for symmetry.
+- Add the Python tab per example, not per page. Add the tab where the `.py` file exists. Never add an empty tab for symmetry.
 - Use the right path per language. The difference is not cosmetic:
   - `js` → `packages/sdk/dist/examples/<name>.js`, the build output of the `.ts`
   - `ts` → `packages/sdk/examples/<name>.ts`
@@ -171,7 +160,7 @@ Rules that follow from that shape:
 
 `<Tabs>` is the pattern for runnable scripts, not a universal wrapper. `configuration/index.mdx` shows its schema with `<WrapCode>` and a single JSON fence, because there is one language and nothing to switch between.
 
-Inline snippets are permitted where a whole runnable file would be noise. Observed uses: a call-shape illustration, a `loadModel({…})` recipe inside `## Models`, an event-loop pattern, a shell one-liner in the CLI line's `index.mdx`, and a sample of log output in a bare fence. The `kvCache` block is the model to follow:
+Inline snippets are permitted where a whole runnable file would be noise: a call-shape illustration, a `loadModel({…})` recipe inside `## Models`, an event-loop pattern, a shell one-liner in the CLI line's `index.mdx`, and a sample of log output in a bare fence. The `kvCache` block is the model to follow:
 
 ````mdx
 ```js
@@ -198,9 +187,7 @@ Write exactly one introductory sentence, in the shape "The following script …"
 
 The sentence states what the script does, concretely, naming the parameters and values it demonstrates. It does not explain why the reader would want that.
 
-Take that sentence from the example file's own top-of-file comment. That keeps the description and the script from drifting apart, and it is why a modified example routes to this sentence rather than to the whole section.
-
-Trailing punctuation is inconsistent in the corpus, mostly `:` and sometimes `.`. Match the page.
+Take that sentence from the example file's own top-of-file comment, so that the description and the script do not drift apart. End it with a colon.
 
 When adding a Python tab to an existing `<Tabs>`, do not duplicate the introductory sentence. It already describes the example for every tab.
 
@@ -214,9 +201,7 @@ Use `<Callout type="…">` for caveats and asides, never for primary content.
 | `success` | the footer tip, and occasional helper tips |
 | `warn` | a hazard: hardware requirements, mutually exclusive parameters |
 
-The `title=` attribute exists and is rare: `<Callout title="Coverage" type="info">` in `runtime/cancellation.mdx`.
-
-Copy the footer tip verbatim. It is boilerplate.
+A page of a capability ends with this tip, verbatim:
 
 ```mdx
 <Callout type="success">
@@ -234,7 +219,7 @@ The Python client supports this capability through the same worker. A dedicated 
 
 ## Cross-linking
 
-Link, do not duplicate. When another page covers the topic, link it. These shapes are in use:
+Link, do not duplicate. When another page covers the topic, link it. Use these shapes:
 
 ```mdx
 see [Multimodal](/sdk/ai-capabilities/multimodal)
@@ -244,16 +229,4 @@ see [Concurrent completions](#concurrent-completions)              {/* same-page
 [a customized GGML backend](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)
 ```
 
-Write a symbol reference in prose as inline code, linked to its API summary anchor. R2 routes on that link.
-
-## Writing the patch
-
-1. Write the smallest change that settles the target's `Reason`, then stop.
-
-If the new text asserts something the `Reason` does not support, it is scope creep or hallucination. Write it again.
-
-2. Correct a stale claim in place. Never rewrite a section to fix a sentence.
-
-3. Preserve everything else byte for byte, including the corpus's existing inconsistencies: trailing spaces, `*` versus `-` markers, punctuation. A normalising diff buries the real change.
-
-4. Ground every claim in the source: TSDoc, the example file, a test, the model registry. If a claim cannot be grounded, then emit `HUMAN_INPUT_REQUIRED`. Never guess.
+Write a symbol reference in prose as inline code, linked to its API summary anchor.

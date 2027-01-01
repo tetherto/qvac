@@ -7,6 +7,14 @@ context: |
   This OpenSpec project is rooted at `docs/website` inside the QVAC monorepo. The repo root is two
   levels up from this file's project root.
 
+  Its scope is everything about QVAC's user documentation, in two areas:
+  - The website: how it is built, versioned, navigated, searched, and deployed.
+  - The production of the documentation: the rules its pages follow, what is generated from the
+    source code of the packages, the checks, and the skills that write it.
+
+  Each capability has its own spec. Requirements about producing the documentation go in the spec of
+  their own area, never in a website spec.
+
   Before generating any artifact, read `AGENTS.md` and `README.md` in this project root. Together
   they are the single source of truth for this project's context — authoring rules, repository
   layout, framework, build, and deployment behavior — and it is maintained there rather than here.
@@ -16,8 +24,10 @@ context: |
     another language.
   - The site is a 100% static export: every HTML page is built into `docs/website/out/` and served
     from a CDN. There is no server-side runtime, so no artifact may assume one.
-  - Content lives in MDX under `docs/website/content/`. Everything else under `docs/website/` is
-    website source code.
+  - The documentation of a package lives beside its code, in MDX under `packages/<pkg>/docs/users/`.
+    Its versions file, `docs/website/versions/<name>.json`, declares the path. `docs/website/content/`
+    holds the content shared by the whole ecosystem, plus what has not moved into its package yet:
+    some addon pages and older published versions.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

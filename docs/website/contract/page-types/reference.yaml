@@ -1,0 +1,7 @@
+description: >
+  Facts to look up, e.g. options or supported platforms. The references of the
+  interfaces have types of their own.
+required: false
+sections:
+  - heading: Overview
+    required: true

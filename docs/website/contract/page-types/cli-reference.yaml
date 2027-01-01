@@ -1,0 +1,5 @@
+description: >
+  Every command of the package, with its options. It is generated from the code,
+  so the contract lists no section.
+required: true
+when: { interfaces: cli }

@@ -56,6 +56,15 @@ export const versionsFileSchema = z
      * whether one line is current.
      */
     kind: z.enum(['product', 'platform']),
+    /**
+     * What the package is: how it is used, whether its user chooses an AI
+     * model, and the languages it can be used in. The docs contract
+     * (`contract/collection.yaml`) defines their values and requires them;
+     * `docs:contract` checks both. The website does not read them.
+     */
+    interfaces: z.array(z.string().min(1)).min(1).optional(),
+    inference: z.boolean().optional(),
+    clients: z.array(z.string().min(1)).min(1).optional(),
     /** Where it is documented, absolute and without a trailing slash. */
     path: z.string().regex(/^(\/[a-z0-9-]+)+$/, 'an absolute path without a trailing slash'),
     /** Another repository (`owner/name`), for software outside the monorepo. */

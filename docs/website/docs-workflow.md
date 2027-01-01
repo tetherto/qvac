@@ -400,7 +400,8 @@ the site for hosting; the hosting provider does that on branch pushes.
 
 **File:** `.github/workflows/docs-website-pr-checks.yml`
 
-**Triggers:** pull requests into `main` or a `release-*` branch that change
+**Triggers:** pull requests into `main`, a `docs/**` branch (one of a line of
+stacked pull requests) or a `release-*` branch that change
 `docs/website/**`, a package's `docs/users/**`, or a package's `examples/**`;
 or manual dispatch.
 
@@ -414,6 +415,12 @@ line the branch releases that `main` pins (`scripts/release-preview-flags.ts`).
 A line `main` does not pin yet, or still holds in place, is reported and not
 previewed. The Vitest suite runs after the build, then the TSDoc completeness
 audit, in warning mode, once the SDK's dependencies install.
+
+**Docs contract.** Runs `npm run docs:contract` over the packages'
+documentation in the working tree and annotates what does not meet
+`docs/website/contract/`; the job summary has the complete list. It fails only
+when a rule of level `error` is broken, or when the contract, a versions file
+or a page cannot be read. It does not run on pull requests into `release-*`.
 
 **Lines held in place.** Warns, never fails, on edits to a line still held in
 place under `content/docs/<collection>/`: each is a released version, and a

@@ -13,6 +13,7 @@
     "serve": "http-server out -p 8080 -c-1",
     "postinstall": "patch-package && fumadocs-mdx",
     "docs:generate": "bun run scripts/run-docs-generate.ts",
+    "docs:contract": "bun run scripts/check-contract.ts",
     "docs:audit-tsdoc": "bun run scripts/api-docs/audit-tsdoc.ts",
     "docs:generate-api": "bun run scripts/generate-api-docs.ts",
     "docs:generate-release-notes": "bun run scripts/generate-release-notes.ts",
@@ -30,6 +31,7 @@
     "fumadocs-core": "^16.14.0",
     "fumadocs-mdx": "^14.2.2",
     "fumadocs-ui": "^16.14.0",
+    "github-slugger": "^2.0.0",
     "katex": "^0.16.27",
     "lucide-react": "^0.562.0",
     "mermaid": "^11.15.0",
@@ -44,7 +46,11 @@
     "react-markdown": "^10.1.0",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
     "tailwind-merge": "^3.4.0",
+    "unified": "^11.0.5",
+    "yaml": "^2.9.0",
     "zod": "^4.2.1"
   },
   "overrides": {

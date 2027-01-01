@@ -1,0 +1,22 @@
+description: How to do one thing with the package, from start to end.
+required: false
+sections:
+  - heading: Overview
+    required: false
+    # later: required: true
+
+  # Only what the use case needs besides the requirements of the package.
+  - heading: Requirements
+    required: false
+
+  - heading: Models
+    when: { inference: true }
+    required: false
+
+  - heading: Example
+    accepts: [Examples]
+    required: false
+    # later: required: true
+
+  - heading: Limitations
+    required: false

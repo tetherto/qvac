@@ -1,6 +1,12 @@
 {
   "package": "@qvac/rag",
   "kind": "product",
+  "interfaces": [
+    "api"
+  ],
+  "clients": [
+    "js-ts"
+  ],
   "path": "/rag",
   "paths": [
     "packages/rag/docs/users"
