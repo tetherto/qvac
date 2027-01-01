@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.51.0] - 2026-12-29
+
+### Changed
+
+- `@qvac/fabric` dependency bumped `^0.41.0` -> `^0.42.0`, which carries
+  `qvac-fabric` `12429.5.0` -> `12429.6.0` ([#6496](https://github.com/tetherto/qvac/pull/6496)).
+  The runtime improves Qwen4 and DFlash2 on Metal and Vulkan, fixes BF16
+  copies and unaligned CUDA inputs, and packages Bergamot and IndicTrans.
+  The source release also updates speech and diffusion engines. Mobile
+  development and peer dependencies move to `^0.42.0` together.
+- Rebuild native addons for the changes to `common_params` and
+  `common_speculative_deferred_seq`. All addons in a process must use the
+  same Fabric minor. Update RPC clients and servers together from protocol
+  124 to 126. Mobile apps must update `@qvac/fabric` and the matching
+  Android or iOS package together.
+- This package needed no code change for the new Fabric runtime.
+- WorldGround3D now runs on the Fabric vision engine ([#6427](https://github.com/tetherto/qvac/pull/6427)).
+  `infer()` drops detections with non-finite scores, reference points or 2D
+  boxes. For category and referring queries, only valid 3D boxes count toward
+  `topK`, so lower-ranked detections can fill previously empty slots.
+- WorldGround3D rejects prompts containing Qwen control tokens such as
+  `<|im_end|>` with `InvalidArgument`. Loading and `assessFit()` reject
+  bundles whose image prefix leaves no room for a query.
+- WorldGround3D `assessFit()` estimates the cached image from the prefix length
+  instead of the full context. This can lower `usedBytes` and change the fit
+  verdict.
+
 ## [0.50.0] - 2026-12-22
 
 ### Changed
