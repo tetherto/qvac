@@ -60,7 +60,7 @@ function fieldOf(types: readonly TypeNode[], name: string): Field | undefined {
   return undefined
 }
 
-const partName = (by: string, values: readonly unknown[]) => `${by}=${values.map(String).join('|')}`
+const partName = (by: string, values: readonly unknown[]) => `${by}=${values.length === 0 ? '*' : values.map(String).join('|')}`
 
 /** A part of a choice, by any of its values, at any depth of the given types. */
 function partOf(types: readonly TypeNode[], selector: string, index: Index): TypeNode | undefined {

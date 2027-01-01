@@ -86,7 +86,7 @@ describe('the types', () => {
 
   it('that cannot be resolved stay, and are reported', async () => {
     expect(signatures(symbol(kit, 'fn:loose'))).toEqual(['(value: ?any) => void'])
-    const { code, stdout } = await command(checkout(), temporary(), '--json')
+    const { code, stdout } = await command(checkout(), temporary(), '--package', 'kit', '--json')
     expect(code).toBe(0)
     expect(JSON.parse(stdout)).toMatchObject([
       {
@@ -149,10 +149,10 @@ describe('the command', () => {
       writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify({ name: '@demo/base', version }))
     }
     place('packages/base', '1.1.0')
-    expect(await command(root, temporary())).toMatchObject({ code: 2, stderr: expect.stringContaining('@demo/base is not installed') })
+    expect(await command(root, temporary(), '--package', 'kit')).toMatchObject({ code: 2, stderr: expect.stringContaining('@demo/base is not installed') })
     place('old', '1.0.0')
     mkdirSync(path.join(root, 'packages/kit/node_modules/@demo'), { recursive: true })
     symlinkSync(path.join(root, 'old'), path.join(root, 'packages/kit/node_modules/@demo/base'))
-    expect(await command(root, temporary())).toMatchObject({ code: 2, stderr: expect.stringContaining('@demo/base resolves to 1.0.0 outside the repository') })
+    expect(await command(root, temporary(), '--package', 'kit')).toMatchObject({ code: 2, stderr: expect.stringContaining('@demo/base resolves to 1.0.0 outside the repository') })
   })
 })

@@ -25,6 +25,18 @@
         "packages/sdk",
         "packages/inference"
       ]
+    },
+    {
+      "id": "contract",
+      "adapter": "json-schema",
+      "entry": "packages/sdk/contract/manifest.json",
+      "prepare": [
+        "@qvac/sdk:contract:export"
+      ],
+      "sources": [
+        "packages/sdk",
+        "packages/inference"
+      ]
     }
   ],
   "path": "/sdk",

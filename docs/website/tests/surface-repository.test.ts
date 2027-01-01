@@ -70,6 +70,34 @@ describe.runIf(root)('the SDK', () => {
     expect(openParams(load, js().index)).toEqual([])
   })
 
+  it('has the same types of model in the contract, with the same options', () => {
+    const contract = sdk.surfaces['sdk/contract']
+    const parts = partIds(contract.index.get('contract/method:loadModel') as SurfaceSymbol, contract.index).filter((id) => /#modelType=[^*]/.test(id))
+    expect(parts).toHaveLength(19)
+    const names = (index: Index, id: string) => {
+      const node = find(index, id)?.node
+      const found = new Set<string>()
+      const seen = new Set<string>()
+      const visit = (type: TypeNode | undefined): void => {
+        if (type?.kind === 'object') type.fields.forEach(({ name }) => found.add(name))
+        else if (type?.kind === 'union') type.of.forEach(visit)
+        else if (type?.kind === 'ref' && !seen.has(type.id)) {
+          seen.add(type.id)
+          visit(index.get(type.id)?.type)
+        }
+      }
+      visit(node && 'type' in node ? (node.type as TypeNode) : undefined)
+      return [...found].sort()
+    }
+    const differences = parts.flatMap((id) => {
+      const model = id.split('=')[1]
+      const [wire, code] = [names(contract.index, `${id}.modelConfig`), names(js().index, `fn:loadModel#modelType=${model}.modelConfig`)]
+      const missing = code.filter((name) => !wire.includes(name))
+      return code.length === 0 || missing.length > 0 ? [`${model}: ${missing.join(', ') || 'no options in the code'}`] : []
+    })
+    expect(differences).toEqual([])
+  })
+
   it('groups every constant of a model by its type of model', () => {
     const models = js().symbols.filter(({ kind, type }) => kind === 'const' && type?.kind === 'object' && type.fields.some(({ name }) => name === 'registryPath'))
     expect(models.length).toBeGreaterThan(400)

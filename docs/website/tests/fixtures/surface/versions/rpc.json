@@ -1,0 +1,9 @@
+{
+  "package": "@demo/rpc",
+  "kind": "platform",
+  "interfaces": ["cli"],
+  "surface": [{ "id": "contract", "adapter": "json-schema", "entry": "packages/rpc/manifest.json" }],
+  "path": "/ecosystem/packages/rpc",
+  "paths": ["packages/rpc/docs/users"],
+  "lines": []
+}

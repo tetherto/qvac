@@ -18,8 +18,8 @@ export interface Signature {
 
 /**
  * The parts of a union that the reader chooses between: the field whose value
- * selects a part, and its values in each part, in the order of `of`. Only in a
- * parameter, never in a returned value.
+ * selects a part, and its values in each part, in the order of `of`. A part with
+ * no value is for any other. Only in a parameter, never in a returned value.
  */
 export interface Choice {
   by: string
