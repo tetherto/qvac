@@ -310,7 +310,7 @@ export function checkRunner(n, labels) {
 // route the configurations that declare ci.labels; see routeLabelled. releasedProviders builds consumers against
 // their providers' installed npm release: no provider rows for them, and no provider prebuilds to restore.
 export function select({
-  graph,
+  graph: trustedGraph,
   affected,
   targets,
   labels,
@@ -319,8 +319,18 @@ export function select({
   baseRef = '',
   dispatch = false,
   tags = [TAG],
-  releasedProviders = false
+  releasedProviders = false,
+  deletedRoots = new Set()
 }) {
+  // Omit deletions from the trusted graph before selecting packages or resolving their native providers.
+  const graph = deletedRoots.size
+    ? {
+        ...trustedGraph,
+        nodes: Object.fromEntries(
+          Object.entries(trustedGraph.nodes).filter(([, n]) => !deletedRoots.has(n.data.root))
+        )
+      }
+    : trustedGraph
   // tags names the groups a workflow serves.
   const tagged = Object.values(graph.nodes).filter((n) => n.data.tags?.some((t) => tags.includes(t)))
   const chosen = tagged.filter((n) => affected === null || affected.includes(n.name))
@@ -567,6 +577,21 @@ export function shas(range, run = git) {
   }
 }
 
+// The trusted graph still contains removed packages. Disabling rename detection finds moved manifests
+// at their original paths. Keep a project in CI if any tracked files remain under its root.
+export function deletedPackageRoots({ base, head }, run = git) {
+  const paths = run([
+    'diff', '--name-only', '-z', '--no-renames', '--diff-filter=D', base, head, '--', 'packages/'
+  ])
+  const roots = paths.split('\0').flatMap((path) => {
+    const match = /^(packages\/[^/]+)\/package\.json$/.exec(path)
+    return match ? [match[1]] : []
+  })
+  if (!roots.length) return new Set()
+  const remaining = new Set(run(['ls-tree', '--name-only', '-z', head, '--', ...roots]).split('\0'))
+  return new Set(roots.filter((root) => !remaining.has(root)))
+}
+
 const LOCKFILE_SELECTION = join(
   dirname(fileURLToPath(import.meta.url)),
   '../actions/nx-project-matrix/lockfile-selection.mjs'
@@ -637,6 +662,7 @@ function main(env) {
   })
   // affected stays null for "every tagged package": no change worth comparing, or commits that could not be fetched.
   let affected = null
+  let deletedRoots = new Set()
   // The commits compared, for a package's own checks to diff; empty when nothing was compared.
   let compared = { base: '', head: '' }
   if (range.explicit) {
@@ -646,6 +672,7 @@ function main(env) {
       const { base, head } = shas(range)
       compared = { base, head }
       console.log(`Comparing ${base}..${head}`)
+      deletedRoots = deletedPackageRoots(compared)
       affected = JSON.parse(
         nx(['show', 'projects', '--affected', `--base=${base}`, `--head=${head}`, '--json'])
       )
@@ -698,7 +725,8 @@ function main(env) {
     dispatch: !pr && env.GITHUB_EVENT_NAME === 'workflow_dispatch',
     tags: (env.TAGS || TAG).split(/[\s,]+/).filter(Boolean),
     configs: (env.CONFIGS || '').split(/[\s,]+/).filter(Boolean),
-    releasedProviders: env.RELEASED_PROVIDERS === 'true'
+    releasedProviders: env.RELEASED_PROVIDERS === 'true',
+    deletedRoots
   })
   Object.assign(result.matrices, combine(result.matrices, env.COMBINE))
   for (const [t, r] of Object.entries(result.matrices))
