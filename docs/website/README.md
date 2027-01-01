@@ -173,6 +173,43 @@ To activate it, replace the value and delete the comment. To list all of them:
 grep -rn "later:" contract/
 ```
 
+## The public surface of the packages
+
+The surface is what a package offers in its code: each function, type, command
+and endpoint, with its parameters, types, defaults and descriptions. The
+generated reference is made from it. This command reads it:
+
+```bash
+npm run docs:surface                                  # every package
+npm run docs:surface -- --package sdk --entry python  # one entry of one package
+npm run docs:surface -- --json                        # the report, for a script or an agent
+```
+
+Each entry becomes `.surface/<package>/<entry>.json`, which git ignores. The
+command first builds what an entry needs, so the repository has to be installed
+(`pnpm install` in its root); `--no-prepare` skips those builds when they are
+done. The Python entry also needs `python3`. Kotlin and Swift are read from
+their syntax, and need no toolchain.
+
+The report shows what a person can improve in the source: types that are not
+resolved, symbols with no description, and functions of a client that are not
+linked to the ones of the first entry. It exits with `2` only when a surface
+cannot be built.
+
+An entry is data, in the field `surface` of a versions file, described in
+`contract/collection.yaml`: an adapter and a file, and the interface or the
+language that it covers. When a function of a client and its equal have
+different names and the code does not show that they are the same, `links`
+declares it. To add a package, add its entries; no script changes.
+
+In a pull request, the workflow `docs-surface.yml` builds the entries that read
+a changed file, and writes the report in the summary of the job. To run the
+tests that read the packages, build every surface first:
+
+```bash
+SURFACE_ROOT=../.. npx vitest run tests/surface-repository.test.ts
+```
+
 ## Publishing a documentation line
 
 The SDK and the CLI keep their documentation in their packages:
