@@ -304,9 +304,14 @@ Blocking response shape (single prompt):
   "created": 1718000000,
   "model": "my-llm",
   "choices": [{ "text": "Hello", "index": 0, "logprobs": null, "finish_reason": "stop" }],
-  "usage": { "prompt_tokens": 0, "completion_tokens": 1, "total_tokens": 1 }
+  "usage": { "prompt_tokens": 12, "completion_tokens": 1, "total_tokens": 13 }
 }
 ```
+
+`usage.prompt_tokens` counts the full prompt when the SDK reports it and
+falls back to `0` otherwise. Multi-prompt requests sum both input and output
+counts across the prompts. Streaming returns `usage` in the last chunk before
+`[DONE]`.
 
 ### Generation parameters
 

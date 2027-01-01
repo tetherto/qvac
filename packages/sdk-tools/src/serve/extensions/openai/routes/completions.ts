@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import type { FastifyReply, FastifyRequest } from 'fastify'
-import { completion } from '@qvac/sdk'
+import { completion, type CompletionStats } from '@qvac/sdk'
+import { inputTokensFromStats } from '@/serve/core/completion'
+import { buildUsage } from '@/serve/extensions/openai/adapters/chat-shapes'
 import { HttpError } from '@/serve/lib/http-error'
 import { initSSE, sendSSE, endSSE } from '@/serve/lib/sse'
 import {
@@ -36,6 +38,11 @@ interface SharedParams {
   logprobs: number | undefined
 }
 
+// As in chat completions, only infer cached input when the SDK reported prompt tokens.
+function promptTokenCount(stats: CompletionStats | undefined): number {
+  return stats?.promptTokens === undefined ? 0 : inputTokensFromStats(stats)
+}
+
 async function runBlockingSingle(
   req: FastifyRequest,
   reply: FastifyReply,
@@ -52,11 +59,7 @@ async function runBlockingSingle(
     created: Math.floor(Date.now() / 1000),
     model: p.modelAlias,
     choices: [choice.public],
-    usage: {
-      prompt_tokens: 0,
-      completion_tokens: choice.tokenCount,
-      total_tokens: choice.tokenCount
-    }
+    usage: buildUsage({ promptTokens: choice.promptTokens, completionTokens: choice.tokenCount })
   })
 }
 
@@ -67,20 +70,24 @@ async function runBlockingMulti(
   prompts: string[]
 ): Promise<void> {
   const choices = []
-  let totalTokens = 0
+  let promptTokens = 0
+  let completionTokens = 0
   for (let i = 0; i < prompts.length; i++) {
     const r = await runOne(req, p, prompts[i]!, i)
     choices.push(r.public)
-    totalTokens += r.tokenCount
+    promptTokens += r.promptTokens
+    completionTokens += r.tokenCount
   }
-  req.server.qvac.logger.info(`  completions done prompts=${prompts.length} tokens=${totalTokens}`)
+  req.server.qvac.logger.info(
+    `  completions done prompts=${prompts.length} tokens=${completionTokens}`
+  )
   reply.send({
     id: `cmpl-${randomId()}`,
     object: 'text_completion',
     created: Math.floor(Date.now() / 1000),
     model: p.modelAlias,
     choices,
-    usage: { prompt_tokens: 0, completion_tokens: totalTokens, total_tokens: totalTokens }
+    usage: buildUsage({ promptTokens, completionTokens })
   })
 }
 
@@ -96,6 +103,7 @@ async function runOne(
     logprobs: CompletionLogprobs | null
     finish_reason: OpenAiFinishReason
   }
+  promptTokens: number
   tokenCount: number
   finishReason: OpenAiFinishReason
 }> {
@@ -108,7 +116,7 @@ async function runOne(
     ...(p.generationParams !== undefined ? { generationParams: p.generationParams } : {})
   })
   req.bindCancel(result.requestId)
-  const { text, completionTokens, finishReason, logprobs } = await drainCompletion(
+  const { text, completionTokens, finishReason, logprobs, stats } = await drainCompletion(
     result,
     undefined,
     undefined,
@@ -122,6 +130,7 @@ async function runOne(
       logprobs: p.logprobs === undefined ? null : completionLogprobs(logprobs, p.logprobs),
       finish_reason: finishReason
     },
+    promptTokens: promptTokenCount(stats),
     tokenCount: completionTokens,
     finishReason
   }
@@ -160,7 +169,7 @@ async function runStreaming(
   })
 
   let textOffset = 0
-  const { completionTokens, finishReason } = await drainCompletion(
+  const { completionTokens, finishReason, stats } = await drainCompletion(
     result,
     (token, logprobs) => {
       const tokenLogprobs =
@@ -179,11 +188,7 @@ async function runStreaming(
   sendSSE(
     raw,
     chunk('', finishReason, {
-      usage: {
-        prompt_tokens: 0,
-        completion_tokens: completionTokens,
-        total_tokens: completionTokens
-      }
+      usage: buildUsage({ promptTokens: promptTokenCount(stats), completionTokens })
     })
   )
   endSSE(raw)
