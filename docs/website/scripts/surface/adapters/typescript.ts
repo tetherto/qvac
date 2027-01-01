@@ -2,11 +2,10 @@
  * Reads a module of TypeScript, or its declarations, with the type checker: the
  * types are the ones that an editor shows, and not the syntax of the source.
  */
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import * as path from 'node:path'
 import ts from 'typescript'
+import { ask } from '../child'
 import { symbolId } from '../ids'
 import { opaque, primitive, union, walk, type Choice, type Field, type Literal, type Note, type Param, type Signature, type Source, type SurfaceSymbol, type SymbolKind, type TypeNode } from '../ir'
 import { checkDependencies, packageOf } from '../workspace'
@@ -473,33 +472,25 @@ class Reader {
   /** Asks every schema once, in another process. */
   answer(): void {
     if (this.questions.length === 0) return
-    const dir = mkdtempSync(path.join(tmpdir(), 'surface-'))
-    try {
-      const [asked, answered] = [path.join(dir, 'asked.json'), path.join(dir, 'answered.json')]
-      const all = this.questions.flatMap(({ asks }) => asks)
-      writeFileSync(asked, JSON.stringify(all))
-      const script = path.join(import.meta.dirname, 'zod-read.mjs')
-      const { status, stderr } = spawnSync('bun', [script, asked, answered], { cwd: path.join(this.input.root, packageOf(this.input.root, target(this.input.entry.entry).file)), encoding: 'utf-8', env: { ...process.env, PATH: `${path.resolve(import.meta.dirname, '../../../node_modules/.bin')}${path.delimiter}${process.env.PATH}` } })
-      if (status !== 0) throw new SurfaceError(`the schemas of ${this.input.entry.entry} cannot be read:\n${stderr}`)
-      const { answers, failed } = JSON.parse(readFileSync(answered, 'utf-8')) as {
-        answers: ({ description?: string; default?: string } | null | false)[]
-        failed: { module: string; message: string }[]
+    const entry = target(this.input.entry.entry).file
+    const { answers, failed } = ask<{ answers: ({ description?: string; default?: string } | null | false)[]; failed: { module: string; message: string }[] }>({
+      script: 'zod-read.mjs',
+      cwd: path.join(this.input.root, packageOf(this.input.root, entry)),
+      input: this.questions.flatMap(({ asks }) => asks),
+      what: `the schemas of ${entry}`,
+    })
+    for (const { module, message } of failed) this.note('schema', `the schemas of ${this.real(module)} cannot be loaded: ${message}`)
+    let at = 0
+    const hidden = new Set<string>()
+    for (const { field, asks } of this.questions) {
+      for (const question of asks) {
+        const facts = answers[at++]
+        if (facts === null) hidden.add(`${this.real(question.module)}: ${question.variable}.${question.steps.filter((step) => typeof step === 'string').join('.')}`)
+        if (facts && facts.description) field.description ??= facts.description
+        if (facts && facts.default !== undefined) field.default ??= facts.default
       }
-      for (const { module, message } of failed) this.note('schema', `the schemas of ${this.real(module)} cannot be loaded: ${message}`)
-      let at = 0
-      const hidden = new Set<string>()
-      for (const { field, asks } of this.questions) {
-        for (const ask of asks) {
-          const facts = answers[at++]
-          if (facts === null) hidden.add(`${this.real(ask.module)}: ${ask.variable}.${ask.steps.filter((step) => typeof step === 'string').join('.')}`)
-          if (facts && facts.description) field.description ??= facts.description
-          if (facts && facts.default !== undefined) field.default ??= facts.default
-        }
-      }
-      for (const name of [...hidden].sort(compare)) this.note('schema', `${name} was not found in the schema, so its description is not read`)
-    } finally {
-      rmSync(dir, { recursive: true })
     }
+    for (const name of [...hidden].sort(compare)) this.note('schema', `${name} was not found in the schema, so its description is not read`)
   }
 
   // The module

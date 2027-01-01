@@ -106,6 +106,20 @@ describe.runIf(root)('the SDK', () => {
   })
 })
 
+describe.runIf(root)('the command line and the HTTP API', () => {
+  let cli: Result
+  beforeAll(async () => {
+    cli = await build('--package', 'cli')
+  }, MINUTE)
+
+  it('has every command, with its options', () => {
+    const { index } = cli.surfaces['cli/commands']
+    expect(index.get('command:serve openai')?.deprecated).toBeDefined()
+    expect(find(index, 'command:serve#--port')?.node).toMatchObject({ default: '11435' })
+    expect(index.get('command:bundle sdk')?.isDefault).toBe(true)
+  })
+})
+
 describe.runIf(root)('packages of other kinds, with the same code', () => {
   let others: Result
   beforeAll(async () => {

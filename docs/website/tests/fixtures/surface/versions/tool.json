@@ -1,0 +1,9 @@
+{
+  "package": "@demo/tool",
+  "kind": "platform",
+  "interfaces": ["cli"],
+  "surface": [{ "id": "commands", "adapter": "commander", "interface": "cli", "entry": "packages/tool/src/index.ts" }],
+  "path": "/ecosystem/packages/tool",
+  "paths": ["packages/tool/docs/users"],
+  "lines": []
+}

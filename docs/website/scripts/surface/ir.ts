@@ -96,6 +96,8 @@ export interface SurfaceSymbol {
   type?: TypeNode
   /** The ids of the methods of an object or a class, or of the subcommands of a command. */
   members?: string[]
+  /** A subcommand that runs when a person writes only its parent. */
+  isDefault?: boolean
   /** The errors that the source declares. Absent: it declares none, and may still have some. */
   throws?: { type?: string; description?: string }[]
   /** The answers of an endpoint. */
@@ -202,6 +204,7 @@ const symbol: z.ZodType<SurfaceSymbol> = z
     signatures: z.array(signature).optional(),
     type: typeNode.optional(),
     members: z.array(z.string()).optional(),
+    isDefault: z.boolean().optional(),
     throws: z
       .array(z.object({ type: z.string().optional(), description: z.string().optional() }).strict())
       .optional(),

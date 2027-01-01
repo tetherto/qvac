@@ -5,6 +5,17 @@
     "cli",
     "http-api"
   ],
+  "surface": [
+    {
+      "id": "commands",
+      "adapter": "commander",
+      "interface": "cli",
+      "entry": "packages/sdk-tools/src/index.ts",
+      "prepare": [
+        "@qvac/sdk:build"
+      ]
+    }
+  ],
   "path": "/cli",
   "paths": [
     "packages/sdk-tools/docs/users"
