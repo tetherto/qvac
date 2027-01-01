@@ -68,9 +68,12 @@ export function convertTools(inputs: ToolInput[]): Tool[] {
  */
 export type ToolHandlerMap = Map<string, ToolHandler>
 
+// Handlers keyed by tool, so tools that share a name keep their own.
+export type HandlersByTool = Map<Tool, ToolHandler>
+
 export type ValidateToolsResult = {
   tools: Tool[]
-  handlers: ToolHandlerMap
+  handlers: HandlersByTool
 }
 
 export function validateTools(tools: Tool[] | ToolInput[]): ValidateToolsResult {
@@ -83,7 +86,7 @@ export function validateTools(tools: Tool[] | ToolInput[]): ValidateToolsResult 
     throw new InvalidToolsArrayError()
   }
 
-  const handlers: ToolHandlerMap = new Map()
+  const handlers: HandlersByTool = new Map()
 
   const parseResult = toolSchema.safeParse(firstTool)
 
@@ -101,13 +104,43 @@ export function validateTools(tools: Tool[] | ToolInput[]): ValidateToolsResult 
     const toolInputs = tools as ToolInput[]
     const convertedTools = convertTools(toolInputs)
 
-    for (const toolInput of toolInputs) {
-      if (toolInput.handler) {
-        handlers.set(toolInput.name, toolInput.handler)
-      }
+    for (const [index, tool] of convertedTools.entries()) {
+      const handler = toolInputs[index]?.handler
+      if (handler) handlers.set(tool, handler)
     }
 
     return { tools: convertedTools, handlers }
+  }
+}
+
+// Keeps, for each name, the tool the prompt declares: an always-loaded one over
+// a deferred one, then the first registered. Always-loaded tools that share a
+// name all stay, so the engine still rejects the request.
+export function resolveToolOwners(
+  tools: readonly Tool[],
+  handlers: HandlersByTool
+): { tools: Tool[]; handlers: ToolHandlerMap; shadowed: Tool[] } {
+  const owners = new Map<string, Tool>()
+  for (const tool of tools) {
+    const owner = owners.get(tool.name)
+    if (!owner || (owner.deferLoading === true && tool.deferLoading !== true)) {
+      owners.set(tool.name, tool)
+    }
+  }
+
+  const ownerHandlers: ToolHandlerMap = new Map()
+  for (const [name, owner] of owners) {
+    const handler = handlers.get(owner)
+    if (handler) ownerHandlers.set(name, handler)
+  }
+
+  function isShadowed(tool: Tool): boolean {
+    return tool.deferLoading === true && owners.get(tool.name) !== tool
+  }
+  return {
+    tools: tools.filter((tool) => !isShadowed(tool)),
+    handlers: ownerHandlers,
+    shadowed: tools.filter(isShadowed)
   }
 }
 

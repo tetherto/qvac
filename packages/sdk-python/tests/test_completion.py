@@ -646,6 +646,44 @@ async def test_orchestrate_forwards_tool_search_limits():
     assert transport.sent["toolSearch"] == {"defaultLimit": 1, "maxLimit": 2}
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "owner"),
+    [
+        ({"deferLoading": True}, {"deferLoading": True}, "first"),
+        ({"defer_loading": True}, {}, "second"),
+        ({}, {"deferLoading": True}, "first"),
+    ],
+)
+def test_tools_sharing_a_name_run_the_declared_one(first, second, owner):
+    from tetherto.qvac_sdk._completion import _normalize_tools
+
+    async def run_first(arguments):
+        return "first"
+
+    async def run_second(arguments):
+        return "second"
+
+    _, handlers = _normalize_tools(
+        [
+            {"name": "send", "handler": run_first, **first},
+            {"name": "send", "handler": run_second, **second},
+        ]
+    )
+    expected = run_first if owner == "first" else run_second
+    assert handlers == {"send": expected}
+
+
+def test_a_declared_tool_without_a_handler_does_not_borrow_one():
+    from tetherto.qvac_sdk._completion import _normalize_tools
+
+    async def other(arguments):
+        return "other"
+
+    deferred = {"name": "send", "handler": other, "deferLoading": True}
+    assert _normalize_tools([deferred, {"name": "send"}])[1] == {}
+    assert _normalize_tools([{"name": "send"}, deferred])[1] == {}
+
+
 def test_cacheable_content_is_the_inkling_answer():
     think = "<|message_model|><|content_thinking|>Recall.<|end_message|>"
 

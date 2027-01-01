@@ -1,6 +1,5 @@
 import { stream as streamRpc } from '@/client/rpc/rpc-client'
 import { generateClientRequestId } from '@/client/api/client-request-id'
-import { getClientLogger } from '@/logging'
 import {
   batchCompletionStreamResponseSchema,
   withWireToolCalls,
@@ -18,10 +17,8 @@ import {
 } from '@qvac/inference/surface'
 import { buildFinalFromEvents } from '@/utils/aggregate-events'
 import { CompletionFailedError, InferenceCancelledError } from '@/utils/errors-server'
-import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
-import { validateTools, type ToolHandlerMap, type ToolInput } from '@/utils/tool-helpers'
-
-const logger = getClientLogger()
+import { resolveRequestTools } from '@/utils/request-tools'
+import type { ToolHandlerMap, ToolInput } from '@/utils/tool-helpers'
 
 type BatchPromptParams = Omit<BatchCompletionClientParams['prompts'][number], 'tools'> & {
   tools?: Tool[] | ToolInput[]
@@ -77,35 +74,12 @@ function createPerIdState(): PerIdState {
   }
 }
 
-function addHandlers(target: ToolHandlerMap, source: ToolHandlerMap): void {
-  for (const [name, handler] of source) {
-    if (target.has(name)) {
-      logger.warn(`Duplicate tool handler for "${name}", overwriting`)
-    }
-    target.set(name, handler)
-  }
-}
-
 async function resolveBatchPrompts(prompts: BatchPromptParams[]): Promise<ResolvedBatchPrompts> {
   const resolvedPrompts: BatchCompletionStreamRequest['prompts'] = []
   const resolvedHandlers: ToolHandlerMap[] = []
 
   for (const prompt of prompts) {
-    let allTools: Tool[] = []
-    const handlers: ToolHandlerMap = new Map()
-
-    if (prompt.tools) {
-      const { tools, handlers: toolHandlers } = validateTools(prompt.tools)
-      allTools = tools
-      addHandlers(handlers, toolHandlers)
-    }
-
-    if (prompt.mcp && prompt.mcp.length > 0) {
-      const { tools: mcpTools, handlers: mcpHandlers } = await getMcpToolsWithHandlers(prompt.mcp)
-      allTools = [...mcpTools, ...allTools]
-      addHandlers(handlers, mcpHandlers)
-    }
-
+    const { tools: allTools, handlers } = await resolveRequestTools(prompt)
     resolvedHandlers.push(handlers)
 
     resolvedPrompts.push({

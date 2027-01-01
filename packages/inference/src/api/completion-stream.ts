@@ -1,5 +1,4 @@
 import { stream as streamRpc } from '@/dispatch'
-import { getAppLogger } from '@/logging/index'
 import {
   completionStreamResponseSchema,
   withWireToolCalls,
@@ -16,12 +15,10 @@ import {
   type RPCOptions
 } from '@/schemas/index'
 import { CompletionFailedError, InferenceCancelledError } from '@/errors/index'
-import { getMcpToolsWithHandlers } from '@/utils/mcp-adapter'
-import { validateTools, type ToolHandlerMap, type ToolInput } from '@/utils/tool-helpers'
+import { resolveRequestTools } from '@/utils/request-tools'
+import type { ToolInput } from '@/utils/tool-helpers'
 import { buildFinalFromEvents } from '@/utils/aggregate-events'
 import { generateRequestId } from '@/runtime/request-id'
-
-const logger = getAppLogger()
 
 type CompletionParams = Omit<CompletionClientParams, 'tools'> & {
   tools?: Tool[] | ToolInput[]
@@ -202,30 +199,7 @@ export function completion(params: CompletionParams): CompletionRun {
 
   const processResponses = async () => {
     try {
-      let allTools: Tool[] = []
-      const allHandlers: ToolHandlerMap = new Map()
-
-      if (params.tools) {
-        const { tools, handlers } = validateTools(params.tools)
-        allTools = tools
-        for (const [name, handler] of handlers) {
-          if (allHandlers.has(name)) {
-            logger.warn(`Duplicate tool handler for "${name}", overwriting`)
-          }
-          allHandlers.set(name, handler)
-        }
-      }
-
-      if (params.mcp && params.mcp.length > 0) {
-        const { tools: mcpTools, handlers: mcpHandlers } = await getMcpToolsWithHandlers(params.mcp)
-        allTools = [...mcpTools, ...allTools]
-        for (const [name, handler] of mcpHandlers) {
-          if (allHandlers.has(name)) {
-            logger.warn(`Duplicate tool handler for "${name}", overwriting`)
-          }
-          allHandlers.set(name, handler)
-        }
-      }
+      const { tools: allTools, handlers: allHandlers } = await resolveRequestTools(params)
 
       const request: CompletionStreamRequest = {
         type: 'completionStream',

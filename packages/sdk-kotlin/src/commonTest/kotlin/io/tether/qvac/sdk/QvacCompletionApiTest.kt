@@ -181,6 +181,43 @@ class QvacCompletionApiTest {
     }
 
     @Test
+    fun toolsSharingANameRunTheDeclaredOne() = runTest {
+        fun tool(result: String, deferred: Boolean) =
+            QvacTool("send", "Send", deferLoading = deferred, handler = { JsonPrimitive(result) })
+        suspend fun call(vararg tools: QvacTool): QvacToolCall {
+            val client = QvacClient(ApiTransport(
+                stream = flowOf(
+                    completionFrame(
+                        done = true,
+                        event("toolCall", 0) {
+                            put("call", buildJsonObject {
+                                put("id", "call-1")
+                                put("name", "send")
+                                put("arguments", buildJsonObject {})
+                            })
+                        },
+                        event("completionDone", 1) { put("stopReason", "eos") },
+                    ),
+                ),
+            ))
+            return try {
+                client.completion.run("model", listOf(QvacMessage.user("hi")), tools.toList())
+                    .final.await().toolCalls.single()
+            } finally {
+                client.close()
+            }
+        }
+
+        val bothDeferred = call(tool("first", true), tool("second", true))
+        assertEquals("first", bothDeferred.invoke().jsonPrimitive.content)
+        val loadedSecond = call(tool("first", true), tool("second", false))
+        assertEquals("second", loadedSecond.invoke().jsonPrimitive.content)
+        val loadedFirst = call(tool("first", false), tool("second", true))
+        assertEquals("first", loadedFirst.invoke().jsonPrimitive.content)
+        assertFalse(call(QvacTool("send", "Send"), tool("second", true)).canInvoke)
+    }
+
+    @Test
     fun unknownEventTypesSurfaceAsUnknownEvents() = runTest {
         val client = QvacClient(
             ApiTransport(

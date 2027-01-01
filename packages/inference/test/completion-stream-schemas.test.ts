@@ -328,6 +328,23 @@ test('completionClientParamsSchema: "tool_search" is reserved only when somethin
   )
 })
 
+test('completionClientParamsSchema: toolChoice names the always-loaded tool over a deferred one', (t) => {
+  const send = {
+    type: 'function' as const,
+    name: 'send',
+    description: 'Send',
+    parameters: { type: 'object' as const, properties: {} }
+  }
+  const result = completionClientParamsSchema.safeParse({
+    modelId: 'm',
+    history: [{ role: 'user', content: 'hi' }],
+    stream: true,
+    tools: [{ ...send, deferLoading: true }, send],
+    generationParams: { toolChoice: 'send' }
+  })
+  t.ok(result.success)
+})
+
 test('completionClientParamsSchema: toolChoice cannot name a deferred tool', (t) => {
   const deferred = {
     type: 'function',

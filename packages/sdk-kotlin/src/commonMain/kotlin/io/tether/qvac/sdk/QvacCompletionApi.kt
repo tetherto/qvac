@@ -332,6 +332,16 @@ class QvacCompletionRun internal constructor(
     }
 }
 
+// Same owner as the worker declares for a name: an always-loaded tool over a
+// deferred one, then the first registered.
+private fun List<QvacTool>.handlersByName(): Map<String, QvacToolHandler> =
+    groupBy { it.name }
+        .mapNotNull { (name, sameName) ->
+            val owner = sameName.firstOrNull { !it.deferLoading } ?: sameName.first()
+            owner.handler?.let { name to it }
+        }
+        .toMap()
+
 /**
  * Runs one completion turn. Deferred tools need [orchestrate] instead: a
  * `tool_search` call returned here has no handler.
@@ -345,7 +355,7 @@ fun QvacCompletion.run(
     require(tools.isEmpty() || options.responseFormat == null) {
         "Tools and structured responseFormat cannot be used together"
     }
-    val handlers = tools.mapNotNull { tool -> tool.handler?.let { tool.name to it } }.toMap()
+    val handlers = tools.handlersByName()
     val request = CompletionStreamRequest(
         captureThinking = options.captureThinking,
         emitRawDeltas = options.emitRawDeltas,
@@ -391,10 +401,10 @@ fun QvacCompletion.orchestrate(
 ): QvacCompletionRun {
     require(tools.isNotEmpty()) { "At least one tool is required for orchestration" }
     require(maxToolTurns in 1..32) { "maxToolTurns must be between 1 and 32" }
-    val handlers = tools.associate { tool ->
-        tool.name to (tool.handler
-            ?: throw IllegalArgumentException("Tool '${tool.name}' requires a handler"))
+    tools.forEach { tool ->
+        requireNotNull(tool.handler) { "Tool '${tool.name}' requires a handler" }
     }
+    val handlers = tools.handlersByName()
     val request = CompletionOrchestrateRequest(
         captureThinking = options.captureThinking,
         emitRawDeltas = options.emitRawDeltas,

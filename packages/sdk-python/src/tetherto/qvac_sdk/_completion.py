@@ -139,11 +139,10 @@ def _normalize_tools(
         return None, {}
     wire_tools: list[dict[str, Any]] = []
     handlers: dict[str, ToolHandler] = {}
+    owner_deferred: dict[str, bool] = {}
     for tool in tools:
         entry = dict(tool)
         handler = entry.pop("handler", None)
-        if handler is not None:
-            handlers[entry["name"]] = handler
         # `defer_loading` is the alias the generated model exposes, so it is
         # what a Python caller reaches for first. The worker drops unknown keys
         # silently, so an unmapped alias would turn a deferred tool into an
@@ -164,6 +163,15 @@ def _normalize_tools(
                 if key in entry:
                     wrapped[key] = entry[key]
             entry = wrapped
+        name = entry.get("name", "")
+        deferred = entry.get("deferLoading") is True
+        # Same owner as the worker declares for a name: an always-loaded tool
+        # over a deferred one, then the first registered.
+        if name not in owner_deferred or (owner_deferred[name] and not deferred):
+            owner_deferred[name] = deferred
+            handlers.pop(name, None)
+            if handler is not None:
+                handlers[name] = handler
         wire_tools.append(entry)
     return wire_tools, handlers
 

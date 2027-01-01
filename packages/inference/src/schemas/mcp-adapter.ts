@@ -49,6 +49,9 @@ export type McpClientInput = {
   includeResources?: boolean
   /** Defer every tool this client exposes; see `Tool.deferLoading`. */
   deferLoading?: boolean
-  /** Catalog heading for this client's deferred tools. */
+  /**
+   * Catalog heading for this client's deferred tools. When several clients offer
+   * resources, it also prefixes the names of this client's resource tools.
+   */
   group?: string
 }

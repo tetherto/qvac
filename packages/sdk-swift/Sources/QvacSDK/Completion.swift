@@ -582,11 +582,11 @@ private func validate(_ options: QvacCompletionOptions, tools: [QvacTool]) throw
 }
 
 private func toolHandlers(_ tools: [QvacTool]) -> [String: QvacToolHandler] {
-    var handlers: [String: QvacToolHandler] = [:]
-    for tool in tools {
-        if let handler = tool.handler { handlers[tool.name] = handler }
+    // Same owner as the worker declares for a name: an always-loaded tool over a
+    // deferred one, then the first registered.
+    Dictionary(grouping: tools, by: \.name).compactMapValues { sameName in
+        (sameName.first { !$0.deferLoading } ?? sameName.first)?.handler
     }
-    return handlers
 }
 
 /// The JSON line answering a tool callback of the worker: the handler's result,
