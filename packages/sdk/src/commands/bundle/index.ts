@@ -715,7 +715,13 @@ export async function bundleSdkWithBareStow(
     logger.info('\n📝 Generating worker entry...')
     await fsp.writeFile(
       entryPath,
-      generateWorkerEntry(pluginSpecifiers, sdkName, config.rpcServerProvider, resolveImport),
+      generateWorkerEntry(
+        pluginSpecifiers,
+        sdkName,
+        config.rpcServerProvider,
+        resolveImport,
+        target === 'bare-sidecar' || target === 'pear-runtime'
+      ),
       'utf8'
     )
     logger.info(`   Created: ${path.relative(projectRoot, entryPath)}`)

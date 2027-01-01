@@ -133,6 +133,14 @@ describe('generateWorkerEntry', () => {
     assert.match(entry, /\{ plugins: \[\], rpcServerProvider \}/)
   })
 
+  it('lets only a worker with its own process stop before it exits', () => {
+    const worklet = generateWorkerEntry([], '@qvac/sdk')
+    assert.doesNotMatch(worklet, /stopBeforeExit/)
+    const sidecar = generateWorkerEntry([], '@qvac/sdk', undefined, undefined, true)
+    assert.match(sidecar, /import \{ startWorker, stopBeforeExit \} from "@qvac\/sdk\/worker"/)
+    assert.match(sidecar, /return stopBeforeExit\(startWorker\(ipc, ready, \{ plugins: \[\] \}\)\)/)
+  })
+
   it('quotes specifiers as module strings', () => {
     const entry = generateWorkerEntry([], '@qvac/sdk', 'custom"provider')
     assert.ok(entry.includes('from "custom\\"provider"'))

@@ -10,6 +10,8 @@ import { registerRpcServerProvider } from '@qvac/inference/rpc-server-provider'
 import type { QvacPlugin, RpcServerProvider } from '@qvac/inference/surface'
 import { getServerLogger } from '@/logging'
 
+export { stopBeforeExit } from '@/worker/stop-before-exit'
+
 const logger = getServerLogger()
 
 export interface WorkerOptions {

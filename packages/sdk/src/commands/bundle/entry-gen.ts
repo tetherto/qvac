@@ -4,10 +4,12 @@ export function generateWorkerEntry(
   pluginSpecifiers: string[],
   sdkName: string,
   rpcServerProvider?: string,
-  resolveImport: (specifier: string) => string = (specifier) => specifier
+  resolveImport: (specifier: string) => string = (specifier) => specifier,
+  ownsProcess = false
 ): string {
   const from = (specifier: string) => JSON.stringify(resolveImport(specifier))
-  const imports = [`import { startWorker } from ${from(`${sdkName}/worker`)}`]
+  const names = ownsProcess ? 'startWorker, stopBeforeExit' : 'startWorker'
+  const imports = [`import { ${names} } from ${from(`${sdkName}/worker`)}`]
   const plugins: string[] = []
 
   for (const specifier of pluginSpecifiers) {
@@ -27,10 +29,11 @@ export function generateWorkerEntry(
     options.push('rpcServerProvider')
   }
 
+  const worker = `startWorker(ipc, ready, { ${options.join(', ')} })`
   return `${imports.join('\n')}
 
 export default function start({ ipc }, ready) {
-  return startWorker(ipc, ready, { ${options.join(', ')} })
+  return ${ownsProcess ? `stopBeforeExit(${worker})` : worker}
 }
 `
 }
