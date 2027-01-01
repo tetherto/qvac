@@ -384,7 +384,9 @@ function flattenResponsesContent(content: unknown): string {
     }
     if (p === null || typeof p !== 'object' || Array.isArray(p)) continue
     const o = p as Record<string, unknown>
-    if (o['type'] === 'input_text' && typeof o['text'] === 'string') parts.push(o['text'])
+    // Clients that keep the history send the model's own answers back as `output_text`.
+    const isText = o['type'] === 'input_text' || o['type'] === 'output_text'
+    if (isText && typeof o['text'] === 'string') parts.push(o['text'])
   }
   return parts.join('\n')
 }
