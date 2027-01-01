@@ -18,7 +18,7 @@ For indexed search on Bare, also install the optional peer:
 npm install @qvac/turbovec-ggml
 ```
 
-TurboVec's binding only loads under Bare. On Node, pass an index through `index.provider` for indexed search.
+TurboVec's binding only loads under Bare. On Node, and on Bare without the addon, search uses a built-in index of 8-bit codes in WebAssembly memory. Pass an index through `index.provider` to use another.
 
 ## Usage
 
@@ -269,7 +269,7 @@ Deletes the namespace with all its documents, chunks, delete records and index s
 Reports how `namespace` is searched, without building its index:
 
 - `{ mode: 'index', revision, snapshot }`: by the index, caught up to `revision`. `snapshot` is `'off'` without `index.dir` or when the provider has no `load`, `'none'` before any snapshot was loaded or written, `'ok'` after one was, or `{ error }` after a snapshot read or write failed, until the next write succeeds.
-- `{ mode: 'scan', reason, error? }`: by the scan. `reason` is `'addon-missing'` (`@qvac/turbovec-ggml` is not installed, or the runtime is not Bare), `'addon-load-failed'`, `'rebuild-failed'` or `'search-failed'`; `error` is the original failure. A namespace whose index failed scans until the RAG is reopened.
+- `{ mode: 'scan', reason, error? }`: by the scan. `reason` is `'addon-missing'` (`@qvac/turbovec-ggml` is not installed, or the runtime is not Bare) or `'addon-load-failed'` on a runtime that also has no WebAssembly SIMD, `'rebuild-failed'` or `'search-failed'`; `error` is the original failure. A namespace whose index failed scans until the RAG is reopened.
 - `{ mode: 'unopened' }`: the index has not been built since `ready()`; the next search builds it.
 
 A namespace that doesn't exist fails with `NAMESPACE_NOT_FOUND`.

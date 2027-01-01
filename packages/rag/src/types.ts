@@ -110,8 +110,8 @@ export interface CreateRagOptions {
   embeddings?: EmbeddingsPort
   // Applies to text documents only; pre-chunked input keeps its chunks.
   chunking?: ChunkingOptions
-  // Used only when `@qvac/turbovec-ggml` is installed; without it search
-  // scans the database.
+  // Without `@qvac/turbovec-ggml`, the index is a built-in one in WebAssembly
+  // memory; a runtime without WebAssembly SIMD scans the database.
   index?: IndexOptions
   // Called once per namespace each time its searches switch to the scan.
   // A throw or a rejected promise from it is ignored.

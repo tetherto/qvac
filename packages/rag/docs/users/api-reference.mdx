@@ -321,7 +321,7 @@ interface EmbeddingSpace {
 
 ## Performance
 
-On Node, `@qvac/rag` scans all chunks on every search. At 100,000 chunks of 768 dimensions a scan takes about 1.3 s, against about 21 ms with the TurboVec index on Bare. Past that threshold, run on Bare.
+On Node, `@qvac/rag` uses a built-in index in WebAssembly memory, which takes 772 bytes per chunk of 768 dimensions. Pass `index.dir` so later opens load it from a snapshot instead of building it. A runtime without WebAssembly SIMD scans all chunks on every search: about 1.3 s at 100,000 chunks, against about 21 ms with the TurboVec index on Bare.
 
 Benchmarks for one namespace of 100,000 chunks at 768 dimensions with `q8` storage, measured on an M-series Mac:
 
@@ -329,7 +329,7 @@ Benchmarks for one namespace of 100,000 chunks at 768 dimensions with `q8` stora
 |---|---|---|
 | Bare + TurboVec (cold open from snapshot) | ~21 ms | 26–29 ms |
 | Bare + TurboVec (rebuild from DB, no snapshot) | 21–23 ms | 24–31 ms |
-| Node (scan, no `@qvac/turbovec-ggml`) | ~1.3 s | 1.4–1.5 s |
+| Scan, no index | ~1.3 s | 1.4–1.5 s |
 
 Pass `index.dir` so later opens load the snapshot instead of rebuilding.
 
