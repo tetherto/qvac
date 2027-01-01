@@ -1,199 +1,201 @@
 name: Publish SDK Swift
 
-# Attaches the Swift package of an SDK release to its sdk-v<version> release:
-# each worker profile and native addon as an xcframework zip, and the package
-# itself, this repository's sources and a Package.swift that points at those
-# zips, as qvac-sdk-swift-<version>.zip with a build provenance attestation and
-# a SHA256SUMS file. tetherto/qvac-sdk-swift publishes it: its own workflow
-# verifies the zip and its provenance, then commits it and tags <version>. A
-# Swift package version never changes: a run that finds <version> published
-# from this tag, or the package already attached, ends without building, and
-# one that finds another source or part of the assets fails. tetherto/qvac-sdk-swift
-# accepts only a zip attested from the tag's own commit, so a manual run is
-# started from the sdk-v<version> tag.
-
+# Build and test without publication credentials. Only an approved publisher can
+# attest the package and checksum list and attach the verified release files.
+# Run from that SDK tag: the consumer repository verifies its exact source SHA.
 on:
+  # Exercise the actual macOS release build without a tag, upload or approval.
+  pull_request:
+    paths:
+      - '.github/workflows/publish-swift.yml'
+      - 'packages/sdk-swift/ci/release-dependencies/**'
+      - 'packages/sdk-swift/ci/release-dependencies.mjs'
+      - 'packages/sdk-swift/ci/release-artifacts.mjs'
+      - 'packages/sdk-swift/ci/native-archive.mjs'
+      - 'packages/sdk-swift/Package.resolved'
+      - 'packages/sdk-swift/scripts/assemble-release.mjs'
+      - 'packages/sdk-swift/scripts/build-profiles.mjs'
+      - 'packages/sdk-swift/scripts/check-release-consumer.mjs'
+      - 'packages/sdk-swift/scripts/manifest.mjs'
   workflow_dispatch:
     inputs:
       version:
-        description: "Published SDK version; run from the sdk-v<version> tag"
+        description: 'Published SDK version; run from the sdk-v<version> tag'
         required: true
         type: string
   workflow_call:
     inputs:
       version:
-        description: "Published SDK version; the release tag is sdk-v<version>"
+        description: 'Published SDK version; the release tag is sdk-v<version>'
         required: true
         type: string
 
 permissions:
-  contents: write # gh release upload
-  id-token: write # the package zip's provenance
-  attestations: write
+  contents: read
 
 concurrency:
-  group: publish-swift-${{ inputs.version }}
+  group: publish-swift-${{ inputs.version || github.ref }}
   cancel-in-progress: false
 
-env:
-  SWIFT_REPOSITORY: tetherto/qvac-sdk-swift
-
 jobs:
-  publish:
-    name: Build and attach the Swift package
+  build:
+    name: Build and test the Swift package
     runs-on: macos-26
+    # Build seven native worker profiles, then link them on iOS and macOS.
     timeout-minutes: 120
-    environment: swift
+    permissions:
+      contents: read
+    outputs:
+      done: ${{ steps.published.outputs.done }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
-      - name: Verify the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      # A rebuilt zip has a new checksum, so assets already on the release are
-      # never replaced. A version tagged in the Swift repository records its
-      # source commit in the release commit's Source trailer. The release's own
-      # assets record none; only this workflow uploads them, built from the
-      # sdk-v<version> tag, so a complete set is this tag's.
-      - name: Check what is already published
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          node-version: 22
+
+      - name: Select the PR build version or verify the release source
         id: published
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          source="$GITHUB_REPOSITORY@$(gh api "repos/$GITHUB_REPOSITORY/commits/sdk-v$VERSION" --jq .sha)"
-          if git ls-remote --exit-code --tags "https://github.com/$SWIFT_REPOSITORY" "refs/tags/$VERSION" > /dev/null; then
-            tagged=$(gh api "repos/$SWIFT_REPOSITORY/commits/$VERSION" --jq .commit.message \
-              | git interpret-trailers --parse | sed -n 's/^Source: //p')
-            if [ "$tagged" != "$source" ]; then
-              echo "::error::$SWIFT_REPOSITORY tags $VERSION from '$tagged', not $source"
-              exit 1
-            fi
-            echo "::notice::$VERSION is already published in $SWIFT_REPOSITORY from $source"
-            echo "done=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            VERSION=$(node -p "require('./packages/sdk/package.json').version")
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          else
+            node packages/sdk-swift/ci/release-artifacts.mjs check
           fi
-          attached=$(gh release view "sdk-v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[].name | select(endswith(".xcframework.zip") or startswith("qvac-sdk-swift-"))')
-          if grep -qx "qvac-sdk-swift-$VERSION.zip" <<< "$attached" \
-            && grep -qx "qvac-sdk-swift-$VERSION-SHA256SUMS" <<< "$attached"; then
-            echo "::notice::sdk-v$VERSION already has the Swift package"
-            echo "done=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -n "$attached" ]; then
-            echo "::error::sdk-v$VERSION has part of the Swift assets; delete them to build again: $(echo $attached)"
-            exit 1
-          fi
-          echo "done=false" >> "$GITHUB_OUTPUT"
-
-      - name: Check the run is on the tag's commit
-        if: steps.published.outputs.done == 'false'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/sdk-v$VERSION" --jq .sha)
-          if [ "$commit" != "$GITHUB_SHA" ]; then
-            echo "::error::sdk-v$VERSION is at $commit and this run is at $GITHUB_SHA; start it from the sdk-v$VERSION tag"
-            exit 1
-          fi
-
-      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
-        if: steps.published.outputs.done == 'false'
-        with:
-          ref: refs/tags/sdk-v${{ inputs.version }}
-          persist-credentials: false
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: tetherto/qvac-actions/setup-python@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         if: steps.published.outputs.done == 'false'
         with:
           python-version: '3.10'
 
-      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+      - name: Install the lockfile's npm version
         if: steps.published.outputs.done == 'false'
-        with:
-          node-version: 22
+        run: npm install --global npm@11.20.0 --ignore-scripts --no-audit --no-fund --logs-dir=/dev/null
 
-      - name: Build the SDK
+      - name: Install only reviewed release dependencies
         if: steps.published.outputs.done == 'false'
-        working-directory: packages/sdk
+        run: node packages/sdk-swift/ci/release-dependencies.mjs install
+
+      - name: Build the SDK from this commit
+        if: steps.published.outputs.done == 'false'
         shell: bash
         run: |
           set -euo pipefail
-          npm run sdk-source:workspace
-          node_modules/.bin/tsc --project tsconfig.json
-          npm run postcompile:aliases
-          git checkout -- package.json
+          npm run build --workspace @qvac/inference
+          (cd packages/sdk && node_modules/.bin/tsc --project tsconfig.json && npm run postcompile:aliases)
 
-      # The package carries the client generated from this commit's SDK.
       - name: Generate the Swift client
         if: steps.published.outputs.done == 'false'
         working-directory: packages/sdk-swift
         run: python3 scripts/generate.py
 
-      - name: Build the worker profiles
+      - name: Build the worker profiles from installed dependencies
         if: steps.published.outputs.done == 'false'
         working-directory: packages/sdk-swift
-        run: node scripts/build-profiles.mjs --install-missing-prebuilds
+        run: node scripts/build-profiles.mjs
 
-      - name: Attach the profile zips to the GitHub release
+      - name: Assemble the final package and local consumer package
         if: steps.published.outputs.done == 'false'
         working-directory: packages/sdk-swift
         shell: bash
+        env:
+          VERSION: ${{ steps.published.outputs.version }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/sdk-v$VERSION"
+          node scripts/assemble-release.mjs --base-url "$base" --out build/package
+          (cd build/package && zip -q -r -X "../qvac-sdk-swift-$VERSION.zip" .)
+          node scripts/assemble-release.mjs --base-url "$base" --out build/consumer-package --local-artifacts
+          mkdir build/release
+          cp build/profiles/*.zip "build/qvac-sdk-swift-$VERSION.zip" build/release/
+          (cd build/release && shasum -a 256 ./*.zip | sed 's| \./| |') > "build/release/qvac-sdk-swift-$VERSION-SHA256SUMS"
+
+      - name: Test the consumer before any public upload
+        if: steps.published.outputs.done == 'false'
+        working-directory: packages/sdk-swift
+        shell: bash
+        env:
+          VERSION: ${{ steps.published.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/check-release-consumer.mjs --package "file://$PWD/build/consumer-package" --version "$VERSION" --local
+          node ci/release-artifacts.mjs manifest build/release
+
+      - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        id: upload
+        if: github.event_name != 'pull_request' && steps.published.outputs.done == 'false'
+        with:
+          name: swift-package-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/sdk-swift/build/release/
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    name: Attach the verified Swift package
+    needs: build
+    if: github.event_name != 'pull_request' && needs.build.result == 'success' && needs.build.outputs.done == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: swift
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: packages/sdk-swift/ci
+
+      - uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          node-version: 22
+
+      - name: Bind the artifact to this run and source
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: gh release upload "sdk-v$VERSION" build/profiles/*.zip --repo "$GITHUB_REPOSITORY"
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact-digest }}
+        run: node packages/sdk-swift/ci/release-artifacts.mjs artifact
 
-      - name: Assemble and zip the Swift package
-        if: steps.published.outputs.done == 'false'
-        working-directory: packages/sdk-swift
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          node scripts/assemble-release.mjs \
-            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/sdk-v$VERSION" \
-            --out build/package
-          (cd build/package && zip -q -r -X "../qvac-sdk-swift-$VERSION.zip" .)
-          (cd build/profiles && shasum -a 256 ../qvac-sdk-swift-"$VERSION".zip *.zip | sed 's| \.\./| |') \
-            > "build/qvac-sdk-swift-$VERSION-SHA256SUMS"
+      - uses: tetherto/qvac-actions/download-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: 'true'
+          path: ${{ runner.temp }}/swift-release
 
-      # Resolves a local-only <version> tag of the package with the profile zips downloaded from the release.
-      - name: Build an app-side consumer of the package
-        if: steps.published.outputs.done == 'false'
-        working-directory: packages/sdk-swift
-        shell: bash
+      - name: Verify every tested file and existing public asset
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          git -C build/package init -q
-          git -C build/package add --all
-          git -C build/package -c user.name=qvac -c user.email=qvac@localhost commit -q --message "Release $VERSION"
-          git -C build/package tag "$VERSION"
-          node scripts/check-release-consumer.mjs --package "file://$PWD/build/package" --version "$VERSION"
+          ASSET_DIRECTORY: ${{ runner.temp }}/swift-release
+        run: node packages/sdk-swift/ci/release-artifacts.mjs verify "$ASSET_DIRECTORY"
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: steps.published.outputs.done == 'false'
         with:
-          subject-path: packages/sdk-swift/build/qvac-sdk-swift-${{ inputs.version }}.zip
+          subject-path: |
+            ${{ runner.temp }}/swift-release/qvac-sdk-swift-${{ inputs.version }}.zip
+            ${{ runner.temp }}/swift-release/qvac-sdk-swift-${{ inputs.version }}-SHA256SUMS
 
-      - name: Attach the Swift package to the GitHub release
-        if: steps.published.outputs.done == 'false'
-        working-directory: packages/sdk-swift
-        shell: bash
+      - name: Attach only missing, verified public assets
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: |
-          gh release upload "sdk-v$VERSION" "build/qvac-sdk-swift-$VERSION.zip" "build/qvac-sdk-swift-$VERSION-SHA256SUMS" \
-            --repo "$GITHUB_REPOSITORY"
+          ASSET_DIRECTORY: ${{ runner.temp }}/swift-release
+        run: node packages/sdk-swift/ci/release-artifacts.mjs publish "$ASSET_DIRECTORY"

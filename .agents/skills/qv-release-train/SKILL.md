@@ -31,6 +31,9 @@ the per-package flow in `docs/gitflow.md`.
 - When the train moves `@qvac/sdk`, skip "Point the SDK at that version" in
   `/qv-sdk-inference-version`: the version pass writes the `@qvac/inference`
   range. Its `sdk-python` and `sdk-kotlin` syncs still apply.
+- For a train with `sdk-swift`, finalize the SDK and inference manifests, then
+  follow the [Swift release lock refresh and verification instructions](../../../packages/sdk-swift/ci/README.md#refresh-reviewed-dependencies).
+  Review both generated files and include them in the release PR and backmerge.
 - Make the workspace exclusion of the packages outside the train its own
   commit in the release PR ("Making a release" in `docs/ci/RELEASE-TRAIN.md`),
   and leave it out of the backmerge.
@@ -53,11 +56,11 @@ the per-package flow in `docs/gitflow.md`.
   Promoting earlier publishes documentation for packages nobody can install.
 - Never approve the `npm` or `pypi` deployment; tell the user when each waits.
 - When the train has the `sdk-swift` check, tell the user once the run's
-  "Attach the Swift package" job has finished: Swift users get the version
-  only after `release.yml` in `tetherto/qvac-sdk-swift` publishes it, and that
-  workflow runs only by dispatch. Offer to dispatch it as step 7 of
-  `docs/ci/RELEASE-TRAIN.md` describes. It waits for that repository's `release` deployment, which you never
-  approve. On a failed run, report it; never tag or push to that repository by
-  hand.
+  "Attach the Swift package" job has finished. Offer the first `release.yml`
+  dispatch from `main` in `tetherto/qvac-sdk-swift` to open a PR. After the
+  release team merges it, offer the second dispatch for the same version to
+  draft the release on the merged commit. Follow step 7 of
+  `docs/ci/RELEASE-TRAIN.md`. Never approve either deployment, merge the PR,
+  publish the draft or create the tag yourself.
 - On a failed run, report it. Do not publish a package by hand and do not move
   or delete a tag.

@@ -1889,6 +1889,7 @@ const ADVISORY_WORKFLOWS = new Map([
   ["pr-events.yml", "Only starts Check Approvals, which the ruleset requires on its own."],
   ["pr-models-validation-registry-server.yml", "Registry-server model validation."],
   ["publish-registry-server.yml", "Registry-server publish dry run."],
+  ["publish-swift.yml", "Builds and links the Swift release locally for publisher changes."],
   ["release-train.yml", "Release train checks on its own branches."],
   ["sdk-e2e.yml", "SDK end-to-end suites."],
   ["sdk-scheduled-checks.yml", "Tripwires on what users install from npm."],

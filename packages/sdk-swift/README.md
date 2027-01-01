@@ -341,8 +341,9 @@ python3 scripts/generate.py
 ```
 
 It runs `npm run contract:export` in `packages/sdk`, so it needs the SDK
-installed. The release workflow generates it the same way before it publishes
-the package.
+installed. The release workflow generates and tests it in a read-only build job
+before a separately approved publisher uploads the source assets. See
+[`ci/README.md`](ci/README.md) for frozen dependencies and release preparation.
 
 Run the unit tests with `swift test` from `packages/sdk-swift`.
 

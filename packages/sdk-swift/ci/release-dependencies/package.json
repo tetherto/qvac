@@ -1,0 +1,42 @@
+{
+  "name": "qvac-swift-release-build",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/inference",
+    "packages/sdk"
+  ],
+  "dependencies": {
+    "@qvac/asr-ggml-darwin-arm64": "0.17.0",
+    "@qvac/asr-ggml-darwin-x64": "0.17.0",
+    "@qvac/asr-ggml-ios": "0.17.0",
+    "@qvac/audiogen-ggml-darwin-arm64": "0.15.0",
+    "@qvac/audiogen-ggml-darwin-x64": "0.15.0",
+    "@qvac/audiogen-ggml-ios": "0.15.0",
+    "@qvac/diffusion-cpp-darwin-arm64": "0.38.3",
+    "@qvac/diffusion-cpp-darwin-x64": "0.38.3",
+    "@qvac/diffusion-cpp-ios": "0.38.3",
+    "@qvac/fabric": "0.38.0",
+    "@qvac/fabric-darwin-arm64": "0.38.0",
+    "@qvac/fabric-darwin-x64": "0.38.0",
+    "@qvac/fabric-ios": "0.38.0",
+    "@qvac/tts-ggml-darwin-arm64": "0.20.0",
+    "@qvac/tts-ggml-darwin-x64": "0.20.0",
+    "@qvac/tts-ggml-ios": "0.20.0",
+    "hypercore-crypto": "3.7.0",
+    "quickbit-native": "2.4.9",
+    "simdle-native": "1.3.10",
+    "swift-esbuild-darwin-arm64-0-27-7": "npm:@esbuild/darwin-arm64@0.27.7",
+    "swift-esbuild-darwin-arm64-0-28-2": "npm:@esbuild/darwin-arm64@0.28.2",
+    "swift-esbuild-darwin-x64-0-27-7": "npm:@esbuild/darwin-x64@0.27.7",
+    "swift-esbuild-darwin-x64-0-28-2": "npm:@esbuild/darwin-x64@0.28.2"
+  },
+  "overrides": {
+    "tar": "^7.5.22",
+    "shell-quote": "^1.10.0",
+    "@electron/rebuild": {
+      ".": "^4.2.0",
+      "@electron/node-gyp": "10.2.0-electron.2"
+    }
+  }
+}

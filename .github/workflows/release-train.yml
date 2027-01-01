@@ -156,6 +156,10 @@ jobs:
             node .github/scripts/release-train.mjs resolve "$REF_NAME" "$BASE_SHA" "$GITHUB_SHA"
           fi
 
+      - name: Check the Swift release lock before publishing the train
+        if: steps.resolve.outputs.moved != '[]' && contains(fromJSON(steps.resolve.outputs.checks), 'sdk-swift')
+        run: node packages/sdk-swift/ci/release-dependencies.mjs check
+
   build:
     name: Build the train
     needs:
@@ -739,6 +743,7 @@ jobs:
       - github-release
     if: ${{ !cancelled() && needs.github-release.result == 'success' && contains(fromJSON(needs.train.outputs.checks), 'sdk-swift') }}
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write

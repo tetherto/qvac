@@ -89,6 +89,12 @@
         ]
       }
     },
+    "publish:pre": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node packages/sdk-swift/ci/release-dependencies.mjs check"
+      }
+    },
     "test:integration": {
       "executor": "nx:run-commands",
       "options": {

@@ -85,6 +85,16 @@ native addon's copy has no prebuilds, so the train never links one (see
    that does not match, and sdk-kotlin's typecheck in `sdk-checks.yml` checks it
    on both PRs.
 
+   For a train with `sdk-swift`, refresh the [Swift release lock](../../packages/sdk-swift/ci/README.md#refresh-reviewed-dependencies)
+   from the repository root after the SDK and inference manifests are final.
+   Review the generated manifest and lock and carry both in the release PR and
+   backmerge. The train checks the committed files before publishing or tagging.
+
+   ```bash
+   npm exec --yes --ignore-scripts --logs-dir=/dev/null --package=npm@11.20.0 -- node packages/sdk-swift/ci/release-dependencies.mjs refresh
+   git diff -- packages/sdk-swift/ci/release-dependencies/
+   ```
+
    Take every package outside the train out of the workspace in a separate
    commit. pnpm links a workspace package whenever its version satisfies the
    range, so the train would otherwise build against the workspace copy
@@ -169,11 +179,12 @@ native addon's copy has no prebuilds, so the train never links one (see
       package (`publish-swift.yml`), with the client generated from this
       commit's SDK and a `Package.swift` that lists the profiles. The Swift
       package reaches users only through `tetherto/qvac-sdk-swift`, whose
-      `release.yml` runs by dispatch alone: once the package is attached,
-      dispatch it with the version,
-      `gh workflow run release.yml --repo tetherto/qvac-sdk-swift -f version=<version>`.
-      After the `release` approval it verifies the package and publishes it
-      under the plain `<version>` tag
+      `release.yml` runs twice from `main`. Once the package is attached, run
+      `gh workflow run release.yml --repo tetherto/qvac-sdk-swift --ref main -f version=<version>`.
+      The first approved run verifies the package and opens a release PR.
+      After the release team merges it, repeat the same dispatch to prepare
+      a draft on the merged commit. The release team verifies the commit and
+      publishes the draft to create the plain `<version>` tag.
 8. Merge the backmerge PR once the push run has published to npm. Before that,
    `main` would name versions that the checks of later PRs cannot install. If
    the run fails before publishing, fix it with a PR into the train branch
@@ -228,8 +239,9 @@ Before npm publish:
 - **`sdk-swift`**: `sdk-checks.yml`'s sdk-swift checks on macOS against the
   workspace `@qvac/sdk` and `@qvac/inference`: the generated client built, the
   iOS example built for the simulator, and the client's unit tests.
-  `publish-swift.yml` builds the worker profiles and attaches them and the Swift
-  package to the `@qvac/sdk` GitHub release, with no tests of its own.
+  `publish-swift.yml` builds the worker profiles from locked dependencies and
+  links a local iOS and macOS consumer before the approved publisher attaches
+  the verified archives and Swift package to the `@qvac/sdk` GitHub release.
 - **`pear-e2e`**: `test-inference-pear-e2e.yml` on the train's
   `@qvac/inference` tarball, as `publish-npm.yml` runs it for an inference release. Pin upstream
   with the `PEAR_E2E_*_VERSION` repository variables.
