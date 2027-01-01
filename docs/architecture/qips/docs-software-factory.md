@@ -14,7 +14,7 @@ The cost is higher now that developers build with AI agents. An agent acts on wh
 
 The factory serves every package in the QVAC monorepo that has users: products, such as the SDK and the CLI, and platform packages, such as the addons.
 
-This QIP delivers the factory and puts three packages through it: the SDK, the CLI, and one pilot addon, `llm-llamacpp`. Every other package joins later through the same process, with no change to the factory.
+This QIP delivers the factory and puts three packages through it: the SDK, the CLI, and one pilot addon, `llm-llamacpp`. RAG also gets a generated API reference. Every other package joins later through the same process, with no change to the factory.
 
 Two foundations come from earlier work:
 
@@ -359,7 +359,7 @@ flowchart TD
 
 - **Merge order.** This QIP merges first. Development can start while it is in review.
 - **Parallel work.** PRs 1 and 2 can run in parallel. So can PRs 3 and 4.
-- **If the schedule slips.** Move these out first, in this order: the trial skill build (PR 6), the Kotlin extraction (PR 2), PR 8.
+- **If the schedule slips.** Move these out first, in this order: the trial skill build (PR 6), then PR 8. No language leaves the factory: every language that the SDK offers is documented.
 
 ### PR 1. Collection rules
 
@@ -378,7 +378,7 @@ Accepted when:
 
 ### PR 2. Public surface
 
-**Scope.** Extraction of the public surface from TypeScript, JSON Schema, CLI, OpenAPI, Python, and Kotlin. CI decides which packages to check from what each package declares.
+**Scope.** Extraction of the public surface of the SDK in its four languages (TypeScript, Python, Kotlin, and Swift), of the commands and the HTTP API of the CLI, and of RAG. The same function is linked across the languages. CI decides which packages to check from what each package declares.
 
 **Not included.** Any change to the published documentation.
 
@@ -386,26 +386,35 @@ Accepted when:
 
 Accepted when:
 
-- The same code extracts the surface of the SDK, the CLI, and `llm-llamacpp`. No script names a package.
+- The same code extracts the surface of the SDK, the CLI, and RAG. It also reads an addon, `llm-llamacpp`, and an internal library, as a test. No script names a package.
+- Each function of a Python, Kotlin, or Swift client is linked to the TypeScript function that does the same. A function with no link is reported, and never guessed.
+- `loadModel` and OCR have every option described in the four languages.
 - Types are resolved down to primitive types. Whatever cannot be resolved is counted and reported.
 - The same commit always gives the same output, and the output is not committed.
 - A change to a parameter, type, default, or description changes the output. A change inside a function body does not.
 
 ### PR 3. Generated API reference
 
-**Scope.** One generated page for each public function or object of the SDK, generated parameter tables, and a check that new public symbols have a description.
+**Scope.** The generated API reference of the SDK and of RAG, generated parameter tables, and a check that new public symbols have a description. The reference has two forms, one for each reader:
 
-**Not included.** The references of the CLI and of the HTTP API, which are PRs 3b and 3c.
+- **For people:** an index, and one page for each function or object. In the SDK, a selector changes the language: TypeScript, Python, Kotlin, or Swift.
+- **For agents:** one Markdown file for each function and language, called a **card**. A card is complete: the agent does not need the source code or another card, except for a type that many functions share, or a part that was split because the card was too long. For example, `loadModel` has one card for the configuration of each type of model.
+
+The README of the npm package of the SDK links to the `llms.txt` of its version, so that an agent inside a project finds the reference.
+
+**Not included.** The references of the CLI and of the HTTP API, which are PRs 3b and 3c. Examples: they stay in the use-case pages, as code that runs. The versions already published, which keep their single page.
 
 **Needs.** PR 2.
 
 Accepted when:
 
-- Every public function and object of the SDK has its page, in HTML and in Markdown.
+- Every public function and object of the SDK and of RAG has its page, and its card in each language that offers it.
+- The index lists every function, with the languages that have it.
 - No SDK page contains a parameter table written by hand.
 - A new public symbol with no description is reported.
 - An agent completes the same set of API tasks with fewer tokens than with today's reference, and with no loss of correctness.
-- The links to today's API page still work.
+- The links to today's API pages still work.
+- If the reference of a version cannot be generated, that version is not published until a person fixes the cause. A missing description does not stop it.
 - The website build stays within its memory limit. This PR adds many pages, so measure the build before merging it ahead of #6223.
 
 ### PR 3b. Generated CLI reference
@@ -413,7 +422,7 @@ Accepted when:
 **Scope.** Two parts, in this order:
 
 1. One documentation collection for each published product package. The documentation of `@qvac/sdk-tools`, which is at `/cli` today, moves to `/sdk-tools`. `/cli` becomes a short page about `@qvac/cli`, which only forwards commands to `@qvac/sdk-tools`. `llms.txt` gains a map from each command, endpoint, and package version to the collection that documents it.
-2. Generated reference pages for the commands of the CLI: arguments, options, defaults, and allowed values.
+2. Generated reference of the commands of the CLI: arguments, options, defaults, and allowed values. It has an index, and one page for each top-level command, with its subcommands inside.
 
 The older versions of the CLI documentation are removed, not moved. Their addresses redirect to the current version of `sdk-tools`.
 
@@ -432,7 +441,7 @@ Accepted when:
 
 ### PR 3c. Generated HTTP API reference
 
-**Scope.** Generated reference pages for the endpoints of the HTTP server, for the QVAC API and for the OpenAI-compatible API.
+**Scope.** Generated reference of the endpoints of the HTTP server, for the QVAC API and for the OpenAI-compatible API. It has an index, one page for each group of endpoints, and one Markdown file for each endpoint.
 
 **Not included.** Changes to the behavior of the server. The guides on how to run, configure, and integrate it.
 
@@ -448,7 +457,7 @@ Accepted when:
 
 ### PR 4. Bindings and reviews
 
-**Scope.** Bindings to the public surface and to examples, review records, the command that lists what a change affects, and the coverage check. All of it is shown on a sample of SDK pages.
+**Scope.** Bindings to the public surface and to examples, review records, the command that lists what a change affects, and the coverage check. The Markdown of a use case ends with links to the cards of the functions that it uses. All of it is shown on a sample of SDK pages.
 
 **Not included.** Binding every page.
 
@@ -460,6 +469,7 @@ Accepted when:
 - The check reports a section until its review is recorded, and then passes. A `no-change` with no reason is rejected.
 - A binding to a symbol that does not exist is reported.
 - A public symbol with no use case and no reference-only mark is reported.
+- An agent that reads a use case reaches the card of each of its functions in one step.
 - Two pull requests that change different sections merge without conflict.
 
 ### PR 5. SDK and CLI adoption
@@ -627,7 +637,7 @@ A developer who pays by token pays less. A developer with a subscription does mo
 
 - **One address for each function or object.** The current API page of the SDK has about 26,000 tokens. An agent that reads all of it to learn one function loses the saving.
 - **Complete entries.** If a fact is missing, the agent goes back to the source code.
-- **Shared types described once.** A type that several functions use has its own entry, and the functions link to it.
+- **Shared types described once.** A type that many functions use has its own entry, and the functions link to it. Any other type is described inside the entry of the function.
 
 ### Limits of the estimate
 
