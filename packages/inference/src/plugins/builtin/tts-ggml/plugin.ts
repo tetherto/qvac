@@ -40,6 +40,7 @@ import { TtsArtifactsRequiredError, LegacyTtsModelDeprecatedError } from '@/erro
 import { textToSpeech } from '@/plugins/builtin/tts-ggml/ops/text-to-speech'
 import { textToSpeechStream } from '@/plugins/builtin/tts-ggml/ops/text-to-speech-stream'
 import { toAddonInstruct } from '@/plugins/builtin/tts-ggml/ops/voice-options'
+import { enableAutoLanguage } from './ops/supertonic-language'
 import { ttsFitRequest } from '@/plugins/builtin/tts-ggml/fit'
 import { attachModelExecutionMs } from '@/profiling/model-execution'
 import type { TtsOpYield } from '@/utils/tts-stats'
@@ -604,7 +605,7 @@ function createSupertonicModel(
     ...(config.nGpuLayers !== undefined ? { nGpuLayers: config.nGpuLayers } : {}),
     ...(config.seed !== undefined ? { seed: config.seed } : {}),
     config: {
-      language: config.language ?? 'en',
+      language: config.language === 'auto' ? 'en' : (config.language ?? 'en'),
       // Supertonic defaults to CPU, but the addon rejects a stated `useGPU`
       // that contradicts `nGpuLayers`. Deriving the default from the layer
       // count keeps `nGpuLayers: 99` on its own usable instead of throwing.
@@ -620,6 +621,7 @@ function createSupertonicModel(
     exclusiveRun: true
   })
 
+  if (config.language === 'auto') enableAutoLanguage(model)
   registerAddonLogger(modelId, ModelType.ttsGgml, logger)
   return { model }
 }

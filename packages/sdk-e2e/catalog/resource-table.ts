@@ -506,6 +506,12 @@ export const RESOURCE_TABLE: ResourceTable = {
     }
   },
 
+  'tts-supertonic-auto': {
+    constant: { $const: 'TTS_MULTILINGUAL_SUPERTONIC3_Q4_0' },
+    type: 'tts-ggml',
+    config: { ttsEngine: 'supertonic', language: 'auto', voice: 'F1', useGpu: true }
+  },
+
   // Same model with 8 kHz output, for the sample-rate ratio test.
   'tts-supertonic-8k': {
     constant: { $const: 'TTS_EN_SUPERTONIC_Q4_0' },

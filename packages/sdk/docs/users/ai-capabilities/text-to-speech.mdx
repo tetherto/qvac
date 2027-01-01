@@ -225,19 +225,41 @@ keeping only that many already-emitted speech tokens as S3Gen left context
 
 ### Supertonic
 
-Supertonic uses a **single GGUF** via top-level `modelSrc`. Set `voice`, `ttsSpeed`, and `ttsNumInferenceSteps` in `modelConfig` as needed. Multilingual output is selected by the GGUF (e.g. `TTS_MULTILINGUAL_SUPERTONIC2_Q8_0`) plus `language`.
+Supertonic uses a **single GGUF** via top-level `modelSrc`. Set `voice`, `ttsSpeed`, and `ttsNumInferenceSteps` in `modelConfig` as needed. If you know the language, set its code explicitly (for example, `language: "ru"` for Russian on Supertonic 3).
+
+With a multilingual **Supertonic 3** model, set `language: "auto"` to reuse
+one model ID for requests in different languages:
 
 ```ts
-await loadModel({
-  modelSrc: TTS_EN_SUPERTONIC_Q8_0,
-  modelType: "tts",
+const modelId = await loadModel({
+  modelSrc: TTS_MULTILINGUAL_SUPERTONIC3_Q8_0,
+  modelType: "tts-ggml",
   modelConfig: {
     ttsEngine: "supertonic",
-    language: "en",
+    language: "auto",
     voice: "F1",
   },
 });
 ```
+
+`textToSpeech` detects the language from the supplied text, including when
+streaming audio. `textToSpeechStream` samples through the first sentence
+containing letters, even when one write contains multiple sentences.
+With `accumulateSentences: false`, sampling also stops at the first fragment
+with letters. If input ends, `maxBufferScalars` is reached, or `flushAfterMs`
+elapses from the first fragment, it uses the text received so far. A leading
+number like `1.` is still sent for synthesis.
+
+When the initial timeout expires, the buffered text goes to synthesis without
+waiting through another idle interval. Later fragments use normal streaming
+options. The language stays fixed for that request. Switching languages
+between requests reloads the native engine, which can delay the first audio
+chunk.
+
+Short or mixed-language text can be misidentified. The SDK uses the highest
+ranked supported language among the detector's top five, or English if none
+match. This does not translate text or add support for languages or characters
+missing from the GGUF.
 
 Supertonic takes its speech rate either as an exact multiplier (`ttsSpeed`) or
 as the canonical `pace` vocabulary (`slow` / `moderate` / `fast`), which maps
