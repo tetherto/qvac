@@ -98,6 +98,18 @@ describe.runIf(root)('the SDK', () => {
     expect(differences).toEqual([])
   })
 
+  it.each([['python', 'python/fn:load_model', 'python/fn:ocr_stream']])('has loadModel and OCR of %s linked, with no parameter open', (entry, load, ocr) => {
+    const { index } = sdk.surfaces[`sdk/${entry}`]
+    for (const [id, same] of [[load, 'fn:loadModel'], [ocr, 'fn:ocr']]) {
+      const symbol = index.get(id) as SurfaceSymbol
+      expect(symbol.same).toBe(same)
+      // The transport is how the client reaches the worker, and is the same for every function.
+      const signatures = symbol.signatures?.map((signature) => ({ ...signature, params: signature.params.filter(({ name }) => name !== 'transport') }))
+      expect(openParams({ ...symbol, signatures }, index)).toEqual([])
+    }
+    expect(partIds(index.get(load) as SurfaceSymbol, index).filter((part) => !part.endsWith('=*')).length).toBeGreaterThanOrEqual(19)
+  })
+
   it('groups every constant of a model by its type of model', () => {
     const models = js().symbols.filter(({ kind, type }) => kind === 'const' && type?.kind === 'object' && type.fields.some(({ name }) => name === 'registryPath'))
     expect(models.length).toBeGreaterThan(400)

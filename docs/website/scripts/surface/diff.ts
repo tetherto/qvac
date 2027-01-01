@@ -151,7 +151,7 @@ class Comparison {
   ): void {
     const by = after.choice!.by
     const keyed = (type: Extract<TypeNode, { kind: 'union' }>) =>
-      new Map(type.choice!.values.flatMap((values, at) => values.map((value) => [String(value), type.of[at]] as const)))
+      new Map(type.choice!.values.flatMap((values, at) => (values.length > 0 ? values : ['*']).map((value) => [String(value), type.of[at]] as const)))
     const [old, now] = [keyed(before), keyed(after)]
     for (const [value, part] of now) {
       const was = old.get(value)

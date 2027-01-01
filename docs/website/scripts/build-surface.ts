@@ -22,7 +22,7 @@ import { appendFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { parseArgs } from 'node:util'
 import { MONOREPO } from './contract/collections'
-import { build, clear, prepare, readPackages, write } from './surface/build'
+import { build, clear, isLinked, needs, prepare, readPackages, write } from './surface/build'
 import { report, toSummary, toText, type Report } from './surface/report'
 
 const WEBSITE = path.resolve(import.meta.dirname, '..')
@@ -60,10 +60,10 @@ export async function run(argv: readonly string[]): Promise<Output> {
       if (ids.length === 0) throw new Error(`"${item.name}" has no entry "${args.entry}". There are: ${item.entries.map(({ id }) => id).join(', ')}`)
       // An old file must not look like the result of this run.
       for (const id of ids) clear(args.out, item.name, id)
-      if (!args['no-prepare']) prepare(root, item.entries.filter(({ id }) => ids.includes(id)))
+      if (!args['no-prepare']) prepare(root, item.entries.filter(({ id }) => ids.includes(id)).flatMap((entry) => needs(item, entry)))
       for (const surface of await build(root, item, ids)) {
         write(args.out, item.name, surface)
-        reports.push(report(item.name, surface, false))
+        reports.push(report(item.name, surface, item.entries.some((entry) => entry.id === surface.entry && isLinked(item, entry))))
       }
     }
     return {

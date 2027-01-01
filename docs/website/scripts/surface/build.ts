@@ -6,9 +6,11 @@ import { compareValues } from '../contract/collections'
 import { loadEntities } from '../contract/load'
 import { ADAPTERS } from './adapters'
 import { SurfaceError, target, type Entry } from './adapters/adapter'
+import { Contract } from './contract'
 import { withHashes } from './hash'
 import { entryPrefix } from './ids'
 import { FORMAT, surfaceSchema, type Surface } from './ir'
+import { link } from './links'
 import { packageOf } from './workspace'
 
 export interface Package {
@@ -64,11 +66,29 @@ export function prepare(root: string, entries: readonly Entry[]): void {
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+/** The entry that describes what the clients send: it covers no interface of its own. */
+const contractOf = (item: Package): Entry | undefined => item.entries.find((entry) => entry.adapter === 'json-schema' && !entry.interface)
+
+/** Whether the functions of an entry are linked to the ones of the first. */
+export const isLinked = (item: Package, entry: Entry): boolean => Boolean(entry.client) && entry !== item.entries[0]
+
+/** An entry, and the others that it is built with. */
+export function needs(item: Package, entry: Entry): Entry[] {
+  const contract = entry.client ? contractOf(item) : undefined
+  return [...new Set([...(isLinked(item, entry) ? [item.entries[0]] : []), ...(contract ? [contract] : []), entry])]
+}
+
 /** The surface of one entry, without the links to others. */
 async function read(root: string, item: Package, entry: Entry): Promise<Surface> {
   const adapter = ADAPTERS[entry.adapter]
   if (!adapter) throw new SurfaceError(`there is no adapter "${entry.adapter}"`)
-  const { symbols, notes, files } = await adapter({ root, entry, prefix: entryPrefix(entry.id, entry === item.entries[0]) })
+  const contract = contractOf(item)
+  const { symbols, notes, files } = await adapter({
+    root,
+    entry,
+    prefix: entryPrefix(entry.id, entry === item.entries[0]),
+    ...(contract && entry.client && { contract: new Contract(root, contract) }),
+  })
   const sources = sourcesOf(root, entry)
   const outside = new Set(files.filter((file) => !sources.some((source) => file === source || file.startsWith(`${source}/`))).map((file) => packageOf(root, file)))
   return {
@@ -103,7 +123,17 @@ function finish(surface: Surface): Surface {
 /** The surfaces of some entries of a package. */
 export async function build(root: string, item: Package, ids: readonly string[]): Promise<Surface[]> {
   const surfaces: Surface[] = []
-  for (const entry of item.entries.filter(({ id }) => ids.includes(id))) surfaces.push(finish(await read(root, item, entry)))
+  const first = item.entries[0]
+  let main: Surface | undefined
+  for (const entry of item.entries.filter(({ id }) => ids.includes(id))) {
+    const surface = await read(root, item, entry)
+    if (entry === first) main = surface
+    if (isLinked(item, entry)) {
+      main ??= await read(root, item, first)
+      surface.notes.push(...link(surface.symbols, main.symbols, entry.links))
+    }
+    surfaces.push(finish(surface))
+  }
   return surfaces
 }
 

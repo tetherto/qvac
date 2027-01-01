@@ -398,6 +398,40 @@ class Reader {
       return { ...(type && { type }), ...(description && { description }) }
     })
     if (throws.length > 0) item.throws = throws
+    const calls = this.calls(symbol)
+    if (calls.length > 0) item.calls = calls
+  }
+
+  /** The methods of the contract that a function sends: the nearest ones in the functions that it calls. */
+  private calls(symbol: ts.Symbol): string[] {
+    const methods = new Set(this.input.contract?.methods.map(({ name }) => name))
+    if (methods.size === 0) return []
+    const seen = new Set<ts.Symbol>()
+    let level = [symbol]
+    while (level.length > 0) {
+      const found = new Set<string>()
+      const next: ts.Symbol[] = []
+      const visit = (node: ts.Node): void => {
+        if (ts.isPropertyAssignment(node) && node.name.getText() === 'type') {
+          const value = ts.isAsExpression(node.initializer) ? node.initializer.expression : node.initializer
+          if (ts.isStringLiteral(value) && methods.has(value.text)) found.add(value.text)
+        } else if (ts.isCallExpression(node)) {
+          const called = this.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression)
+          if (called) next.push(unalias(this.checker, called))
+        }
+        ts.forEachChild(node, visit)
+      }
+      for (const item of level) {
+        if (seen.has(item)) continue
+        seen.add(item)
+        for (const declaration of item.declarations ?? []) {
+          if (!declaration.getSourceFile().isDeclarationFile && !this.library(declaration.getSourceFile())) visit(declaration)
+        }
+      }
+      if (found.size > 0) return [...found].sort(compare)
+      level = next
+    }
+    return []
   }
 
   /** The methods of an object, each one as a symbol. One that is a public function is a reference to it. */

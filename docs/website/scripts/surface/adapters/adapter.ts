@@ -1,4 +1,5 @@
 /** What every adapter receives and returns. */
+import type { Contract } from '../contract'
 import type { Note, SurfaceSymbol } from '../ir'
 
 /** An entry of `surface`, as the values of a collection declare it. */
@@ -19,6 +20,8 @@ export interface Input {
   entry: Entry
   /** What goes before every id. */
   prefix: string
+  /** The contract of the package, for its clients and for its first entry. */
+  contract?: Contract
 }
 
 export interface Output {

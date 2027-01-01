@@ -19,7 +19,8 @@ export interface Signature {
 /**
  * The parts of a union that the reader chooses between: the field whose value
  * selects a part, and its values in each part, in the order of `of`. A part with
- * no value is for any other. Only in a parameter, never in a returned value.
+ * no value is for any other. The field is in the parts, or is a parameter beside
+ * the one that has the union. Only in a parameter, never in a returned value.
  */
 export interface Choice {
   by: string
@@ -64,6 +65,8 @@ export interface Param extends Field {
   flags?: string
   /** The formats of a body: `application/json`. */
   media?: string[]
+  /** The source accepts any value here: the type is the one that the contract describes. */
+  from?: 'contract'
 }
 
 export interface Response {
@@ -191,6 +194,7 @@ const param: z.ZodType<Param> = z
     in: z.enum(['argument', 'option', 'path', 'query', 'header', 'body']).optional(),
     flags: z.string().optional(),
     media: z.array(z.string()).optional(),
+    from: z.literal('contract').optional(),
   })
   .strict()
 const signature: z.ZodType<Signature> = z

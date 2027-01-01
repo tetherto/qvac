@@ -1,34 +1,187 @@
 {
   "$defs": {
     "open.request": {
+      "title": "OpenRequest",
       "anyOf": [
         {
           "anyOf": [
             {
               "type": "object",
               "properties": {
-                "type": { "const": "open" },
-                "engine": { "const": "text" },
-                "config": { "type": "object", "properties": { "maxSize": { "type": "integer", "description": "Tokens of context.", "default": 512 } }, "additionalProperties": false },
-                "parent": { "$ref": "#/$defs/Node" }
+                "type": {
+                  "const": "open"
+                },
+                "engine": {
+                  "const": "text"
+                },
+                "config": {
+                  "type": "object",
+                  "properties": {
+                    "maxSize": {
+                      "type": "integer",
+                      "description": "Tokens of context.",
+                      "default": 512
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "parent": {
+                  "$ref": "#/$defs/Node"
+                }
               },
-              "required": ["type", "engine", "config"]
+              "required": [
+                "type",
+                "engine",
+                "config"
+              ]
             },
             {
               "type": "object",
-              "properties": { "type": { "const": "open" }, "engine": { "type": "string" }, "config": { "type": "object", "additionalProperties": {} } },
-              "required": ["type", "engine"]
+              "properties": {
+                "type": {
+                  "const": "open"
+                },
+                "engine": {
+                  "type": "string"
+                },
+                "config": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "type",
+                "engine"
+              ]
             }
           ]
         },
-        { "type": "object", "properties": { "type": { "const": "open" }, "id": { "type": "string" } }, "required": ["type", "id"] }
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "open"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        }
       ]
     },
-    "open.response": { "anyOf": [{ "type": "object", "properties": { "kind": { "const": "a" } }, "required": ["kind"] }, { "type": "object", "properties": { "kind": { "const": "b" } }, "required": ["kind"] }] },
-    "read.request": { "type": "object", "properties": { "data": { "type": "string", "contentEncoding": "base64" }, "old": { "not": {} }, "page": { "type": ["integer", "null"] } }, "required": ["data"] },
-    "read.response": { "type": "array", "prefixItems": [{ "type": "string" }, { "type": "number" }] },
-    "describe.request": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"], "additionalProperties": false },
-    "describe.response": { "allOf": [{ "type": "object", "properties": { "a": { "type": "string" } }, "required": ["a"] }, { "type": "object", "properties": { "b": { "enum": [1, 2] } } }] },
-    "Node": { "type": "object", "properties": { "next": { "$ref": "#/$defs/Node" } } }
+    "open.response": {
+      "title": "OpenResponse",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "a"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "b"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "read.request": {
+      "title": "ReadStreamRequest",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64"
+        },
+        "old": {
+          "not": {}
+        },
+        "page": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "data"
+      ]
+    },
+    "read.response": {
+      "title": "ReadStreamResponse",
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "describe.request": {
+      "title": "DescribeRequest",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "describe.response": {
+      "title": "DescribeResponse",
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "a"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "b": {
+              "enum": [
+                1,
+                2
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Node": {
+      "title": "Node",
+      "type": "object",
+      "properties": {
+        "next": {
+          "$ref": "#/$defs/Node"
+        }
+      }
+    }
   }
 }
