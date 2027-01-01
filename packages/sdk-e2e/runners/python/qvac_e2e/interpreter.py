@@ -32,6 +32,7 @@ from tetherto.qvac_sdk import (
     QvacError,
     RerankRequest,
     ResumeRequest,
+    SetHuggingFaceTokenRequest,
     StateRequest,
     SuspendRequest,
     VectorIndexRequest,
@@ -59,6 +60,7 @@ from tetherto.qvac_sdk import (
     reconstruct_error,
     rerank,
     resume,
+    set_hugging_face_token,
     state,
     suspend,
     transcribe_stream_session,
@@ -677,6 +679,9 @@ CALLS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
         model_id=params.get("modelId"),
     ),
     "downloadAsset": _download_asset,
+    "setHuggingFaceToken": _request(
+        SetHuggingFaceTokenRequest, "setHuggingFaceToken", set_hugging_face_token
+    ),
     "getSystemResources": _request(
         GetSystemResourcesRequest, "getSystemResources", get_system_resources
     ),

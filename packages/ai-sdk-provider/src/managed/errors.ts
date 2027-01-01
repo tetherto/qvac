@@ -72,8 +72,8 @@ export class CliNotFoundError extends QvacManagedModeError {
   constructor(cause?: unknown) {
     super(
       'CLI_NOT_FOUND',
-      'Managed mode requires the `@qvac/cli` package. Install it (e.g. `npm i @qvac/cli`) ' +
-        'or pass `serveBinPath` pointing at a `qvac` executable.',
+      'Managed mode requires the `@qvac/sdk-tools` package. Install it ' +
+        '(e.g. `npm i @qvac/sdk-tools`) or pass `serveBinPath` pointing at a `qvac-sdk` executable.',
       cause === undefined ? undefined : { cause }
     )
     this.name = 'CliNotFoundError'
@@ -84,8 +84,9 @@ export class CliUpgradeRequiredError extends QvacManagedModeError {
   constructor() {
     super(
       'CLI_UPGRADE_REQUIRED',
-      'This `@qvac/cli` cannot report the port it bound (`--ready-fd`), so managed mode ' +
-        'cannot verify the listener before sending it a key. Upgrade `@qvac/cli`.'
+      'The `serveBinPath` binary cannot report the port it bound (`--ready-fd`), so managed ' +
+        'mode cannot verify the listener before sending it a key. Upgrade it, or unset ' +
+        '`serveBinPath` to run `@qvac/sdk-tools`.'
     )
     this.name = 'CliUpgradeRequiredError'
   }
@@ -102,7 +103,7 @@ export class ServeStartTimeoutError extends QvacManagedModeError {
   constructor(timeoutMs: number, baseURL: string) {
     super(
       'SERVE_START_TIMEOUT',
-      `qvac serve did not become healthy at ${baseURL} within ${timeoutMs}ms. ` +
+      `qvac-sdk serve did not become healthy at ${baseURL} within ${timeoutMs}ms. ` +
         'Cold model downloads can be slow — raise `serveStartTimeout` if the model is large.'
     )
     this.name = 'ServeStartTimeoutError'
@@ -116,7 +117,7 @@ export class ServeExitedError extends QvacManagedModeError {
   constructor(exitCode: number | null, signal: NodeJS.Signals | null, tail: string) {
     super(
       'SERVE_EXITED',
-      `qvac serve exited before becoming healthy (code=${String(exitCode)}, signal=${String(signal)}).` +
+      `qvac-sdk serve exited before becoming healthy (code=${String(exitCode)}, signal=${String(signal)}).` +
         (tail ? `\n--- serve output ---\n${tail}` : '')
     )
     this.name = 'ServeExitedError'
@@ -129,7 +130,7 @@ export class PortAllocationFailedError extends QvacManagedModeError {
   constructor(cause?: unknown) {
     super(
       'PORT_ALLOCATION_FAILED',
-      'Failed to allocate a free port for qvac serve.',
+      'Failed to allocate a free port for qvac-sdk serve.',
       cause === undefined ? undefined : { cause }
     )
     this.name = 'PortAllocationFailedError'

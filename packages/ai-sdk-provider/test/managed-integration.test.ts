@@ -5,7 +5,7 @@ import { createQvac } from '../src/provider.js'
 import type { ManagedQvacProvider, QvacManagedOptions } from '../src/types.js'
 
 // End-to-end managed-mode smoke test against a REAL `qvac serve`. Opt-in only:
-// it requires `@qvac/cli` installed and downloads/loads a real model over the
+// it requires `@qvac/sdk-tools` installed and downloads/loads a real model over the
 // P2P registry, which is slow and network-dependent. Run with:
 //
 //   QVAC_INTEGRATION_TEST=1 npm run test:integration

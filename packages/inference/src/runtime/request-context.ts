@@ -25,6 +25,7 @@ export type RequestKind =
   | 'imageEmbedding'
   | 'stereoDepth'
   | 'objectPose'
+  | 'instanceSegmentation'
   | 'decision'
   | 'rerank'
   | 'transcribe'
@@ -153,6 +154,14 @@ function installDefaultPolicies(r: RequestRegistry): void {
   // CleanPose likewise runs one job at a time per model.
   r.policy({
     kind: 'objectPose',
+    maxConcurrentPerModel: 1,
+    onOverflow: 'queue',
+    maxQueueDepthPerModel: 8
+  })
+  // The segmentation addon runs one inference at a time per model.
+  // Eight queued base64 inputs hold up to 354 MB, or 66 MB for 1080p RGB.
+  r.policy({
+    kind: 'instanceSegmentation',
     maxConcurrentPerModel: 1,
     onOverflow: 'queue',
     maxQueueDepthPerModel: 8

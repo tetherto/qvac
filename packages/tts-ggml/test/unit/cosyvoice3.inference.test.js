@@ -422,7 +422,7 @@ test('CosyVoice3: cosyvoice3-only options on other engines throw', (t) => {
         files: { t3Model: './models/t3.gguf', s3genModel: './models/s3gen.gguf' },
         instruct: { dialect: 'cantonese' }
       }),
-    /cosyvoice3-only/,
+    /instruct is a cosyvoice3\/qwen3-tts-only option/,
     'instruct on chatterbox throws'
   )
   t.exception(
@@ -728,7 +728,7 @@ test('CosyVoice3: per-call instruct on other engines throws', async (t) => {
   await model.load()
   await t.exception(
     () => model.run({ input: 'x', instruct: 'Speak slowly.' }),
-    /per-call instruct is cosyvoice3-only/
+    /per-call instruct is cosyvoice3\/qwen3-tts-only/
   )
   await model.unload()
 })

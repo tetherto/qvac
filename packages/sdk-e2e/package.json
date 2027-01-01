@@ -38,6 +38,9 @@
     "check:resource-table": "node scripts/emit-resource-table.mjs --check",
     "check:step-dependencies": "node scripts/check-step-dependencies.mjs",
     "check:skip-matrix": "node scripts/check-skip-matrix.mjs",
+    "perf:setup": "node perf/setup.mjs",
+    "perf:run": "node perf/run.mjs",
+    "perf:report": "node perf/report.mjs",
     "check:catalog": "npm run build:catalog && npm run check:resource-table && npm run check:step-dependencies && npm run check:skip-matrix && qvac-test catalog:validate --config=."
   },
   "dependencies": {

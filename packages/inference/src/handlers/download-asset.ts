@@ -15,7 +15,11 @@ import { getEngineLogger } from '@/logging/index'
 import { getRequestRegistry, withRequestContext } from '@/runtime/index'
 import { generateRandomRequestId } from '@/runtime/request-id'
 import { resolveSessionId } from '@/runtime/session-id'
-import { InferenceCancelledError } from '@/errors/index'
+import {
+  HuggingFaceTokenRejectedError,
+  HuggingFaceTokenRequiredError,
+  InferenceCancelledError
+} from '@/errors/index'
 
 const logger = getEngineLogger()
 
@@ -111,6 +115,12 @@ export async function handleDownloadAsset(
     // `success: false` envelope.
     if (error instanceof InferenceCancelledError) {
       log.info(`downloadAsset cancelled requestId=${requestId}`)
+      throw error
+    }
+    if (
+      error instanceof HuggingFaceTokenRequiredError ||
+      error instanceof HuggingFaceTokenRejectedError
+    ) {
       throw error
     }
     logger.error('Error downloading asset:', error)

@@ -356,6 +356,7 @@ def _session_on(transport: EndpointTransport, session: ConnectedSession) -> Sess
         None,
         grant=session.grant,
         disconnect=transport.disconnect,
+        runtime_id=session.runtime_id,
     )
     watcher = asyncio.ensure_future(_end_with_connection(transport, handle))
     _watchers.add(watcher)

@@ -5,6 +5,7 @@ import * as path from 'path'
 import { bundleSdk, type BundleSdkOptions } from '@/commands'
 import { bundleSdkWithBareStow } from '@/commands/bundle/index'
 import { IOS_ENGINES, NATIVE_MODULES, type IosEngine } from '@/commands/bundle/link'
+import type { WorkerBundle } from '@/commands/native/packages'
 import { discardStaged, replaceAll, scratchFolderFor } from '@/commands/bundle/scratch'
 import {
   CONFIG_CANDIDATES,
@@ -41,6 +42,19 @@ type MobileBundleOptions = {
    * needs `expo prebuild --clean`.
    */
   iosEngine?: IosEngine
+  /**
+   * The plugins to bundle, named as in `plugins` of `qvac.config.*`, whose
+   * list this replaces.
+   */
+  plugins?: string[]
+  /**
+   * The bundles of the app's other Bare workers, with paths relative to the
+   * project. Prebuild fails with `NativeDependencyConflictError` when one of
+   * them and the QVAC worker ship a native library under one name with
+   * different contents. Refused in an app that depends on expo-bare-kit,
+   * which packs those workers after prebuild.
+   */
+  otherWorkers?: WorkerBundle[]
 }
 
 /**
@@ -76,7 +90,11 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     assertNoSdkBareKit(projectRoot, config.modRequest.platform)
     await assertDecoderSupported(projectRoot, configPath)
   }
-  if (configPath) {
+  if (options.plugins !== undefined) {
+    console.log(
+      `🕚 QVAC: Bundling the plugins from the plugin options: ${options.plugins.join(', ')}...`
+    )
+  } else if (configPath) {
     console.log(`🕚 QVAC: Found ${path.basename(configPath)}, generating tree-shaken bundle...`)
   } else {
     console.log('🕚 QVAC: No config found, generating default bundle (all plugins)...')
@@ -97,7 +115,9 @@ async function buildMobileBundle<T extends configPlugins.ExportedConfigWithProps
     quiet: true,
     installMissingPrebuilds: options.installMissingPrebuilds === true,
     link: linker.name === 'sdk' ? platformHosts : false,
-    iosEngine: iosEngineOf(options)
+    iosEngine: iosEngineOf(options),
+    ...(options.plugins !== undefined && { plugins: options.plugins }),
+    ...(options.otherWorkers !== undefined && { otherWorkers: options.otherWorkers })
   }
   const result =
     linker.name === 'sdk'

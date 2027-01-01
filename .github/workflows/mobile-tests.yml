@@ -40,7 +40,7 @@ on:
         type: string
         default: ""
       ref:
-        description: Ref to test; empty uses the branch dispatched from
+        description: Branch, tag, refs/pull/<number>/head or full SHA to test, pinned once at the start; a fork commit needs fork-ci approval on that SHA. Empty uses the branch dispatched from
         type: string
         default: ""
       package:
@@ -107,6 +107,7 @@ jobs:
       packages: read
       id-token: write
       pull-requests: write
+      statuses: read
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:
@@ -172,6 +173,7 @@ jobs:
       packages: read
       id-token: write
       pull-requests: write
+      statuses: read
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:
@@ -188,6 +190,7 @@ jobs:
       packages: read
       id-token: write
       pull-requests: write
+      statuses: read
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:

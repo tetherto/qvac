@@ -127,7 +127,8 @@ describe('resolveSampleRate', () => {
       ['audio8', 44100],
       ['moss', 24000],
       ['moss-sfx', 48000],
-      ['moss-speech', 24000]
+      ['moss-speech', 24000],
+      ['qwen3-tts', 24000]
     ] as const) {
       assert.equal(resolveSampleRate({ ttsEngine }), sampleRate, ttsEngine)
     }

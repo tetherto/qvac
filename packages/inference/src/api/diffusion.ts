@@ -1,3 +1,4 @@
+import { type RPCOptions } from '@/schemas/common'
 import {
   diffusionStreamResponseSchema,
   type DiffusionClientParams,
@@ -142,7 +143,7 @@ interface DiffusionResult {
  * const buffers = await outputs;
  * ```
  */
-export function diffusion(params: DiffusionClientParams): DiffusionResult {
+export function diffusion(params: DiffusionClientParams, options?: RPCOptions): DiffusionResult {
   const { initImage, initImages, ...rest } = params
 
   const request: DiffusionStreamRequest = {
@@ -178,7 +179,7 @@ export function diffusion(params: DiffusionClientParams): DiffusionResult {
 
   const processResponses = async () => {
     try {
-      for await (const response of streamRpc(request)) {
+      for await (const response of streamRpc(request, options)) {
         if (
           response &&
           typeof response === 'object' &&

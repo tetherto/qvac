@@ -9,6 +9,15 @@ import type { TestDefinition } from '@qvac/test-suite'
 type UnsizedOn = ('darwin' | 'ios')[]
 
 /**
+ * Per host OS, the major OS version below which an engine's fitter may answer
+ * `unknown` for this load: `{ darwin: 15 }` accepts `unknown` on macOS 14 and
+ * earlier, and still requires a measured verdict on macOS 15 and later. A host
+ * OS without an entry, or whose version the runner cannot read, requires a
+ * measured verdict.
+ */
+type UnsizedBelow = Partial<Record<'darwin' | 'ios', number>>
+
+/**
  * `assessModelFit` against the registry's weightless description of a load,
  * before any weights exist locally. Each case assesses the load the resource
  * manager would run for that dep, so the assessment and the load stay the same
@@ -24,11 +33,17 @@ function assessCase(
   family: string,
   dep: string,
   measured: boolean,
-  unsizedOn?: UnsizedOn
+  unsizedOn?: UnsizedOn,
+  unsizedBelow?: UnsizedBelow
 ): TestDefinition {
   return {
     testId: `model-fit-${family}`,
-    params: { dep, measured, ...(unsizedOn && { unsizedOn }) },
+    params: {
+      dep,
+      measured,
+      ...(unsizedOn && { unsizedOn }),
+      ...(unsizedBelow && { unsizedBelow })
+    },
     expectation: { validation: 'type', expectedType: 'string' },
     suites: ['smoke'],
     // The stub comes off the registry, so one unresponsive peer decides the
@@ -73,6 +88,18 @@ export const modelFitEmbeddings = assessCase('embeddings', 'embeddings', true)
 export const modelFitParakeet = assessCase('parakeet', 'parakeet-tdt', true)
 export const modelFitAudiogen = assessCase('audiogen', 'audiogen-turbo', true, ['darwin'])
 export const modelFitDiffusion = assessCase('diffusion', 'diffusion', true)
+/**
+ * FLUX.2 with Core ML sidecars, sized from their registry listings on Apple.
+ * Before macOS 15 and iOS 18, Core ML reads a denoiser's accepted image sizes
+ * only by loading it, so the fitter answers `unknown` there.
+ */
+export const modelFitDiffusionFlux2Coreml = assessCase(
+  'diffusion-flux2-coreml',
+  'diffusion-flux2-coreml',
+  true,
+  undefined,
+  { darwin: 15, ios: 18 }
+)
 export const modelFitOcr = assessCase('ocr', 'ocr', true)
 
 /**
@@ -135,6 +162,7 @@ export const modelFitAssessTests = [
   modelFitTtsSupertonic,
   modelFitAudiogen,
   modelFitDiffusion,
+  modelFitDiffusionFlux2Coreml,
   modelFitOcr,
   modelFitWhisper,
   modelFitBci,

@@ -1,4 +1,4 @@
-/** The input a BridgeDepth, RTMDet or WorldGround3D inference would be given. */
+/** Source image dimensions and mask limit for a vision workload. */
 export interface ClassificationFitWorkload {
     /** Input width in pixels. Default 1280. */
     width?: number;
@@ -27,12 +27,13 @@ export interface ClassificationFitRequest {
     backend?: string;
     /** @deprecated Ignored. Native backend discovery is automatic. */
     backendsDir?: string;
-    /** CPU threads the model will run with, 1 to 1024. Default 8. */
+    /** CPU threads the model will run with, 1 to 512. Default 8. */
     threads?: number;
     /** Bytes to leave free on every memory pool the load uses. Default 256 MiB. */
     marginBytes?: number;
     /**
-     * BridgeDepth, RTMDet or WorldGround3D input size, defaulting to 1280x720.
+     * MegaLoc, BridgeDepth, RTMDet or WorldGround3D input size, defaulting to 1280x720.
+     * MegaLoc sizes the decode and resize buffers from the original image dimensions.
      * BridgeDepth counts the downsampled graph, host buffers at the input size
      * and the slot this size keeps between calls. It can keep up to four slots.
      * RTMDet sizes its fixed 640x640 graph and the host buffers for the image

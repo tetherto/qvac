@@ -17,6 +17,7 @@ import {
   recordFailure,
   untilAborted,
   EndpointConnectionLostError,
+  isSessionHandleEnded,
   type AbortSignalLike,
   type AbortableRPCOptions,
   type Request,
@@ -47,7 +48,6 @@ import {
   assertSessionUsable,
   awaitSessionUsable,
   endAllSessions,
-  isSessionEnded,
   sessionOf,
   type SessionConnection,
   type SessionRecord
@@ -274,7 +274,7 @@ function connectionLost(record: SessionRecord, cause: unknown): unknown {
   if (cause instanceof OperationTimeoutError || cause instanceof EndpointConnectionLostError) {
     return cause
   }
-  if (!isSessionEnded(record)) return cause
+  if (!isSessionHandleEnded(record)) return cause
   return new EndpointConnectionLostError(record.sessionId, cause)
 }
 
@@ -853,17 +853,26 @@ function toAsyncGenerator<T>(iterable: AsyncIterable<T>): AsyncGenerator<T> {
   })()
 }
 
+// A local destroy() aborts before destroying the stream, so the pending read
+// ends and its late rejection is dropped in `untilAborted`, as in `stream()`,
+// instead of reaching `iterateTransport` as a worker crash or a lost connection.
 function withTransportDuplex(
   raw: DuplexReadable,
   options: RPCOptions | undefined,
   lifeSignal: AbortSignal | null
 ): DuplexReadable {
-  const generator = iterateTransport(toAsyncGenerator(raw), options, lifeSignal)
+  const destroyed = new AbortController()
+  const generator = iterateTransport(
+    untilAborted(toAsyncGenerator(raw), destroyed.signal),
+    options,
+    lifeSignal
+  )
   return {
     [Symbol.asyncIterator]() {
       return generator[Symbol.asyncIterator]()
     },
     destroy() {
+      destroyed.abort()
       raw.destroy()
     }
   }

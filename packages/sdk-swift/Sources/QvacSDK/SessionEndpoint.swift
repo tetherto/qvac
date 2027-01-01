@@ -261,7 +261,7 @@ extension QvacSession {
             // The runtime closes the session when its connection ends.
             return QvacSession(
                 id: admitted.sessionId, name: nil, grant: admitted.grant, over: connection, state: state,
-                closeOnRuntime: { await connection.close() })
+                runtimeId: connection.runtimeId, closeOnRuntime: { await connection.close() })
         #else
             throw endpointError(
                 .clientSessionConnectUnavailable,
@@ -277,6 +277,10 @@ final class EndpointConnection: QvacTransport, @unchecked Sendable {
     private let socket: EndpointSocket
     private let rpc: WorkerConnection
     private let session = Locked("")
+    private let runtime = Locked("")
+
+    /// The runtime that proved it holds the token.
+    var runtimeId: String { runtime.withLock { $0 } }
 
     private init(socket: EndpointSocket, maxFrameBytes: Int) {
         self.socket = socket
@@ -330,6 +334,7 @@ final class EndpointConnection: QvacTransport, @unchecked Sendable {
         guard equalText(answer.proof, runtimeProof) else {
             throw connectFailed("wrong-runtime", "the process at the address did not prove that it holds the token")
         }
+        runtime.withLock { $0 = answer.runtimeId }
         let proof = computeProof(
             key: keys.key, role: "caller", address: descriptor.address, callerNonce: callerNonce,
             runtimeNonce: answer.nonce)

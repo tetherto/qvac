@@ -1,6 +1,6 @@
 name: Fabric Nightly
 
-# Tests the head of the active qvac-fabric-llm.cpp branch against every package
+# Tests the head of the active qvac-fabric release branch against every package
 # that links @qvac/fabric (minus model-fit) through one pr-build-test dispatch:
 # fabric builds from source as the provider, then each consumer builds and runs
 # its C++ and desktop tests. No mobile. The branch comes from
@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FABRIC_REPO: tetherto/qvac-fabric-llm.cpp
+  FABRIC_REPO: tetherto/qvac-fabric
   REGISTRY_REPO: tetherto/qvac-registry-vcpkg
 
 jobs:

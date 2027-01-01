@@ -18,7 +18,7 @@ QVAC CLI is the `qvac` command from the `@qvac/cli` npm package. Run the SDK too
 The same commands also run directly as `qvac-sdk <command>` from the `@qvac/sdk-tools` package, for CI or `npx`, with the same options, output and exit codes.
 
 <Callout type="warn">
-`@qvac/cli` 0.23 and earlier ran these commands at the top level, as `qvac serve`, `qvac bundle sdk` and so on. Those spellings still run, with a deprecation warning on stderr, and a later release removes them, so switch your scripts to `qvac sdk <command>`.
+`@qvac/cli` 0.23 and earlier ran these commands at the top level, as `qvac serve`, `qvac bundle sdk` and so on. Later releases no longer do, and exit with an error that names the `qvac sdk` command to run instead, so switch your scripts to `qvac sdk <command>`.
 
 `qvac sdk` runs as the app `@qvac/cli`, as `qvac` always has, so it keeps the model links and KV caches `qvac` saved. `qvac-sdk` runs as the app `@qvac/sdk-tools` and keeps its own. To use the ones `qvac` saved with `qvac-sdk`, set `QVAC_APP_NAME=@qvac/cli`:
 
@@ -148,6 +148,9 @@ Generate a tree-shaken Bare worker bundle with selected plugins. `qvac sdk bundl
 | `--language <language>` | Language of the app that starts the worker: `javascript` (default) or `python` |
 | `--host <host>` | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native` |
 | `--defer <module>` | Defer a module (repeatable) |
+| `--plugin <specifier>` | Plugin to bundle, named as in `plugins` of `qvac.config.*`, whose list the flags replace (repeatable) |
+| `--other-worker <name>=<bundle>` | Bundle of another Bare worker of the app (repeatable). The bundle fails with `NATIVE_DEPENDENCY_CONFLICT` when that worker and the SDK worker ship a native library under one name with different contents |
+| `--other-worker-root <name>=<folder>` | Folder that worker was bundled from, when it is not the project root (repeatable). Without it, a worker whose packages are not installed under the project root fails with `WorkerPackagesNotFoundError` |
 | `--ios-engine <engine>` | Engine the worker runs with on iOS, for `--target react-native`: `javascriptcore` (default) or `v8`. With `v8` the app must carry the `com.apple.developer.kernel.extended-virtual-addressing` entitlement, which free Apple developer accounts cannot sign with |
 | `--no-install` | Do not install missing addon platform packages for phone hosts |
 | `-q, --quiet` | Minimal output |
@@ -172,6 +175,7 @@ Start the HTTP server. `qvac sdk serve openai` is a deprecated alias for
 | `--api-key <key>` | Require Bearer token authentication |
 | `--api-key-file <path>` | Read the Bearer token from a file instead of argv |
 | `--allow-unauthenticated` | Permit binding to a non-loopback host without a key |
+| `--hf-token-file <path>` | Read the Hugging Face access token for gated and private repositories from a file (default: the `HF_TOKEN` environment variable) |
 | `--cors` | Compatibility validation switch; fails unless `--cors-origin` or `serve.cors.origins` supplies an explicit origin |
 | `--cors-origin <origin>` | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed) |
 | `--allowed-host <host>` | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` also covers subdomains (repeatable) |
@@ -218,6 +222,8 @@ qvac sdk configure --modality decision
 | `-q, --quiet` | Suppress output. |
 
 The picker includes MOSS-SoundEffect and MOSS-Speech starters. MOSS-SoundEffect uses the model source URL with `ttsEngine: "moss-sfx"`; MOSS-Speech includes its codec source. Their conversation and sound-effect controls are available through the [SDK Text-to-Speech API](/sdk/ai-capabilities/text-to-speech); the OpenAI speech endpoint does not represent those controls.
+
+The Qwen3-TTS starter names the 1.7B Base talker and its projector (`qwen3TtsCodecModelSrc`) and clones the voice in `referenceAudioSrc`; add `referenceText`, the recording's transcript, for transcript-conditioned cloning. Qwen3-TTS emits 24 kHz audio and streams on both speech endpoints. A CustomVoice or VoiceDesign checkpoint takes `voice` or `instruct` in the alias `config` instead of a recording.
 
 Single-artifact modalities, including chat, embedding, transcription, image, and decision, are runnable as written. Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder. Set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for non-TTY use `--yes` / `--modality`.
 

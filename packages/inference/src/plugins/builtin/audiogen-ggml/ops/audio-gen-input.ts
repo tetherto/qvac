@@ -5,7 +5,11 @@ import {
   AUDIOGEN_INPUT_SAMPLE_RATE,
   type AudioGenAudioInput
 } from '@/schemas/audio-gen'
-import { decodeAudioToStream, needsDecoding } from '@/utils/audio/decoder'
+import {
+  DECODED_AUDIO_LIMIT_EXCEEDED,
+  decodeAudioToStream,
+  needsDecoding
+} from '@/utils/audio/decoder'
 import { AudioFileNotFoundError, InvalidAudioInputError } from '@/errors/index'
 import type { Logger } from '@/logging/index'
 
@@ -14,7 +18,11 @@ const STEREO_FRAME_BYTES = FLOAT32_BYTES * AUDIOGEN_INPUT_CHANNELS
 /** Upper bound for raw stereo input bytes (base64 payloads and raw PCM files). */
 const MAX_STEREO_BYTES =
   AUDIOGEN_INPUT_MAX_SECONDS * AUDIOGEN_INPUT_SAMPLE_RATE * STEREO_FRAME_BYTES
-/** Upper bound for the mono float stream the FFmpeg decoder may emit. */
+/**
+ * Upper bound for the mono float stream the FFmpeg decoder may emit, passed to
+ * it as `maxDecodedBytes`: its 64 MiB default is about 350 s of 48 kHz mono
+ * Float32, short of the 600 s limit.
+ */
 const MAX_DECODED_MONO_BYTES =
   AUDIOGEN_INPUT_MAX_SECONDS * AUDIOGEN_INPUT_SAMPLE_RATE * FLOAT32_BYTES
 
@@ -27,10 +35,12 @@ export type AudioGenAudioInputName = 'referenceAudio' | 'sourceAudio'
  * - `base64` inputs (client `Buffer`/`Uint8Array`) must already be raw
  *   interleaved stereo 48 kHz Float32 LE PCM; they are handed over as-is
  *   (a copy is made only when the bytes are not 4-byte aligned).
- * - `filePath` inputs with a decodable extension (`.wav`, `.mp3`, `.m4a`,
- *   `.ogg`, `.flac`, `.aac`) are decoded through the SDK's FFmpeg decoder to
- *   48 kHz mono float PCM and duplicated onto both channels. Any other
- *   extension is streamed in as raw interleaved stereo 48 kHz Float32 LE PCM.
+ * - `filePath` inputs with an extension in `FORMATS_NEEDING_DECODE` (`.wav`,
+ *   `.mp3`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.webm`, `.mp4`, `.opus` and the
+ *   other recording formats listed there) are decoded through the SDK's
+ *   FFmpeg decoder to 48 kHz mono float PCM and duplicated onto both
+ *   channels. Any other extension is streamed in as raw interleaved stereo
+ *   48 kHz Float32 LE PCM.
  *
  * Every path is bounded by `AUDIOGEN_INPUT_MAX_SECONDS` and rejects
  * non-finite samples, so malformed or oversized input fails with
@@ -172,18 +182,20 @@ async function decodeMonoFloat32(filePath: string, name: AudioGenAudioInputName)
   let total = 0
   try {
     const stream = await decodeAudioToStream(filePath, 'f32le', {
-      sampleRate: AUDIOGEN_INPUT_SAMPLE_RATE
+      sampleRate: AUDIOGEN_INPUT_SAMPLE_RATE,
+      maxDecodedBytes: MAX_DECODED_MONO_BYTES
     })
     for await (const chunk of stream as AsyncIterable<Uint8Array>) {
       total += chunk.byteLength
-      if (total > MAX_DECODED_MONO_BYTES) {
-        ;(stream as unknown as { destroy(): void }).destroy()
-        assertWithinLimit(total, MAX_DECODED_MONO_BYTES, FLOAT32_BYTES, name, filePath)
-      }
       chunks.push(chunk)
     }
   } catch (error) {
-    if (error instanceof InvalidAudioInputError) throw error
+    if ((error as { code?: unknown } | null)?.code === DECODED_AUDIO_LIMIT_EXCEEDED) {
+      throw new InvalidAudioInputError(
+        `${name} (${filePath}) is longer than the limit of ${AUDIOGEN_INPUT_MAX_SECONDS} s`,
+        error
+      )
+    }
     throw new InvalidAudioInputError(`${name} could not be decoded from ${filePath}`, error)
   }
   if (total === 0 || total % FLOAT32_BYTES !== 0) {

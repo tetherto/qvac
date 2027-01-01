@@ -15,6 +15,7 @@
     "@qvac/sdk/ggml-image-embedding/plugin",
     "@qvac/sdk/ggml-stereo-depth/plugin",
     "@qvac/sdk/ggml-object-pose/plugin",
+    "@qvac/sdk/ggml-instance-segmentation/plugin",
     "@qvac/sdk/audiogen-ggml/plugin",
     "@qvac/sdk/sdcpp-generation/plugin",
     "@qvac/sdk/ggml-vla/plugin"

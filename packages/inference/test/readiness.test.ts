@@ -8,14 +8,20 @@ import { z } from 'zod'
 import { send, stream, close } from '@/dispatch'
 import { clearSessions, openSession } from '@/runtime/session-registry'
 import { getReadiness, watchReadiness } from '@/api/readiness'
+import { mintSessionToken } from '@/api/mint-session-token'
 import { clearPlugins, registerPlugin } from '@/plugins'
+import { registerSessionEndpoint } from '@/runtime/session-endpoint'
+import { socketSessionEndpoint } from '@/endpoint/listener'
 import { resumeRuntime, suspendRuntime } from '@/runtime/runtime-lifecycle'
 import { markModelLoadSettled, markModelLoading } from '@/runtime/readiness'
 import { CAPABILITY_CONTRACTS, type Readiness } from '@/schemas'
-import { DeadlineExceededError } from '@/errors'
+import { DeadlineExceededError, SessionNotOpenError } from '@/errors'
 import { definePlugin, type PluginHandlerDefinition, type QvacPlugin } from '@/schemas/plugin'
 
 env['HOME'] = path.join(os.tmpdir(), `qvac-inference-readiness-test-${os.pid()}`)
+
+// The package entry registers the listener; these tests import the modules directly.
+registerSessionEndpoint(socketSessionEndpoint)
 
 const MODEL_TYPE = 'readiness-embedding'
 const FAILURE = 'native load failed'
@@ -321,6 +327,33 @@ test('readiness: closing the runtime replaces its identity and drops its models'
   t.not(after.runtime.runtimeId, before.runtime.runtimeId)
   t.alike(after.models, [], 'models of the closed runtime are not reported as ready')
   t.is(embedding(after)?.state, 'registered')
+})
+
+test('readiness: a session token names the runtime that readiness reports, before and after a restart', async (t) => {
+  await setup(t, { fail: false })
+  const first = await mintSessionToken({ grant: [] })
+  t.is(first.runtimeId, (await getReadiness()).runtime.runtimeId)
+
+  await close()
+  registerPlugin(embeddingPlugin({ fail: false }))
+  const second = await mintSessionToken({ grant: [] })
+  t.is(second.runtimeId, (await getReadiness()).runtime.runtimeId)
+  t.not(second.runtimeId, first.runtimeId, 'the restarted runtime has its own id')
+})
+
+test('readiness: a session of a closed runtime is unknown to the runtime started after it', async (t) => {
+  await setup(t, { fail: false })
+  await send({ type: 'openSession', sessionId: 'before-restart' })
+  await send({ type: 'heartbeat', sessionId: 'before-restart' })
+
+  await close()
+  registerPlugin(embeddingPlugin({ fail: false }))
+
+  const error = await send({ type: 'heartbeat', sessionId: 'before-restart' }).then(
+    () => undefined,
+    (thrown: unknown) => thrown
+  )
+  t.ok(error instanceof SessionNotOpenError, 'the old session id is refused')
 })
 
 test('readiness: watch yields the state, then each change, and ends on close', async (t) => {

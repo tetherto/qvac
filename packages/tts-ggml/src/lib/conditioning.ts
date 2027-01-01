@@ -7,6 +7,7 @@ import {
   ENGINE_MOSS_SPEECH,
   ENGINE_PARLER,
   ENGINE_POCKET,
+  ENGINE_QWEN3_TTS,
   ENGINE_SUPERTONIC,
   type EngineType,
 } from "./engineIds";
@@ -67,6 +68,8 @@ const ENGINE_EMOTIONS: Record<EngineType, readonly Emotion[]> = {
   [ENGINE_MOSS]: [],
   [ENGINE_MOSS_SFX]: [],
   [ENGINE_MOSS_SPEECH]: [],
+  // Speaking style goes through the free-text `instruct` instead.
+  [ENGINE_QWEN3_TTS]: [],
 };
 
 const ENGINE_PACES: Record<EngineType, readonly Pace[]> = {
@@ -79,6 +82,7 @@ const ENGINE_PACES: Record<EngineType, readonly Pace[]> = {
   [ENGINE_MOSS]: [],
   [ENGINE_MOSS_SFX]: [],
   [ENGINE_MOSS_SPEECH]: [],
+  [ENGINE_QWEN3_TTS]: [],
 };
 
 // Which channels an engine can change per call. Supertonic takes its pace
@@ -99,6 +103,7 @@ const ENGINE_PER_CALL_CONDITIONING: Record<
   [ENGINE_MOSS]: [],
   [ENGINE_MOSS_SFX]: [],
   [ENGINE_MOSS_SPEECH]: [],
+  [ENGINE_QWEN3_TTS]: [],
 };
 
 /** Collect the cross-engine conditioning properties present on `source`. */

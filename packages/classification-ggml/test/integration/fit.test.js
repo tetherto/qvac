@@ -144,7 +144,7 @@ test('assessFit: BridgeDepth grows with the workload', { skip: !models.bridgedep
     t.is(fullHd.devices[0].usedBytes, fit.devices[0].usedBytes, 'the device sizes the 1280x720 run')
   }
   // The 1280x720 graph run stays the largest host phase at both sizes (the
-  // phases are pinned in test/unit/footprint_test.cpp), so the host row adds
+  // phases are covered in Fabric's footprint_test.cpp), so the host row adds
   // only the larger raw RGB copies of the two input views held through the job.
   const fullHdPixels = FULL_HD.width * FULL_HD.height
   const hdPixels = DEFAULT_WORKLOAD.width * DEFAULT_WORKLOAD.height

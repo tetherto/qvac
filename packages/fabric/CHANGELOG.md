@@ -1,5 +1,147 @@
 # Changelog
 
+## [0.42.0] - 2026-12-29
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.5.0` -> `12429.6.0` ([qvac-registry-vcpkg#545](https://github.com/tetherto/qvac-registry-vcpkg/pull/545)). Rebuild native addons against the new headers.
+- Upgrade RPC clients and `ggml-rpc-server` together. The RPC major version moves from 124 to 126. ggml appends `MUL_MAT_ID_X` ([qvac-fabric#807](https://github.com/tetherto/qvac-fabric/pull/807)) and `SPEC_TREE`, `TREE_WALK`, `TREE_MASK` and `NGRAM_HASH` ([qvac-fabric#809](https://github.com/tetherto/qvac-fabric/pull/809)) without renumbering existing operations.
+- `common_params` gains `pp_chunk_gen` and `pp_gap_gen_ms` for optional prompt slicing during generation ([qvac-fabric#814](https://github.com/tetherto/qvac-fabric/pull/814)). `common_speculative_deferred_seq` gains `tree_dev` and `recent` for on-device draft trees ([qvac-fabric#811](https://github.com/tetherto/qvac-fabric/pull/811)).
+
+### Added
+
+- Package the Bergamot and IndicTrans static archives with each Fabric host and
+  expose their CMake targets through the Fabric SDK without shipping their
+  private dependency headers ([#6318](https://github.com/tetherto/qvac/pull/6318)).
+- Allow prompt-lookup chains in tree drafts and add four- and eight-token matrix-vector passes ([qvac-fabric#756](https://github.com/tetherto/qvac-fabric/pull/756)).
+
+### Changed
+
+- Repack Q4_K_M expert weights for sorted expert kernels on Metal ([qvac-fabric#754](https://github.com/tetherto/qvac-fabric/pull/754)).
+- Use int8 matrix units for quantized expert prefill on Metal ([qvac-fabric#755](https://github.com/tetherto/qvac-fabric/pull/755)).
+- Use a dedicated Metal expert kernel for batches with few rows ([qvac-fabric#757](https://github.com/tetherto/qvac-fabric/pull/757)).
+- Accelerate Qwen4 verification with wider attention tiles and fused pooled keys ([qvac-fabric#758](https://github.com/tetherto/qvac-fabric/pull/758)).
+- Precompute Metal memory ranges and warm up prefill for the first prompt of a given length ([qvac-fabric#759](https://github.com/tetherto/qvac-fabric/pull/759)).
+- Reserve Qwen4 indexer pools once per physical KV stream ([qvac-fabric#761](https://github.com/tetherto/qvac-fabric/pull/761)).
+- Dispatch the chained gate, up and down expert passes together on Metal ([qvac-fabric#763](https://github.com/tetherto/qvac-fabric/pull/763)).
+- Fuse top-k selection for QSA decode lists ([qvac-fabric#806](https://github.com/tetherto/qvac-fabric/pull/806)).
+- Fuse DFlash2 convolution and normalization, and combine rotary embeddings with key cache writes ([qvac-fabric#808](https://github.com/tetherto/qvac-fabric/pull/808)).
+- Use a narrow matrix-unit tile for Q4_0 projections ([qvac-fabric#812](https://github.com/tetherto/qvac-fabric/pull/812)).
+- Group prompt chunks in a ragged microbatch and skip unnecessary indexer work ([qvac-fabric#813](https://github.com/tetherto/qvac-fabric/pull/813)).
+- Support tree verification and device acceptance with separate KV caches ([qvac-fabric#819](https://github.com/tetherto/qvac-fabric/pull/819)).
+- Optimize Metal im2col and BF16 fusion for DFlow workloads ([qvac-fabric#825](https://github.com/tetherto/qvac-fabric/pull/825)).
+- Fuse BF16 conversions on Metal and Vulkan while preserving rounding ([qvac-fabric#846](https://github.com/tetherto/qvac-fabric/pull/846)).
+- Accelerate Qwen4 decoding, DFlash2 and prompt processing on Strix Halo Vulkan. Update callers of `strix_period` to use `strix_lookup` ([qvac-fabric#864](https://github.com/tetherto/qvac-fabric/pull/864)).
+- Improve Vulkan attention and expert selection on Strix Halo ([qvac-fabric#866](https://github.com/tetherto/qvac-fabric/pull/866)).
+- Accelerate Qwen4 prompt processing on Strix Halo ([qvac-fabric#871](https://github.com/tetherto/qvac-fabric/pull/871)).
+- The tag also updates speech Core ML ([qvac-fabric#837](https://github.com/tetherto/qvac-fabric/pull/837)), diffusion ([qvac-fabric#762](https://github.com/tetherto/qvac-fabric/pull/762), [qvac-fabric#844](https://github.com/tetherto/qvac-fabric/pull/844), [qvac-fabric#857](https://github.com/tetherto/qvac-fabric/pull/857), [qvac-fabric#872](https://github.com/tetherto/qvac-fabric/pull/872)), Hexagon ([qvac-fabric#849](https://github.com/tetherto/qvac-fabric/pull/849)) and tests ([qvac-fabric#870](https://github.com/tetherto/qvac-fabric/pull/870)). These changes are outside the packaged targets.
+
+### Fixed
+
+- Preserve BF16 copy results and handle unaligned CUDA matrix multiplication inputs ([qvac-fabric#854](https://github.com/tetherto/qvac-fabric/pull/854)).
+- Treat adjacent Metal memory ranges as disjoint ([qvac-fabric#810](https://github.com/tetherto/qvac-fabric/pull/810)).
+
+## [0.41.0] - 2026-12-21
+
+### Breaking
+
+- `qvac-fabric` dependency bumped `12429.4.0` -> `12429.5.0`
+  ([qvac-registry-vcpkg#544](https://github.com/tetherto/qvac-registry-vcpkg/pull/544)),
+  built with the port recipe of `12429.4.0`. Consumers must rebuild against
+  this release's headers.
+- `common_speculative_draft` takes `n_max_model`
+  ([qvac-fabric#695](https://github.com/tetherto/qvac-fabric/pull/695)), and
+  `common_speculative_begin` takes `prompt_copy` and `common_speculative_n_max`
+  takes `include_prompt_copy`
+  ([qvac-fabric#696](https://github.com/tetherto/qvac-fabric/pull/696)), all
+  defaulted. `common_params_speculative*` gain fields and
+  `common_params_speculative::need_n_rs_seq()` is no longer inline
+  ([qvac-fabric#695](https://github.com/tetherto/qvac-fabric/pull/695),
+  [qvac-fabric#766](https://github.com/tetherto/qvac-fabric/pull/766)).
+  `common_speculative_draft_params` gains `rate_policy`
+  ([qvac-fabric#695](https://github.com/tetherto/qvac-fabric/pull/695)), `prompt_copy`
+  ([qvac-fabric#696](https://github.com/tetherto/qvac-fabric/pull/696)) and `result_parents` and
+  `result_est` ([qvac-fabric#728](https://github.com/tetherto/qvac-fabric/pull/728)), and
+  `common_speculative_type` gains `COMMON_SPECULATIVE_TYPE_NGRAM_COPY` before
+  `COMMON_SPECULATIVE_TYPE_COUNT`
+  ([qvac-fabric#696](https://github.com/tetherto/qvac-fabric/pull/696)).
+- ggml appends `GGML_OP_SPEC_ACCEPT` to the op list, so existing op numbers
+  are unchanged but the RPC protocol moves from 123 to 124: `ggml-rpc-server`
+  and its clients must come from the same release
+  ([qvac-fabric#734](https://github.com/tetherto/qvac-fabric/pull/734)).
+- `mtmd_context_params` gains `audio_speaker_coreml_model` and
+  `audio_decoder_coreml_model` at its end
+  ([qvac-fabric#784](https://github.com/tetherto/qvac-fabric/pull/784)).
+
+### Fixed
+
+- `mtmd_get_memory_usage()` no longer replaces the application's log callback
+  while it probes a projector; it silences mtmd logs on its own thread only.
+  mtmd debug logs no longer print prompt text
+  ([qvac-fabric#783](https://github.com/tetherto/qvac-fabric/pull/783)).
+
+### Added
+
+- Qwen4-35B-A3B with a DFlash2 draft on Apple GPUs: Metal kernels and fusions
+  for the drafter and verify steps, the deferred gated delta net commit in
+  place of per-row state snapshots, ragged ubatches, QSA row-list attention on
+  M1-M5, a decode graph cache and tree accept on the device
+  ([qvac-fabric#726](https://github.com/tetherto/qvac-fabric/pull/726) to
+  [qvac-fabric#739](https://github.com/tetherto/qvac-fabric/pull/739)).
+- Qwen4-35B-A3B on RADV GFX11 (Strix Halo) Vulkan: decode, prefill and
+  hyper-connection kernels and fusions, packed Qwen4 graphs, and opt-in wide
+  WMMA mat-vec routes for 9-48 column Q8_0
+  ([qvac-fabric#786](https://github.com/tetherto/qvac-fabric/pull/786),
+  [qvac-fabric#760](https://github.com/tetherto/qvac-fabric/pull/760),
+  [qvac-fabric#766](https://github.com/tetherto/qvac-fabric/pull/766)).
+- Speculative decoding: DFlash2 taps, graph slots and per-sequence width rules
+  ([qvac-fabric#695](https://github.com/tetherto/qvac-fabric/pull/695)), and
+  ngram-copy and prompt-copy drafts for a one-slot server
+  ([qvac-fabric#696](https://github.com/tetherto/qvac-fabric/pull/696)).
+- Cohere Transcribe 2.0 in mtmd: transcription with CTC word timestamps and
+  forced alignment, optional Core ML FFN offload of encoder layers 13-48,
+  decoder graph reuse, and cached cross-attention projections on CUDA and
+  Vulkan
+  ([qvac-fabric#720](https://github.com/tetherto/qvac-fabric/pull/720),
+  [qvac-fabric#721](https://github.com/tetherto/qvac-fabric/pull/721),
+  [qvac-fabric#816](https://github.com/tetherto/qvac-fabric/pull/816),
+  [qvac-fabric#838](https://github.com/tetherto/qvac-fabric/pull/838)).
+- Qwen3-TTS: an optional Core ML speaker encoder and an asynchronous streaming
+  waveform decoder on Apple silicon
+  ([qvac-fabric#784](https://github.com/tetherto/qvac-fabric/pull/784)), and
+  the speaker encoder's `PAD_REFLECT_1D` on Adreno OpenCL
+  ([qvac-fabric#779](https://github.com/tetherto/qvac-fabric/pull/779)).
+- The Core ML FFN sidecar covers the Qwen3.5-0.8B and 9B vision encoders
+  ([qvac-fabric#705](https://github.com/tetherto/qvac-fabric/pull/705)) and
+  Qwen3.5 batched decode of 32 or more sequences (64 on 0.8B)
+  ([qvac-fabric#713](https://github.com/tetherto/qvac-fabric/pull/713)).
+
+### Changed
+
+- CPU `GET_ROWS` uses all threads for large inputs
+  ([qvac-fabric#790](https://github.com/tetherto/qvac-fabric/pull/790)).
+- No change to these packages from the diffusion engine, built only with
+  `FABRIC_BUILD_DIFFUSION`
+  ([qvac-fabric#770](https://github.com/tetherto/qvac-fabric/pull/770),
+  [qvac-fabric#776](https://github.com/tetherto/qvac-fabric/pull/776),
+  [qvac-fabric#781](https://github.com/tetherto/qvac-fabric/pull/781)),
+  the vision engine, built only with `FABRIC_BUILD_VISION`
+  ([qvac-fabric#777](https://github.com/tetherto/qvac-fabric/pull/777), and
+  [qvac-fabric#783](https://github.com/tetherto/qvac-fabric/pull/783) apart
+  from the fix above), the Hexagon kernels of
+  [qvac-fabric#779](https://github.com/tetherto/qvac-fabric/pull/779), the
+  converter part of
+  [qvac-fabric#790](https://github.com/tetherto/qvac-fabric/pull/790), or
+  benches, tests, CI and documentation
+  ([qvac-fabric#780](https://github.com/tetherto/qvac-fabric/pull/780),
+  [qvac-fabric#787](https://github.com/tetherto/qvac-fabric/pull/787),
+  [qvac-fabric#792](https://github.com/tetherto/qvac-fabric/pull/792),
+  [qvac-fabric#795](https://github.com/tetherto/qvac-fabric/pull/795),
+  [qvac-fabric#799](https://github.com/tetherto/qvac-fabric/pull/799),
+  [qvac-fabric#802](https://github.com/tetherto/qvac-fabric/pull/802),
+  [qvac-fabric#828](https://github.com/tetherto/qvac-fabric/pull/828),
+  [qvac-fabric#830](https://github.com/tetherto/qvac-fabric/pull/830)).
+
 ## [0.40.0] - 2026-12-17
 
 ### Breaking

@@ -212,6 +212,12 @@
   "LoadModelSrcRequestTtsGgmlModelConfigParlerLavasrEnhancerModelSrc": {
     "object": "2197A666"
   },
+  "LoadModelSrcRequestTtsGgmlModelConfigQwen3TtsQwen3TtsCodecModelSrc": {
+    "object": "7110134E"
+  },
+  "LoadModelSrcRequestTtsGgmlModelConfigQwen3TtsReferenceAudioSrc": {
+    "object": "787ADDA7"
+  },
   "LoadModelSrcRequestTtsGgmlModelConfigSupertonicLavasrDenoiserModelSrc": {
     "object": "D23A51B4"
   },

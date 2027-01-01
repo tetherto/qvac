@@ -242,10 +242,39 @@ function createDisplay(output) {
   }
 }
 
+// A read-only tool for trying tool calls: "What time is it?"
+const DEMO_TOOLS = [
+  {
+    name: 'get_current_time',
+    description: 'Get the current local date and time.',
+    parameters: JSON.stringify({ type: 'object', properties: {} }),
+    readOnly: true
+  }
+]
+
+function runDemoTool(event) {
+  if (event.name === 'get_current_time') return JSON.stringify({ now: new Date().toString() })
+  return JSON.stringify({ error: `Unknown tool ${event.name}` })
+}
+
+function liveOptions(env) {
+  const options = {}
+  if (env.QVAC_ASR_CONVERSATION_TOOLS === '1') options.tools = DEMO_TOOLS
+  if (env.QVAC_ASR_CONVERSATION_AMPHIONLIVE_YIELD) {
+    options.amphionLiveEncoderModelPath = env.QVAC_ASR_CONVERSATION_AMPHIONLIVE_ENCODER
+    options.amphionLiveYieldModelPath = env.QVAC_ASR_CONVERSATION_AMPHIONLIVE_YIELD
+  }
+  if (env.QVAC_ASR_CONVERSATION_SYSTEM_PROMPT) {
+    options.systemPrompt = env.QVAC_ASR_CONVERSATION_SYSTEM_PROMPT
+  }
+  return options
+}
+
 async function runLive(binding, models, { parent, output = process.stdout } = {}) {
   const { env } = process
   const session = binding.openLiveConversation({
     ...models,
+    ...liveOptions(env),
     speechVadModelPath: env.QVAC_ASR_CONVERSATION_VAD,
     captureDevice:
       env.QVAC_ASR_CONVERSATION_CAPTURE_DEVICE === undefined
@@ -264,7 +293,13 @@ async function runLive(binding, models, { parent, output = process.stdout } = {}
   try {
     for (;;) {
       const { events, done } = binding.pollLiveConversation(session)
-      for (const event of events) display.show(JSON.parse(event))
+      for (const line of events) {
+        const event = JSON.parse(line)
+        if (event.type === 'tool_call') {
+          binding.respondLiveConversationTool(session, event.id, runDemoTool(event))
+        }
+        display.show(event)
+      }
       if (done) break
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
     }

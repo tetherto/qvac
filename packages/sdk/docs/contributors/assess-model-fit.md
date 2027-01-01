@@ -148,8 +148,8 @@ The fitter runs for `llamacpp-completion`, `llamacpp-embedding`,
 `llamacpp-rerank`, `whispercpp-transcription`, `parakeet-transcription`,
 `moss-transcribe`, `bci-whispercpp-transcription`, `tts-ggml`, `audiogen-ggml`,
 `sdcpp-generation`, `ggml-ocr`, `nmtcpp-translation`, `ggml-classification`,
-`ggml-image-embedding`, `ggml-stereo-depth` and `ggml-object-pose`, on every
-platform the engine's addon is built for.
+`ggml-image-embedding`, `ggml-stereo-depth`, `ggml-object-pose` and
+`ggml-instance-segmentation`, on every platform the engine's addon is built for.
 
 What each engine's rows cover:
 
@@ -192,15 +192,20 @@ What each engine's rows cover:
   takes, on the selected device and then the host. The input size is fixed, so
   the rows cover every call. It reads the model file itself, so it answers for
   files on disk only.
+- **instance segmentation**: the measured weights, the fixed 640x640 RTMDet
+  graph, and the host memory for a 1280x720 image with up to 100 masks, on the
+  selected device and then the host. A larger image needs more host memory than
+  the rows count. It reads the model file itself, so it answers for files on
+  disk only.
 
 Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation,
-classification, image-embedding, stereo-depth or object-pose model not yet
-downloaded, MOSS-Speech, a TTS load with a LavaSR
-enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load naming
-an ESRGAN checkpoint not yet downloaded (the catalog's `.pth` checkpoints have no
-registry description), a split model, a multimodal completion load naming a
-projection model, and any model whose registry description cannot be fetched
-within `fitStubBudgetMs`.
+classification, image-embedding, stereo-depth, object-pose or
+instance-segmentation model not yet downloaded, MOSS-Speech, a TTS load with a
+LavaSR enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load
+naming an ESRGAN checkpoint not yet downloaded (the catalog's `.pth` checkpoints
+have no registry description), a split model, a multimodal completion load
+naming a projection model, and any model whose registry description cannot be
+fetched within `fitStubBudgetMs`.
 
 ## Relationship to the load-time check
 

@@ -28,8 +28,9 @@ Filters combine with AND; with none, every entry is listed. Entries are
 registry models, not \`serve.models\` aliases: one is only callable once a
 \`serve.models\` alias points at it (\`src: "registry://<registrySource>/<registryPath>"\`).
 
-The first request after start-up connects to the registry over P2P and can
-take several seconds. Disconnecting cancels the request.
+The first request after start-up, or after 30 seconds without a registry
+request, connects to the registry over P2P and can take several seconds.
+Disconnecting cancels the request.
 `.trim(),
   lookup: `
 Fetch one registry entry by the \`registrySource\` and \`registryPath\` a list

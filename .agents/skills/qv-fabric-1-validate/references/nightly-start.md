@@ -30,7 +30,7 @@ nothing, because its gate found no new commits. Save the `gate` and `prepare` lo
 from them:
 
 - **gate:** `<branch> <sha9> (latest tag <tag>): run=true, <reason>`, plus one
-  `… is tetherto/qvac-fabric-llm.cpp#<n> … approved by <login>` line per PR in the chain. A
+  `… is tetherto/qvac-fabric#<n> … approved by <login>` line per PR in the chain. A
   `forced (…)` reason means someone dispatched the nightly with `force: true`.
 - **prepare:**
   - `qvac-fabric port <label> from tetherto/qvac-registry-vcpkg@<reg9>`: the registry commit whose
@@ -152,7 +152,7 @@ kept for 90 days (check `expired` in the artifacts listing). Dispatch on the val
 the nightly's head commit as the checkout ref, so the test app matches the bundles:
 
 ```bash
-gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> -f ref=<child-head-sha> -f packages=<dir> -f platform=<Android|iOS> -f devices_custom="<device>" -f prebuild_run_id=<child-run> -f dependency_prebuild_run_id=<child-run>
+gh workflow run mobile-tests.yml --repo tetherto/qvac --ref <validation-branch> -f ref=<child-head-sha> -f packages=<dir> -f platform=<Android|iOS> -f device="<device>" -f prebuild_run_id=<child-run> -f dependency_prebuild_run_id=<child-run>
 ```
 
 - **If the checkout of that sha fails**, use the validation branch head as `ref`, but only for

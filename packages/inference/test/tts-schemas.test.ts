@@ -20,6 +20,8 @@ import {
   TTS_PARLER_COREML_COMPUTE_UNITS,
   TTS_LAVASR_COREML_COMPUTE_UNITS,
   TTS_SUPERTONIC_PRECISIONS,
+  TTS_QWEN3_TTS_LANGUAGES,
+  ttsQwen3TtsRuntimeConfigSchema,
   LEGACY_TTS_ONNX_MODEL_CONFIG_FIELDS
 } from '@/schemas/text-to-speech'
 
@@ -1722,10 +1724,166 @@ test('ttsRequestSchema: accepts a per-request CosyVoice3 instruct and the Audio8
   }
 })
 
+// === Qwen3-TTS ===
+
+const QWEN3_TTS_PROJECTOR = 's3:///example/mmproj-qwen3-tts-12hz-1.7b-base-q8_0.gguf'
+
+test('ttsConfigSchema: accepts the full Qwen3-TTS load surface', (t) => {
+  const r = ttsConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR,
+    referenceAudioSrc: 's3:///example/voice.wav',
+    referenceText: ' Exactly what the recording says. ',
+    instruct: 'Speak warmly.',
+    language: 'english',
+    temperature: 0,
+    topK: 50,
+    topP: 1,
+    repeatPenalty: 1.05,
+    maxFrames: 0,
+    maxReferenceSeconds: 30,
+    nCtx: 2048,
+    interleaveText: true,
+    useGpu: true,
+    threads: 4,
+    nGpuLayers: 99,
+    seed: 0,
+    backend: 'metal'
+  })
+  t.is(r.success, true)
+  if (r.success && r.data.ttsEngine === 'qwen3-tts') {
+    t.is(r.data.referenceText, 'Exactly what the recording says.', 'transcript is trimmed')
+  }
+})
+
+test('ttsConfigSchema: Qwen3-TTS needs its projector and takes a preset voice', (t) => {
+  t.is(ttsConfigSchema.safeParse({ ttsEngine: 'qwen3-tts' }).success, false)
+  const preset = ttsConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR,
+    voice: 'Vivian'
+  })
+  t.is(preset.success, true)
+  const recordingOnly = ttsConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR,
+    referenceAudioSrc: 's3:///example/voice.wav'
+  })
+  t.is(recordingOnly.success, true, 'a recording without its transcript clones by embedding')
+})
+
+test('ttsConfigSchema: enforces the Qwen3-TTS speaker rules', (t) => {
+  const both = ttsConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR,
+    voice: 'Vivian',
+    referenceAudioSrc: 's3:///example/voice.wav'
+  })
+  t.is(both.success, false)
+  if (!both.success) t.is(both.error.issues[0]?.path.join('.'), 'voice')
+
+  const transcriptOnly = ttsConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR,
+    referenceText: 'A transcript without a recording.'
+  })
+  t.is(transcriptOnly.success, false)
+  if (!transcriptOnly.success) {
+    t.is(transcriptOnly.error.issues[0]?.path.join('.'), 'referenceAudioSrc')
+  }
+})
+
+test('ttsConfigSchema: Qwen3-TTS refuses what the engine does not have', (t) => {
+  const base = { ttsEngine: 'qwen3-tts', qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR }
+  const refused: Array<Record<string, unknown>> = [
+    { outputSampleRate: 44100 },
+    { lavasrEnhancerModelSrc: 's3:///example/enhancer.gguf' },
+    { lavasrDenoiserModelSrc: 's3:///example/denoiser.gguf' },
+    { streamChunkTokens: 25 },
+    { streamFirstChunkTokens: 10 },
+    { greedy: true },
+    { emotion: 'happy' },
+    { instruct: { dialect: 'cantonese' } },
+    { instruct: '   ' },
+    { voice: '' },
+    { language: 'klingon' },
+    { language: 'EN' },
+    { backend: 'webgpu' }
+  ]
+  for (const fields of refused) {
+    t.is(ttsConfigSchema.safeParse({ ...base, ...fields }).success, false, JSON.stringify(fields))
+  }
+})
+
+test('ttsConfigSchema: Qwen3-TTS sampling ranges mirror the addon', (t) => {
+  const base = { ttsEngine: 'qwen3-tts', qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR }
+  const rejected: Array<Record<string, unknown>> = [
+    { temperature: -0.1 },
+    { topK: 0 },
+    { topK: 2.5 },
+    { topP: 0 },
+    { topP: 1.01 },
+    { repeatPenalty: 0.99 },
+    { maxFrames: -1 },
+    { maxFrames: 2 ** 31 },
+    { maxReferenceSeconds: 0 },
+    { nCtx: 0 },
+    { nCtx: 2 ** 31 },
+    { threads: 0 },
+    { seed: -1 },
+    { seed: 2 ** 31 },
+    { nGpuLayers: 2 ** 31 },
+    { interleaveText: 'yes' }
+  ]
+  for (const fields of rejected) {
+    t.is(ttsConfigSchema.safeParse({ ...base, ...fields }).success, false, JSON.stringify(fields))
+  }
+  const edges: Array<Record<string, unknown>> = [
+    { temperature: 0 },
+    { topP: 1 },
+    { repeatPenalty: 1 },
+    { maxFrames: 2 ** 31 - 1 },
+    { seed: 2 ** 31 - 1 },
+    { nGpuLayers: 0 }
+  ]
+  for (const fields of edges) {
+    t.is(ttsConfigSchema.safeParse({ ...base, ...fields }).success, true, JSON.stringify(fields))
+  }
+})
+
+test('ttsConfigSchema: Qwen3-TTS useGpu and nGpuLayers must agree', (t) => {
+  const base = { ttsEngine: 'qwen3-tts', qwen3TtsCodecModelSrc: QWEN3_TTS_PROJECTOR }
+  const conflict = ttsConfigSchema.safeParse({ ...base, useGpu: true, nGpuLayers: 0 })
+  t.is(conflict.success, false)
+  if (!conflict.success) t.is(conflict.error.issues[0]?.path.join('.'), 'nGpuLayers')
+  t.is(ttsConfigSchema.safeParse({ ...base, useGpu: false, nGpuLayers: 99 }).success, false)
+  t.is(ttsConfigSchema.safeParse({ ...base, backend: 'cpu' }).success, true)
+  t.is(ttsConfigSchema.safeParse({ ...base, backend: 'MTL0', useGpu: true }).success, true)
+})
+
+test('ttsRuntimeConfigSchema: carries the Qwen3-TTS runtime arm', (t) => {
+  const r = ttsRuntimeConfigSchema.safeParse({
+    ttsEngine: 'qwen3-tts',
+    language: 'zh',
+    voice: 'Vivian',
+    seed: 7
+  })
+  t.is(r.success, true)
+  t.is(
+    ttsQwen3TtsRuntimeConfigSchema.safeParse({ ttsEngine: 'qwen3-tts', backend: 'webgpu' }).success,
+    false
+  )
+})
+
+test('TTS_QWEN3_TTS_LANGUAGES: auto plus a code and a name per language', (t) => {
+  t.is(TTS_QWEN3_TTS_LANGUAGES[0], 'auto')
+  t.is(TTS_QWEN3_TTS_LANGUAGES.length, 21)
+  t.ok(TTS_ENGINES.includes('qwen3-tts'))
+})
+
 test('ttsRequestSchema: enforces the per-request voice rules', (t) => {
   const base = { type: 'textToSpeech', modelId: 'm', text: 'Hello.' }
   const cases: Array<[Record<string, unknown>, string]> = [
-    [{ referenceAudioSrc: '/voices/x.wav' }, 'referenceText'],
     [{ referenceAudioSrc: '/voices/x.wav', referenceText: '   ' }, 'referenceText'],
     [{ instruct: { dialect: 'cantonese' }, emotion: 'happy' }, 'emotion'],
     [{ instruct: 'loud please', pace: 'fast' }, 'pace'],
@@ -1750,6 +1908,9 @@ test('ttsRequestSchema: enforces the per-request voice rules', (t) => {
   )
   // A transcript alone is allowed: it corrects the loaded recording's transcript.
   t.is(ttsRequestSchema.safeParse({ ...base, referenceText: 'corrected' }).success, true)
+  // A recording alone passes the schema: Qwen3-TTS clones from it without a
+  // transcript, and the op refuses it on Audio8 once the engine is known.
+  t.is(ttsRequestSchema.safeParse({ ...base, referenceAudioSrc: '/voices/x.wav' }).success, true)
 })
 
 test('textToSpeechStreamRequestSchema: carries the per-request voice fields and rules', (t) => {
@@ -1766,14 +1927,23 @@ test('textToSpeechStreamRequestSchema: carries the per-request voice fields and 
     t.alike(ok.data.referenceAudioSrc, { src: 's3:///voices/x.wav', name: 'VOICE' })
     t.is(ok.data.referenceText, 'What it says.')
   }
-  const missingTranscript = textToSpeechStreamRequestSchema.safeParse({
+  // The transcript requirement is Audio8's, checked by the op (see
+  // tts-voice-options); Qwen3-TTS takes a recording alone.
+  const recordingOnly = textToSpeechStreamRequestSchema.safeParse({
     type: 'textToSpeechStream',
     modelId: 'm',
     referenceAudioSrc: '/voices/x.wav'
   })
-  t.is(missingTranscript.success, false)
-  if (!missingTranscript.success) {
-    t.is(missingTranscript.error.issues[0]?.path.join('.'), 'referenceText')
+  t.is(recordingOnly.success, true)
+  const blankTranscript = textToSpeechStreamRequestSchema.safeParse({
+    type: 'textToSpeechStream',
+    modelId: 'm',
+    referenceAudioSrc: '/voices/x.wav',
+    referenceText: '   '
+  })
+  t.is(blankTranscript.success, false)
+  if (!blankTranscript.success) {
+    t.is(blankTranscript.error.issues[0]?.path.join('.'), 'referenceText')
   }
   const twoControls = textToSpeechStreamRequestSchema.safeParse({
     type: 'textToSpeechStream',

@@ -29,6 +29,31 @@ build against the forked llama.cpp + ggml runtime:
 - **ggml compute backends** — on **Linux, Android, and Windows**, shipped as
   shared libraries under `prebuilds/<host>/<module>/` in the platform package,
   or the CUDA backend package on Linux x64
+- **Translation engines** — the meta package ships the headers, and each host
+  package ships the Bergamot and IndicTrans static
+  archives under `prebuilds/<host>/<module>/translation/`. They use
+  `.archive` on Unix so the prebuild stripping step preserves these development
+  assets, and `.lib` on Windows. The
+  `qvac_fabric_import_translation_engines()` helper imports them from the
+  same platform package that supplies GGML. IndicTrans consumers supply
+  SentencePiece at build time. The SDK header `nmt.hpp` includes
+  `sentencepiece_processor.h`, and the IndicTrans archive links against
+  SentencePiece. Link the consumer target to both `qvac-fabric::indictrans`
+  and a SentencePiece target that supplies the library and headers, such as
+  `sentencepiece::sentencepiece` or the target from a vendored build. Match
+  the SentencePiece, protobuf, and Abseil builds to the port versions in
+  `translation-dependencies.json` beside the archives. The import helper
+  checks those versions against the consumer's `VCPKG_INSTALLED_PATH` when
+  available. Pass a vcpkg triplet directory as the optional third argument
+  to check a different install. Consumers using a vendored or system library
+  must verify the versions and build configuration of the libraries they
+  actually link. See [translation-nmtcpp](../translation-nmtcpp) for the addon
+  integration. Tests that need engine source can call
+  `qvac_fabric_fetch_translation_source()` after loading the Fabric SDK.
+  It uses the SDK’s `translation-source.json`, which records the same
+  release tag and checksum used to build the archives. The lockstep PR
+  check validates the tag against the committed vcpkg pin. Rollout overlays
+  can use a newer GGML port while building the pinned translation sources.
 
 ### Platform packages
 
@@ -58,7 +83,7 @@ package, so npm 7+, pnpm, bun and Yarn Berry install the right one. Yarn v1 and
 `--omit=optional` install none. `@qvac/fabric-android-arm64` and
 `@qvac/fabric-ios` are cross-built, and no install host selects them, so a mobile
 application declares `@qvac/fabric` and the one it targets as direct dependencies
-at the same exact version. `qvac verify prebuilds` and the SDK Expo plugin name the
+at the same exact version. `qvac sdk verify bundle` and the SDK Expo plugin name the
 missing pin.
 
 A source build of fabric (`npm run build`) runs `npm run link:platform`, which

@@ -5,6 +5,7 @@ import io.tether.qvac.e2e.runner.Calls
 import io.tether.qvac.e2e.runner.IMPERATIVE
 import io.tether.qvac.e2e.runner.Interpreter
 import io.tether.qvac.e2e.runner.Resources
+import io.tether.qvac.e2e.runner.RestartableTransport
 import io.tether.qvac.e2e.runner.StepResult
 import io.tether.qvac.e2e.runner.Wire
 import io.tether.qvac.e2e.runner.asList
@@ -28,6 +29,7 @@ class Runtime(
     val resources: Resources,
     val calls: Calls,
     val interpreter: Interpreter,
+    val worker: RestartableTransport,
 )
 
 /**
@@ -101,7 +103,7 @@ class E2eRunner(
                 // As Interpreter.run: undeclared models go first, so a result does not depend on test order.
                 runtime.resources.evictAllExcept(declaredDeps(definition).toSet())
                 body(
-                    BodyContext(runtime.client, runtime.resources),
+                    BodyContext(runtime.client, runtime.resources, runtime.worker),
                     asMap(definition["params"]),
                     asMap(definition["expectation"]),
                 )

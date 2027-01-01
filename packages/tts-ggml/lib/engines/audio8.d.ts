@@ -13,7 +13,7 @@ export type Audio8VoiceFieldsResolved = Partial<Record<Audio8VoiceKey, string>>;
  * no speaker encoder and no enrolment step are involved. `referenceText` is
  * required alongside it there: the model conditions on it as the turn the
  * recording answers, and a wrong one degrades the clone. Accepted at
- * construction, on `reload()`, and per call (Audio8 only).
+ * construction, on `reload()`, and per call (Audio8 and Qwen3-TTS).
  */
 export interface Audio8VoiceFields {
     /**
@@ -31,10 +31,15 @@ export interface Audio8VoiceFields {
      * but cannot switch to a different one, so changing voices means a new
      * instance. Audio8: the recording to clone, with `referenceText`
      * alongside it. MOSS: the recording to clone, sampled at 24 kHz and
-     * fixed at construction; needs `files.mossCodecEncoder`.
+     * fixed at construction; needs `files.mossCodecEncoder`. Qwen3-TTS: a
+     * Base checkpoint's cloning reference, read by the projector's speaker
+     * encoder; excludes `voice`.
      */
     referenceAudio?: string;
-    /** Audio8: what `referenceAudio` says. Required when cloning. */
+    /**
+     * Audio8: what `referenceAudio` says. Required when cloning. Qwen3-TTS:
+     * optional; given, a Base checkpoint clones transcript-conditioned.
+     */
     referenceText?: string;
 }
 /** The Audio8 sampler knobs a `reload()` may carry. */

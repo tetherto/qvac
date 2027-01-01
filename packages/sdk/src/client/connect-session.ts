@@ -67,7 +67,7 @@ export async function connectSession(
     client: options.client
   })
   const record = connectionSessionRecord(connection, rpc, session.sessionId)
-  return createSessionHandle(record, undefined, session.grant)
+  return createSessionHandle(record, undefined, session.grant, session.runtimeId)
 }
 
 /** The socket of a caller connection, as `#rpc` opens it. */

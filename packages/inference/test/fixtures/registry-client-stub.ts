@@ -21,6 +21,8 @@ export function stubClient(
     await this.corestore.close()
   }
   Object.assign(proto, methods)
+  returnPath(proto, methods, 'downloadBlob', 1)
+  returnPath(proto, methods, 'downloadModel', 2)
 
   t.teardown(async () => {
     await closeRegistryClient()
@@ -29,4 +31,20 @@ export function stubClient(
     fs.rmSync(home, { recursive: true, force: true })
   })
   return home
+}
+
+// Like the client, a stubbed download names the file it wrote.
+function returnPath(
+  proto: Record<string, unknown>,
+  methods: Record<string, unknown>,
+  name: string,
+  optionsAt: number
+) {
+  const download = methods[name] as ((...args: unknown[]) => Promise<unknown>) | undefined
+  if (!download) return
+  proto[name] = async function (...args: unknown[]) {
+    const result = await download.apply(this, args)
+    const { outputFile } = args[optionsAt] as { outputFile: string }
+    return result ?? { artifact: { path: outputFile } }
+  }
 }

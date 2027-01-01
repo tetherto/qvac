@@ -70,7 +70,7 @@ Create a provider instance with the models and configuration you want to use. Th
 import { createQvac } from '@qvac/ai-sdk-provider'
 import { streamText } from 'ai'
 
-// Spawns (or reuses) a shared `qvac serve` on a free port, then resolves.
+// Spawns (or reuses) a shared `qvac-sdk serve` on a free port, then resolves.
 await using qvac = await createQvac({
   mode: 'managed',
   models: [{ name: 'QWEN3_8B_INST_Q4_K_M', config: { ctxSize: 32768, reasoningBudget: 0 } }]
@@ -81,7 +81,7 @@ for await (const chunk of textStream) process.stdout.write(chunk)
 // Leaving the `await using` scope detaches this process from the serve.
 ```
 
-The spawned server is **shared and reused** across processes that request the same model set, and shuts down automatically once no consumer remains for `serveIdleTimeout` (default 5 minutes). `provider.baseURL` / `provider.port` / `provider.pid` expose the live server coordinates. Managed mode requires the optional `@qvac/cli` peer dependency.
+The spawned server is **shared and reused** across processes that request the same model set, and shuts down automatically once no consumer remains for `serveIdleTimeout` (default 5 minutes). `provider.baseURL` / `provider.port` / `provider.pid` expose the live server coordinates. Managed mode requires the optional `@qvac/sdk-tools` peer dependency. It runs the server as the app `@qvac/cli` unless `QVAC_APP_NAME` is set, so it keeps the model links and KV caches that earlier releases saved.
 
 A managed server is started with a generated API key, so requests you make yourself must be authenticated. `provider.apiKey` returns the key of the server currently in use:
 
@@ -148,7 +148,7 @@ interface QvacExternalOptions {
 }
 ```
 
-With `mode: 'managed'` it is asynchronous and returns a `Promise<ManagedQvacProvider>` that spawns/reuses a `qvac serve` for you (see [Managed mode](#managed-mode-auto-spawn-the-server)):
+With `mode: 'managed'` it is asynchronous and returns a `Promise<ManagedQvacProvider>` that spawns/reuses a `qvac-sdk serve` for you (see [Managed mode](#managed-mode-auto-spawn-the-server)):
 
 ```ts
 interface QvacManagedOptions {
@@ -157,7 +157,7 @@ interface QvacManagedOptions {
   servePort?: number                     // default: auto-allocate a free port
   serveHost?: string                     // default: '127.0.0.1'
   serveStartTimeout?: number             // ms; default: 180000
-  serveBinPath?: string                  // default: resolve @qvac/cli
+  serveBinPath?: string                  // default: resolve @qvac/sdk-tools
   reuse?: boolean                        // share a matching serve; default: true (false if servePort is pinned)
   serveIdleTimeout?: number              // ms a shared serve lingers after its last consumer; default: 300000
   headers?: Record<string, string>

@@ -75,6 +75,8 @@ _CODE_SET_CONFIG_FAILED = _CODES["SET_CONFIG_FAILED"]
 _CODE_WORKER_CRASHED = _CODES["WORKER_CRASHED"]
 _CODE_WORKER_SHUTDOWN = _CODES["WORKER_SHUTDOWN"]
 _CODE_WORKER_STARTUP_FAILED = _CODES["WORKER_STARTUP_FAILED"]
+_CODE_HF_TOKEN_REQUIRED = _CODES["HF_TOKEN_REQUIRED"]
+_CODE_HF_TOKEN_REJECTED = _CODES["HF_TOKEN_REJECTED"]
 
 
 class QvacError(Exception):
@@ -745,6 +747,55 @@ class EndpointConnectFailedError(QvacError):
         )
 
 
+class HuggingFaceTokenRequiredError(QvacError):
+    """Hugging Face refused a file and the runtime has no access token: the
+    repository is gated or private, or does not exist. The runtime's owner
+    sets one with `set_hugging_face_token`."""
+
+    def __init__(
+        self,
+        url: str,
+        http_status: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.url = url
+        self.http_status = http_status
+        super().__init__(
+            message
+            or f"Hugging Face refused {url} with HTTP {http_status} and no access "
+            "token is set",
+            name="HF_TOKEN_REQUIRED",
+            code=_CODE_HF_TOKEN_REQUIRED,
+            cause=cause,
+        )
+
+
+class HuggingFaceTokenRejectedError(QvacError):
+    """Hugging Face refused a file although the runtime sent its access
+    token: the token is not valid or has no access to the repository."""
+
+    def __init__(
+        self,
+        url: str,
+        http_status: int,
+        *,
+        cause: Any = None,
+        message: str | None = None,
+    ) -> None:
+        self.url = url
+        self.http_status = http_status
+        super().__init__(
+            message
+            or f"Hugging Face refused {url} with HTTP {http_status} although the "
+            "access token was sent",
+            name="HF_TOKEN_REJECTED",
+            code=_CODE_HF_TOKEN_REJECTED,
+            cause=cause,
+        )
+
+
 class SessionLimitExceededError(QvacError):
     """A session's request would have to wait and the session may not queue
     another one. A request waits when the session has "maxActiveRequests"
@@ -1174,7 +1225,29 @@ def _reconstruct_model_reconfigured(response: dict[str, Any]) -> QvacError:
     )
 
 
+def _reconstruct_hf_token_required(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return HuggingFaceTokenRequiredError(
+        _str_field(fields, "url"),
+        _opt_num_field(fields, "httpStatus") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
+def _reconstruct_hf_token_rejected(response: dict[str, Any]) -> QvacError:
+    fields = _typed_fields(response)
+    return HuggingFaceTokenRejectedError(
+        _str_field(fields, "url"),
+        _opt_num_field(fields, "httpStatus") or 0,
+        cause=response.get("cause"),
+        message=_opt_str(response, "message"),
+    )
+
+
 _RECONSTRUCTORS: dict[str, Callable[[dict[str, Any]], QvacError]] = {
+    "HF_TOKEN_REQUIRED": _reconstruct_hf_token_required,
+    "HF_TOKEN_REJECTED": _reconstruct_hf_token_rejected,
     "SESSION_ID_CONFLICT": _reconstruct_session_id_conflict,
     "SESSION_NOT_OPEN": _reconstruct_session_not_open,
     "MODEL_LEASED": _reconstruct_model_leased,
@@ -1272,6 +1345,8 @@ __all__ = [
     "EndpointConnectionLostError",
     "EndpointConnectFailedError",
     "SessionLimitExceededError",
+    "HuggingFaceTokenRequiredError",
+    "HuggingFaceTokenRejectedError",
     "SessionInvalidatedError",
     "ModelHandleInvalidatedError",
     "reconstruct_error",

@@ -148,8 +148,9 @@ as the engine's per-request \`instruct\` control, a raw natural-language
 instruction such as a Chinese dialect, emotion or speaking style, when the
 alias configures no conditioning of its own. An alias whose config sets
 \`instruct\`, \`emotion\` or a non-moderate \`pace\` keeps that choice, and
-other engines have no free-text voice control; in both cases it is an ignored
-param.
+other engines do not take it per request (a Qwen3-TTS alias reads its
+instruction from its own \`config.instruct\`, which only the 1.7B CustomVoice
+and VoiceDesign checkpoints accept); in both cases it is an ignored param.
 
 **Ignored params** (logged, returned in \`X-QVAC-Ignored-Params\` header):
 \`speed\`; \`instructions\` unless the alias is a CosyVoice3 one without

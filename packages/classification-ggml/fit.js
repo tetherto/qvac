@@ -3,8 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.assessFit = assessFit;
 /* eslint-disable @typescript-eslint/no-require-imports -- bare-path exposes a CommonJS export shape. */
 const path = require("bare-path");
-// Matches the `threads` bound createInstance enforces in the native addon.
-const MAX_THREADS = 1024;
+// Keep in sync with GGML_MAX_N_THREADS in ggml.h and the ggml-model.ts limit.
+const MAX_THREADS = 512;
 // An optional string the native side reads as a C string, which stops at the
 // first NUL.
 function checkOptionalString(value, name) {

@@ -1,7 +1,7 @@
 import { Option, type Command } from 'commander'
 import { collect } from '@/cli/options'
 import { handleError } from '@/errors'
-import { IOS_ENGINES, iosEngineFor, type IosEngine } from '@/bundle-sdk/options'
+import { IOS_ENGINES, iosEngineFor, otherWorkersFor, type IosEngine } from '@/bundle-sdk/options'
 import { sdkCommand } from '@/cli/command-name'
 
 export function registerBundleCommand(program: Command): void {
@@ -33,6 +33,24 @@ export function registerBundleCommand(program: Command): void {
       []
     )
     .option('--defer <module>', 'Defer a module (repeatable)', collect, [])
+    .option(
+      '--plugin <specifier>',
+      'Plugin to bundle, replacing the plugins of the config file (repeatable)',
+      collect,
+      []
+    )
+    .option(
+      '--other-worker <name=bundle>',
+      "Bundle of another worker of the app, checked against the SDK worker's native libraries (repeatable)",
+      collect,
+      []
+    )
+    .option(
+      '--other-worker-root <name=folder>',
+      'Folder another worker was bundled from, when it is not the project root (repeatable)',
+      collect,
+      []
+    )
     .addOption(
       new Option(
         '--ios-engine <engine>',
@@ -54,6 +72,9 @@ export function registerBundleCommand(program: Command): void {
         language: 'javascript' | 'python'
         host: string[]
         defer: string[]
+        plugin: string[]
+        otherWorker: string[]
+        otherWorkerRoot: string[]
         iosEngine?: IosEngine
         install: boolean
         quiet?: boolean
@@ -62,6 +83,7 @@ export function registerBundleCommand(program: Command): void {
       }) => {
         try {
           const iosEngine = iosEngineFor(options.target, options.iosEngine)
+          const otherWorkers = otherWorkersFor(options.otherWorker, options.otherWorkerRoot)
           const { bundleSdk, HostPrebuildsInstallFailedError, HostPrebuildsInstallRefusedError } =
             await import('@/bundle-sdk/index')
           const bundleOptions = {
@@ -72,6 +94,8 @@ export function registerBundleCommand(program: Command): void {
             language: options.language,
             hosts: options.host.length > 0 ? options.host : undefined,
             defer: options.defer.length > 0 ? options.defer : undefined,
+            plugins: options.plugin.length > 0 ? options.plugin : undefined,
+            otherWorkers,
             iosEngine,
             quiet: options.quiet,
             verbose: options.verbose,

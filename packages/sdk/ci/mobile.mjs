@@ -128,6 +128,13 @@ function build(app, env) {
     )
   }
   if (!existsSync(app_)) throw new Error(`${app_} was not built`)
+  // A native library missing from the app fails on the device only when a model loads it.
+  if (app === 'js') {
+    run('node', ['scripts/check-mobile-artifact.mjs', ios ? 'ios' : 'android'], {
+      cwd: E2E,
+      env: e
+    })
+  }
   // A stub test package: the device runs the app, and the producer drives it from here.
   const tmp = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), 'sdk-mobile-'))
   const stub = join(tmp, 'stub')

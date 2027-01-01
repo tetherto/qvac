@@ -161,6 +161,13 @@ test('parakeetRuntimeConfigSchema: accepts the long-form window and context fram
   t.ok(parakeetLoadConfigSchema.safeParse({ longFormWindowFrames: 375 }).success)
 })
 
+test('parakeetRuntimeConfigSchema: accepts TranscribePsy 2 Clean Mode', (t) => {
+  t.is(parakeetRuntimeConfigSchema.parse({ cleanMode: true }).cleanMode, true)
+  t.is(parakeetLoadConfigSchema.parse({ cleanMode: false }).cleanMode, false)
+  t.absent(parakeetRuntimeConfigSchema.parse({}).cleanMode, 'off unless asked for')
+  t.absent(parakeetLoadConfigSchema.safeParse({ cleanMode: 'yes' }).success)
+})
+
 test('parakeetRuntimeConfigSchema: accepts the energy-VAD tuning controls', (t) => {
   const config = {
     streaming: true,

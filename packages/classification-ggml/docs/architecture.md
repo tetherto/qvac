@@ -1,6 +1,6 @@
 # Architecture — `@qvac/classification-ggml`
 
-The addon contains six independent `IModel` implementations:
+The addon exposes six models through `IModel`:
 - MobileNetV3-Small image classification;
 - MegaLoc image embeddings;
 - BridgeDepth stereo disparity;
@@ -41,11 +41,11 @@ flowchart TD
 ```
 
 Every model but MobileNet loads in `activate()`, which its JS `load()` awaits,
-keeping the event loop responsive while loading. Their native models live in
-`model-interface/<model>/` and share the ggml device selection in
-`model-interface/GgmlBackend.*`; MobileNet lives in
-`model-interface/mobilenet/`. Decoding and raw-input validation
-are shared, while preprocessing, graphs and weight buffers remain model-specific.
+keeping the event loop responsive while loading. The [pinned Fabric engine](../cmake/vision-source.json)
+provides all six models and their memory estimates.
+[`FabricModel`](../addon/src/addon/FabricModel.hpp) adapts the models to the
+SDK scheduler and translates engine errors into addon errors.
+`WorldGround3DAdapter` also forwards job admission and cancellation to Fabric.
 MobileNet returns label/confidence results; MegaLoc's typed output handler
 returns an L2-normalized `Float32Array(8448)`. Fabric schedules MegaLoc on the
 selected GPU or CPU, with CPU fallback for unsupported GPU operations.
@@ -59,8 +59,9 @@ WorldGround3D is the only model built from three GGUF files: the detector head
 (`modelPath`), the Qwen3.5 text model (`textModelPath`) and its vision
 projector (`mmprojPath`). The head's metadata carries the prompt strings and
 every constant of the checkpoint, and the three files carry the same bundle ID.
-`WorldGround3DModel` runs one image and one query per job, in
-`model-interface/worldground3d/`:
+Fabric's `WorldGround3DModel` runs one image and one query per job.
+The components below live in
+[Fabric's vision engine](https://github.com/tetherto/qvac-fabric/tree/394d618ec9a2aa38c666f5d361616b86717e3672/engines/vision/model-interface/worldground3d).
 
 ```mermaid
 flowchart LR
