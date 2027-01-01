@@ -40,6 +40,7 @@ import {
 } from '@/plugins/builtin/llamacpp-completion/generation-params'
 import { buildAutoCacheSaveHistory, normalizeCacheMessage, type CacheMessage } from '@/utils/index'
 import { hasInlineReasoning } from '@/utils/cache-normalize'
+import { stripThinkingOpener } from '@/utils/response-format'
 import { getEngineLogger } from '@/logging/index'
 import type { Logger } from '@/logging/types'
 import {
@@ -343,7 +344,8 @@ async function* processModelResponse(
       yield { logprobs: logprobs.shift()!.data }
     }
     yieldedOutputs++
-    const tokenStr = token as string
+    const atJsonStart = generationParams?.json_schema && accumulatedText === ''
+    const tokenStr = atJsonStart ? stripThinkingOpener(token as string) : (token as string)
     if (tokenStr.length > 0) {
       producedTokens = true
       emittedPieces++

@@ -20,3 +20,10 @@ export function getResponseFormatJsonSchema(responseFormat: ResponseFormat): str
       return JSON.stringify(responseFormat.jsonSchema.schema)
   }
 }
+
+// When the chat template ends the prompt inside a thinking block, the addon
+// repeats the block's opening tag as its first output. The JSON grammar covers
+// the whole reply, so the model can never close it. Gemma 4 has its own tag.
+export function stripThinkingOpener(text: string): string {
+  return text.replace(/^\s*(?:<think>|<\|channel>thought)\s*/i, '')
+}
