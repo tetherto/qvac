@@ -32,7 +32,9 @@ export function createExternalQvac(options: QvacExternalOptions = {}): QvacProvi
   const init: Parameters<typeof createOpenAICompatible>[0] = {
     name: 'qvac',
     baseURL,
-    headers
+    headers,
+    // Without it the transport sends `json_object` and drops the caller's schema.
+    supportsStructuredOutputs: true
   }
   if (options.fetch !== undefined) init.fetch = options.fetch
   const compatible = createOpenAICompatible(init)

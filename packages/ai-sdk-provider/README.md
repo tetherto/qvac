@@ -457,7 +457,8 @@ This package is a thin wrapper. Mechanically `createQvac({ baseURL })` is equiva
 createOpenAICompatible({
   name: 'qvac',
   baseURL,
-  apiKey: 'qvac'
+  apiKey: 'qvac',
+  supportsStructuredOutputs: true
 })
 ```
 
