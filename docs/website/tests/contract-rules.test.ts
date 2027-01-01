@@ -28,10 +28,17 @@ function write(name: string, content: string): void {
 
 const valuesFile = () => loadContract(contractDir).collection['values-in'].replace('<name>', 'demo')
 
-function collection(change: Record<string, unknown> = {}): void {
+/** The values of a collection. Without others, every interface and every language has its code. */
+function collection(change: { interfaces?: string[]; clients?: string[] } & Record<string, unknown> = {}): void {
+  const { interfaces = ['cli'], clients } = change
+  const entry = { adapter: 'typescript', entry: 'packages/demo/src/index.ts' }
+  const surface = [
+    ...interfaces.filter((name) => name !== 'api').map((name) => ({ id: name, interface: name, ...entry })),
+    ...(clients ?? []).map((client) => ({ id: client, interface: 'api', client, ...entry })),
+  ]
   write(
     valuesFile(),
-    JSON.stringify({ package: '@qvac/demo', kind: 'product', interfaces: ['cli'], path: '/demo', paths: [ROOT], lines: [], ...change }),
+    JSON.stringify({ package: '@qvac/demo', kind: 'product', interfaces, path: '/demo', paths: [ROOT], lines: [], surface, ...change }),
   )
 }
 
@@ -72,6 +79,18 @@ describe('a collection that meets the rules', () => {
   ])('reports nothing about %s', (_, prepare) => {
     prepare()
     expect(check()).toEqual([])
+  })
+})
+
+describe('the rules of a collection', () => {
+  it('reports each interface and each language without code', () => {
+    validSdk()
+    const entry = { id: 'js', adapter: 'typescript', entry: 'packages/demo/src/index.ts' }
+    const values = { interfaces: ['api'], inference: true, clients: ['js-ts', 'python'] }
+    collection({ ...values, surface: [{ ...entry, interface: 'api', client: 'js-ts' }] })
+    expect(check()).toMatchObject([{ rule: 'collection-surface', file: valuesFile(), message: expect.stringContaining('client: python') }])
+    collection({ ...values, surface: [entry] })
+    expect(check().map(({ message }) => message.match(/has (\S+ \S+),/)?.[1])).toEqual(['client: js-ts', 'client: python', 'interface: api'])
   })
 })
 

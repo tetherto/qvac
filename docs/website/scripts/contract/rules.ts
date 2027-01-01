@@ -269,10 +269,34 @@ function sectionSizes({ pages, value }: Input): Found[] {
   )
 }
 
+/**
+ * Every interface and every language has code to generate its reference from.
+ * What an entry covers is each field that takes its value from a list of the
+ * collection.
+ */
+function coveredInterfaces({ contract, collection }: Input): Found[] {
+  const list = (field: string) => (collection.values[field] ?? []) as unknown[]
+  const entries = list('surface') as Record<string, unknown>[]
+  return Object.entries(contract.collection.fields.surface.fields ?? {}).flatMap(([field, { 'values-from': from }]) =>
+    from === undefined
+      ? []
+      : list(from.replace(/^collection\./, ''))
+          .filter((value) => !entries.some((entry) => entry[field] === value))
+          .map((value) => ({
+            file: collection.file,
+            line: 1,
+            message: `No entry of "surface" has ${field}: ${value}, so its reference cannot be generated.`,
+          })),
+  )
+}
+
 type Check = (input: Input) => Found[]
 
 /** By entity and name, as in the files of the contract. */
-const CHECKS: Readonly<Record<'page' | 'section', Readonly<Record<string, Check>>>> = {
+const CHECKS: Readonly<Record<'collection' | 'page' | 'section', Readonly<Record<string, Check>>>> = {
+  collection: {
+    surface: coveredInterfaces,
+  },
   page: {
     type: (input) => frontmatterProblems(input, (field) => field === TYPE_FIELD),
     required: requiredPages,
@@ -302,7 +326,7 @@ interface ActiveRule extends Rule {
 
 /** The rules of the contract, each one with its check. One without the other is an error. */
 function activeRules(contract: Contract): ActiveRule[] {
-  return (['page', 'section'] as const).flatMap((entity) => {
+  return (['collection', 'page', 'section'] as const).flatMap((entity) => {
     const rules = contract[entity].rules
     const problems: string[] = []
     for (const name of new Set([...Object.keys(rules), ...Object.keys(CHECKS[entity])])) {

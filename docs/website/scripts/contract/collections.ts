@@ -49,6 +49,14 @@ function typeProblem(field: Field, value: unknown): string | null {
       return typeof value === 'boolean' ? null : 'must be true or false'
     case 'list':
       return Array.isArray(value) ? null : 'must be a list'
+    case 'objects':
+      return Array.isArray(value) && value.every((item) => item !== null && typeof item === 'object' && !Array.isArray(item))
+        ? null
+        : 'must be a list of objects'
+    case 'map':
+      return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((item) => typeof item === 'string')
+        ? null
+        : 'must be names, each one with a text'
     case 'condition':
       return typeof value === 'object' ? null : 'must be a condition'
   }
@@ -74,7 +82,7 @@ export interface ValueProblem {
 export type ValuesFrom = (source: string) => readonly string[]
 
 /** Compares declared values with the fields of an entity. */
-export function compareValues(entity: Entity, values: Values, valuesFrom?: ValuesFrom): ValueProblem[] {
+export function compareValues(entity: Pick<Entity, 'fields'>, values: Values, valuesFrom?: ValuesFrom): ValueProblem[] {
   const problems: ValueProblem[] = []
   const report = (field: string, problem: string) => problems.push({ field, problem })
   for (const name of Object.keys(values)) {
@@ -95,6 +103,18 @@ export function compareValues(entity: Entity, values: Values, valuesFrom?: Value
     const accepted = field.values ? Object.keys(field.values) : source && valuesFrom ? valuesFrom(source) : null
     const wrongType = typeProblem(field, value)
     if (wrongType) report(name, wrongType)
+    else if (field.fields) {
+      // An object can take its values from the collection that it is in.
+      const inside: ValuesFrom = (from) => {
+        const list = values[from.replace(/^collection\./, '')]
+        return Array.isArray(list) ? list.map(String) : []
+      }
+      ;(value as Values[]).forEach((item, index) => {
+        for (const found of compareValues({ fields: field.fields ?? {} }, item, inside)) {
+          report(`${name}.${index}.${found.field}`, found.problem)
+        }
+      })
+    }
     else if (accepted) for (const problem of acceptedProblems(accepted, value)) report(name, problem)
   }
   return problems

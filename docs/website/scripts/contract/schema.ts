@@ -34,25 +34,38 @@ export function holds(condition: Condition, values: Values): boolean {
   return Array.isArray(actual) ? actual.includes(expected) : actual === expected
 }
 
-const fieldSchema = z
+export interface Field {
+  description: string
+  /** `objects` is a list of objects, described in `fields`. `map` is names with a text. */
+  type: 'text' | 'number' | 'boolean' | 'list' | 'one-of' | 'condition' | 'objects' | 'map'
+  /** The accepted values, each one with its description. */
+  values?: Record<string, string>
+  /** Where the accepted values are, when they are not written here. */
+  'values-from'?: string
+  required: boolean
+  default?: string | number | boolean
+  when?: Condition
+  /** The fields of each object of the list. */
+  fields?: Record<string, Field>
+}
+
+const fieldSchema: z.ZodType<Field> = z
   .object({
     description: text,
-    type: z.enum(['text', 'number', 'boolean', 'list', 'one-of', 'condition']),
-    /** The accepted values, each one with its description. */
+    type: z.enum(['text', 'number', 'boolean', 'list', 'one-of', 'condition', 'objects', 'map']),
     values: z.record(z.string(), text).optional(),
-    /** Where the accepted values are, when they are not written here. */
     'values-from': text.optional(),
     required: z.boolean(),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
     when: conditionSchema.optional(),
+    fields: z.lazy(() => z.record(z.string(), fieldSchema)).optional(),
   })
   .strict()
+  .refine((field) => (field.type === 'objects') === Boolean(field.fields), 'only a field of type objects has `fields`, and it needs them')
   .refine(
     (field) => field.type !== 'one-of' || Boolean(field.values) !== Boolean(field['values-from']),
     'a field of type one-of has either `values` or `values-from`',
   )
-
-export type Field = z.infer<typeof fieldSchema>
 
 const ruleSchema = z
   .object({
