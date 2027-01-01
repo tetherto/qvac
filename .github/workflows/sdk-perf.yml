@@ -486,7 +486,7 @@ jobs:
   notify-on-failure:
     name: Open or update tracking issue
     # A failed calibration too: the night's A/A would be lost, and floors expire with the history after 90 days.
-    needs: [perf, calibrate]
+    needs: [platforms, perf, calibrate]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -506,5 +506,6 @@ jobs:
       - uses: tetherto/qvac-actions/github-script@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         env:
           SUMMARIES: summaries
+          DESKTOP_PLATFORMS: ${{ needs.platforms.outputs.desktop }}
         with:
           script: await require('./scripts/ci/sdk-perf-notify.cjs')({ github, context, core })
