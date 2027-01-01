@@ -17,9 +17,10 @@ export function getNextCommandId(): number {
  */
 export function createWorkerRpc(
   stream: ConstructorParameters<typeof RPC>[0],
-  onRequest: (req: RPC.IncomingRequest) => void | Promise<void>
+  onRequest: (req: RPC.IncomingRequest) => void | Promise<void>,
+  options?: ConstructorParameters<typeof RPC>[2]
 ): RPC {
-  return new RPC(stream, onRequest)
+  return new RPC(stream, onRequest, options)
 }
 
 /**

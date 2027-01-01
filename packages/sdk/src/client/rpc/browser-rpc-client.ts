@@ -20,6 +20,7 @@ import {
   WorkerStartupError
 } from '@/utils/errors-client'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
+import { WORKER_RPC_OPTIONS } from '@/utils/worker-rpc-options'
 import { sanitizePathComponent } from '@/utils/path-sanitize'
 import type { BrowserFiles } from '@/client/rpc/browser-files'
 import {
@@ -148,7 +149,11 @@ async function ensureRPC(): Promise<RPC> {
     worker.addEventListener('error', fail)
     worker.addEventListener('messageerror', fail)
 
-    const rpc = new RPC(createWorkerPortStream(portUntilClose(worker)), () => {})
+    const rpc = new RPC(
+      createWorkerPortStream(portUntilClose(worker)),
+      () => {},
+      WORKER_RPC_OPTIONS
+    )
     const deadline = startDeadline(DEFAULT_WORKER_START_TIMEOUT_MS)
     try {
       await Promise.race([

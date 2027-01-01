@@ -5,6 +5,7 @@ import { registerPlugins } from '@qvac/inference/plugins'
 import { llmPlugin } from '@qvac/inference/llamacpp-completion/plugin'
 import { getServerLogger } from '@/logging'
 import { createWorkerPortStream, type WorkerPort } from '@/utils/worker-port-stream'
+import { WORKER_RPC_OPTIONS } from '@/utils/worker-rpc-options'
 import { mountBrowserFileGroup } from '@/worker/browser-file-mount'
 import { browserControlMessageSchema, type BrowserControlResult } from '@/schemas/browser-control'
 
@@ -61,5 +62,5 @@ port.addEventListener('message', (event) => {
 
 await runtimeReady
 registerPlugins([llmPlugin])
-createWorkerRpc(ipc, handleRequest)
+createWorkerRpc(ipc, handleRequest, WORKER_RPC_OPTIONS)
 getServerLogger().info('Browser worker ready')
