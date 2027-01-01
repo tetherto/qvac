@@ -2,7 +2,7 @@
 
 Each LLM family writes tool calls, and often its reasoning, in its own markup:
 Hermes `<tool_call>` JSON, Harmony channels, DeepSeek DSML, Inkling content
-blocks, GLM key/value pairs, LFM2 Pythonic lists. The engine parses a completion with one dialect,
+blocks, GLM key/value pairs, Muse Glimmer addressed messages, LFM2 Pythonic lists. The engine parses a completion with one dialect,
 chosen when the model loads.
 
 ## How a model gets its dialect

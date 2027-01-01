@@ -770,10 +770,43 @@ private func inklingAnswer(_ raw: String) -> String {
     return answer + text.substring(from: end)
 }
 
-/// The assistant text that keys the next turn's cache: a raw Inkling turn's
-/// answer, without think blocks, trimmed.
+private let glimmerTurn = try! NSRegularExpression(
+    pattern: #"^\s*(?:<\|start\|>assistant )?to=[^<\n]{1,256}<\|message\|>"#)
+
+// The messages of a raw Muse Glimmer turn, each addressed to a recipient. The same
+// expression as the JS SDK's normalizeAssistantCacheContent.
+private let glimmerMessage = try! NSRegularExpression(
+    pattern: #"(?:^\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>([\s\S]*?)"#
+        + #"(?:<\|eom\|>(?:<\|start\|>[^<\n]*\z)?|(?=<\|start\|>assistant to=)|\z)"#)
+
+private func isGlimmerTurn(_ raw: String) -> Bool {
+    glimmerTurn.firstMatch(in: raw, range: NSRange(location: 0, length: (raw as NSString).length)) != nil
+}
+
+private func glimmerAnswer(_ raw: String) -> String {
+    let text = raw as NSString
+    var answer = ""
+    var end = 0
+    for match in glimmerMessage.matches(in: raw, range: NSRange(location: 0, length: text.length)) {
+        answer += text.substring(with: NSRange(location: end, length: match.range.location - end))
+        let body = text.substring(with: match.range(at: 2))
+        if text.substring(with: match.range(at: 1)) != "self", !body.hasPrefix("<atem:function_calls>") {
+            answer += body
+        }
+        end = match.range.location + match.range.length
+    }
+    return answer + text.substring(from: end)
+}
+
+/// The assistant text that keys the next turn's cache: a raw Inkling or
+/// Glimmer turn's answer, without think blocks, trimmed.
 func cacheableContent(_ raw: String) -> String {
-    let text = raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage) ? inklingAnswer(raw) : raw
+    let text: String
+    if raw.drop(while: \.isWhitespace).hasPrefix(inklingMessage) {
+        text = inklingAnswer(raw)
+    } else {
+        text = isGlimmerTurn(raw) ? glimmerAnswer(raw) : raw
+    }
     return text.replacingOccurrences(of: "<think>[\\s\\S]*?</think>", with: "", options: [.regularExpression, .caseInsensitive])
         .replacingOccurrences(of: "<think>[\\s\\S]*$", with: "", options: [.regularExpression, .caseInsensitive])
         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -788,7 +821,7 @@ private let closedThinkBody = try! NSRegularExpression(
 private let leadingThink = try! NSRegularExpression(
     pattern: #"^(?:\s*<think>[\s\S]*?(?:</think>|\z))+"#, options: [.caseInsensitive])
 
-// The bodies of a raw turn's think (or Inkling thinking) blocks, in order, by the
+// The bodies of a raw turn's think blocks (or Inkling or Glimmer reasoning), in order, by the
 // JS SDK's rules. `closedOnly` leaves out an unclosed trailing block.
 func assistantReasoning(_ raw: String, closedOnly: Bool = false) -> String {
     let text = raw as NSString
@@ -800,6 +833,11 @@ func assistantReasoning(_ raw: String, closedOnly: Bool = false) -> String {
             if kind.location != NSNotFound, text.substring(with: kind) == "thinking" {
                 bodies.append(text.substring(with: match.range(at: 2)))
             }
+        }
+    } else if isGlimmerTurn(raw) {
+        for match in glimmerMessage.matches(in: raw, range: range)
+        where text.substring(with: match.range(at: 1)) == "self" {
+            bodies.append(text.substring(with: match.range(at: 2)))
         }
     } else {
         let head = leadingThink.firstMatch(in: raw, range: range).map { text.substring(with: $0.range) } ?? ""

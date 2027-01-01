@@ -13,7 +13,8 @@ export const TOOL_DIALECTS = [
   'gemma4',
   'dsml',
   'inkling',
-  'glm'
+  'glm',
+  'glimmer'
 ] as const
 export type ToolDialect = (typeof TOOL_DIALECTS)[number]
 

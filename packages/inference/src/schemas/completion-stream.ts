@@ -22,6 +22,7 @@ export { completionStatsSchema, type CompletionStats } from '@/schemas/completio
  * - `"dsml"`:     `<｜DSML｜tool_calls><｜DSML｜invoke name="NAME"><｜DSML｜parameter name="KEY" string="true">VALUE</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>`
  *                 (DeepSeek Markup Language, emitted by DeepSeek V3.2 / V4; V4.1 writes `<｜DSML｜ calls>` and `<｜DSML｜ invoke …>`)
  * - `"inkling"`:  `<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Tokyo"}}<|end_message|>`
+ * - `"glimmer"`:  ` to=get_weather<|message|><atem:function_calls><atem:invoke name="get_weather"><atem:parameter name="city">Tokyo</atem:parameter></atem:invoke></atem:function_calls>` (Muse Glimmer)
  * - `"glm"`:      `<tool_call>get_weather<arg_key>city</arg_key><arg_value>Tokyo</arg_value></tool_call>` (GLM 4.5+)
  */
 export const toolDialectSchema = z.enum([
@@ -33,7 +34,8 @@ export const toolDialectSchema = z.enum([
   'gemma4',
   'dsml',
   'inkling',
-  'glm'
+  'glm',
+  'glimmer'
 ])
 
 /**

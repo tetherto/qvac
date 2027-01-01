@@ -52,6 +52,15 @@ If nothing is detected on localhost, the command prompts to install `aedes` + `w
 keeps an embedded broker alive while tests are running. Bring your own broker if you prefer — just expose
 `ws://...:8080` and `mqtt://...:1883`.
 
+**Muse Glimmer (local only).** The `glimmer-` tests exist only when `QVAC_E2E_GLIMMER_MODEL` names a GGUF, as
+a URL or an absolute path, because the model is not in the catalog yet. Without it they are not in the test
+list, so CI does not run them. They use about 16 GB of memory with this file:
+
+```bash
+QVAC_E2E_GLIMMER_MODEL=https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/main/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf \
+  npx qvac-test run:local:desktop --filter glimmer-
+```
+
 **Common flags.** All `run:local:*` commands accept `--filter`, `--suite`, `--exclude-suite`,
 `--include`, `--runId`. `--suite`, `--exclude-suite` and `--filter` narrow each other;
 `--include` takes exact testIds and adds them on top, so it is how you run a suite plus a

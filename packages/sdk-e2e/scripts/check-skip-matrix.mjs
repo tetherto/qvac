@@ -17,6 +17,9 @@ if (!fs.existsSync(catalogPath)) {
   process.exit(1)
 }
 
+// The recorded matrix must not depend on a local-only model.
+delete process.env['QVAC_E2E_GLIMMER_MODEL']
+
 // `pathToFileURL`, not string concatenation: an absolute Windows path is `C:\...`, which neither
 // `file://` nor the ESM loader accepts as written.
 const { tests } = await import(pathToFileURL(catalogPath).href)

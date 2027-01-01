@@ -95,7 +95,7 @@ function coerceBySchemaType(raw: string, type: string, lenient: boolean): unknow
 }
 
 // A string keeps its whitespace: the template adds none around a value.
-function coerceArgValue(raw: string, schema: unknown): unknown {
+export function coerceArgValue(raw: string, schema: unknown): unknown {
   if (raw.trim() === 'null' && parameterAllowsNull(schema)) return null
   const types = parameterTypes(schema)
   const lenient = !types.includes('string')

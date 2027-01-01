@@ -183,7 +183,7 @@ export type CompletionFinal = {
    */
   cacheableAssistantContent?: string
   /**
-   * The reasoning this turn produced before its answer. `<think>` and Inkling
+   * The reasoning this turn produced before its answer. `<think>`, Inkling and Glimmer
    * blocks are read from `raw.fullText` whether or not `captureThinking` is
    * on; other formats (Harmony, Gemma 4) need `captureThinking`. Push it back as
    * the assistant history turn's `reasoning`, next to

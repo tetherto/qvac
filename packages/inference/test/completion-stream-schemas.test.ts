@@ -64,11 +64,12 @@ test('generationParamsSchema: rejects remove_thinking_from_context', (t) => {
   t.is(generationParamsSchema.safeParse({ remove_thinking_from_context: true }).success, false)
 })
 
-test('toolDialectSchema: accepts qwen35, gemma4, dsml and inkling', (t) => {
+test('toolDialectSchema: accepts qwen35, gemma4, dsml, inkling and glimmer', (t) => {
   t.is(toolDialectSchema.safeParse('qwen35').success, true)
   t.is(toolDialectSchema.safeParse('gemma4').success, true)
   t.is(toolDialectSchema.safeParse('dsml').success, true)
   t.is(toolDialectSchema.safeParse('inkling').success, true)
+  t.is(toolDialectSchema.safeParse('glimmer').success, true)
 })
 
 test('toolDialectSchema: rejects unknown dialects', (t) => {

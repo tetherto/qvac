@@ -1,5 +1,8 @@
 import type { ResourceTable } from './resource-table-types.js'
 
+/** A Muse Glimmer GGUF for the local-only `glimmer-` tests; see `glimmer-tests.ts`. */
+export const GLIMMER_MODEL_SRC = process.env['QVAC_E2E_GLIMMER_MODEL']
+
 /** The resource table, as data. */
 export const RESOURCE_TABLE: ResourceTable = {
   llm: {
@@ -220,6 +223,15 @@ export const RESOURCE_TABLE: ResourceTable = {
     type: 'llamacpp-completion',
     config: { ctxSize: 4096, tools: true }
   },
+
+  ...(GLIMMER_MODEL_SRC && {
+    'llm-glimmer': {
+      on: ['desktop'],
+      modelSrc: GLIMMER_MODEL_SRC,
+      type: 'llamacpp-completion',
+      config: { ctxSize: 8192, tools: true }
+    }
+  }),
 
   ocr: {
     constant: { $const: 'OCR_LATIN' },

@@ -52,14 +52,36 @@ def _inkling_answer(raw: str) -> str:
     return _INKLING_MARKUP_RE.sub(keep, raw)
 
 
+_GLIMMER_TURN_RE = re.compile(
+    r"\s*(?:<\|start\|>assistant )?to=[^<\n]{1,256}<\|message\|>"
+)
+_GLIMMER_MESSAGE_RE = re.compile(
+    r"(?:\A\s*|<\|start\|>assistant )to=([^<\n]{1,256})<\|message\|>(.*?)"
+    r"(?:<\|eom\|>(?:<\|start\|>[^<\n]*\Z)?|(?=<\|start\|>assistant to=)|\Z)",
+    re.DOTALL,
+)
+
+
+def _glimmer_answer(raw: str) -> str:
+    def keep(match: re.Match[str]) -> str:
+        body = match.group(2)
+        if match.group(1) == "self" or body.startswith("<atem:function_calls>"):
+            return ""
+        return body
+
+    return _GLIMMER_MESSAGE_RE.sub(keep, raw)
+
+
 def normalize_assistant_cache_content(content: str) -> str:
     """Canonicalize assistant text for the auto-cache key -- reduce a raw
-    Inkling turn to its answer, strip paired and unclosed-trailing think
+    Inkling or Glimmer turn to its answer, strip paired and unclosed-trailing think
     blocks, then trim. Byte-for-byte the same rules as
     utils/cache-normalize.ts, so pushing this string back into `history`
     keeps hitting the server's cache."""
     if content.lstrip().startswith(_INKLING_MESSAGE):
         content = _inkling_answer(content)
+    elif _GLIMMER_TURN_RE.match(content):
+        content = _glimmer_answer(content)
     content = _THINK_BLOCK_RE.sub("", content)
     content = _UNCLOSED_TRAILING_THINK_RE.sub("", content)
     return content.strip()
@@ -76,7 +98,7 @@ _CHANNEL_THINKING_OPENERS = ("<|channel>thought", "<|channel|>analysis<|message|
 
 def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
     """The reasoning of a raw assistant turn: the bodies of its think blocks
-    (or Inkling thinking blocks), in order. Same rules as
+    (or Inkling or Glimmer reasoning), in order. Same rules as
     utils/cache-normalize.ts. Send it back as the history turn's `reasoning`;
     it never changes the auto-cache key. `closed_only` leaves out an unclosed
     trailing block, which can hold tool calls or the promoted answer."""
@@ -85,6 +107,12 @@ def extract_assistant_reasoning(content: str, closed_only: bool = False) -> str:
             m.group(2)
             for m in _INKLING_MARKUP_RE.finditer(content)
             if m.group(1) == "thinking" and m.group(2)
+        ]
+    elif _GLIMMER_TURN_RE.match(content):
+        bodies = [
+            m.group(2)
+            for m in _GLIMMER_MESSAGE_RE.finditer(content)
+            if m.group(1) == "self"
         ]
     else:
         pattern = _CLOSED_THINK_BODY_RE if closed_only else _THINK_BODY_RE
