@@ -170,7 +170,7 @@ export interface GenerationParams {
   frequencyPenalty?: number
   presencePenalty?: number
   repeatPenalty?: number
-  reasoningBudget?: -1 | 0
+  reasoningBudget?: number
   reasoningEffort?: ReasoningEffort
   /** `auto` | `none` | `required` | a declared tool's name. */
   toolChoice?: string
@@ -502,6 +502,9 @@ export function extractStopSequences(
   return sequences.length > 0 ? sequences : undefined
 }
 
+// Mirrors the llm-llamacpp addon's int32 upper bound for `reasoningBudget`.
+const REASONING_BUDGET_MAX = 2147483647
+
 export function extractGenerationParams(
   body: Record<string, unknown>,
   altTokenField?: string,
@@ -511,6 +514,7 @@ export function extractGenerationParams(
 
   if (typeof body['temperature'] === 'number') params.temperature = body['temperature']
   if (typeof body['top_p'] === 'number') params.topP = body['top_p']
+  if (typeof body['top_k'] === 'number') params.topK = body['top_k']
   if (typeof body['seed'] === 'number') params.seed = body['seed']
   if (typeof body['frequency_penalty'] === 'number') {
     params.frequencyPenalty = body['frequency_penalty']
@@ -524,16 +528,22 @@ export function extractGenerationParams(
     params.predict = body[altTokenField] as number
   }
 
-  if (typeof body['reasoning_budget'] === 'boolean') {
-    params.reasoningBudget = body['reasoning_budget'] ? -1 : 0
-  } else if (body['reasoning_budget'] === -1 || body['reasoning_budget'] === 0) {
-    params.reasoningBudget = body['reasoning_budget']
+  const reasoningBudget = body['reasoning_budget']
+  if (typeof reasoningBudget === 'boolean') {
+    params.reasoningBudget = reasoningBudget ? -1 : 0
+  } else if (
+    typeof reasoningBudget === 'number' &&
+    Number.isInteger(reasoningBudget) &&
+    reasoningBudget >= -1 &&
+    reasoningBudget <= REASONING_BUDGET_MAX
+  ) {
+    params.reasoningBudget = reasoningBudget
   }
 
   // Reject a request that turns reasoning off and also sets a level. Checking
   // here lets a batch error name the prompt that caused it.
   if (effort === 'none') {
-    if (params.reasoningBudget === -1) {
+    if (params.reasoningBudget !== undefined && params.reasoningBudget !== 0) {
       throw new InvalidReasoningEffortError(
         '"reasoning_effort" "none" turns reasoning off, but "reasoning_budget" turns it on.'
       )

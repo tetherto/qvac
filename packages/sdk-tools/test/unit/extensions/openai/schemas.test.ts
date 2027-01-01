@@ -658,6 +658,12 @@ describe('extractGenerationParams (chat semantics)', () => {
     assert.equal(params.topP, 0.9)
   })
 
+  it('extracts top_k', () => {
+    assert.equal(extractChat({ top_k: 0 })!.topK, 0)
+    assert.equal(extractChat({ top_k: 1 })!.topK, 1)
+    assert.equal(extractChat({ top_k: 1000 })!.topK, 1000)
+  })
+
   it('extracts seed', () => {
     const params = extractChat({ seed: 42 })
     assert.ok(params)
@@ -687,6 +693,7 @@ describe('extractGenerationParams (chat semantics)', () => {
     const params = extractChat({
       temperature: 0.0,
       top_p: 0.95,
+      top_k: 40,
       seed: 123,
       max_tokens: 256,
       frequency_penalty: 0.2,
@@ -695,6 +702,7 @@ describe('extractGenerationParams (chat semantics)', () => {
     assert.ok(params)
     assert.equal(params.temperature, 0.0)
     assert.equal(params.topP, 0.95)
+    assert.equal(params.topK, 40)
     assert.equal(params.seed, 123)
     assert.equal(params.predict, 256)
     assert.equal(params.frequencyPenalty, 0.2)
@@ -716,15 +724,19 @@ describe('extractGenerationParams (chat semantics)', () => {
   it('extracts SDK-native numeric reasoning_budget', () => {
     assert.equal(extractChat({ reasoning_budget: -1 })!.reasoningBudget, -1)
     assert.equal(extractChat({ reasoning_budget: 0 })!.reasoningBudget, 0)
+    assert.equal(extractChat({ reasoning_budget: 1 })!.reasoningBudget, 1)
+    assert.equal(extractChat({ reasoning_budget: 64 })!.reasoningBudget, 64)
+    assert.equal(extractChat({ reasoning_budget: 2147483647 })!.reasoningBudget, 2147483647)
   })
 
   it('ignores unsupported numeric reasoning_budget values', () => {
-    const params = extractChat({ reasoning_budget: 1 })
-    assert.equal(params, undefined)
+    for (const budget of [-2, 1.5, 2147483648, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.equal(extractChat({ reasoning_budget: budget }), undefined)
+    }
   })
 
   it('ignores non-number values', () => {
-    const params = extractChat({ temperature: 'hot', max_tokens: '100' })
+    const params = extractChat({ temperature: 'hot', top_k: '40', max_tokens: '100' })
     assert.equal(params, undefined)
   })
 
@@ -765,7 +777,7 @@ describe('chat reasoning_effort', () => {
   })
 
   it('rejects none with reasoning turned on', () => {
-    for (const budget of [true, -1]) {
+    for (const budget of [true, -1, 1, 64]) {
       const request = chatCompletionsBody.parse({
         ...body,
         reasoning_effort: 'none',
@@ -773,6 +785,18 @@ describe('chat reasoning_effort', () => {
       })
       assert.throws(() => toSdkChatArgs(request), InvalidReasoningEffortError)
     }
+  })
+
+  it('forwards a level alongside a positive reasoning_budget cap', () => {
+    const request = chatCompletionsBody.parse({
+      ...body,
+      reasoning_effort: 'low',
+      reasoning_budget: 64
+    })
+    assert.deepEqual(toSdkChatArgs(request).generationParams, {
+      reasoningEffort: 'low',
+      reasoningBudget: 64
+    })
   })
 
   it('rejects a level with reasoning turned off', () => {
