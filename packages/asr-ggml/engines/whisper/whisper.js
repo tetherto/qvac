@@ -84,6 +84,7 @@ class WhisperInterface {
     _sourceByteFormat;
     _handle;
     _pendingStreamTeardown;
+    _destroying = null;
     constructor(binding, configurationParams, outputCb, transitionCb = null) {
         this._binding = binding;
         this._outputCb = outputCb;
@@ -362,7 +363,17 @@ class WhisperInterface {
             });
         }
     }
-    async destroyInstance() {
+    /**
+     * Overlapping calls share one destroy: the browser binding's finishes
+     * asynchronously, and the handle must reach it once.
+     */
+    destroyInstance() {
+        this._destroying ??= this._destroyInstance().finally(() => {
+            this._destroying = null;
+        });
+        return this._destroying;
+    }
+    async _destroyInstance() {
         if (this._handle === null)
             return;
         try {

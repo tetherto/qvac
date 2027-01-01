@@ -184,6 +184,7 @@ export class WhisperInterface {
   _sourceByteFormat: ByteFormat;
   _handle: NativeHandle | null;
   _pendingStreamTeardown: StreamingTeardown | null;
+  private _destroying: Promise<void> | null = null;
 
   constructor(
     binding: WhisperBinding,
@@ -522,7 +523,18 @@ export class WhisperInterface {
     }
   }
 
-  async destroyInstance(): Promise<void> {
+  /**
+   * Overlapping calls share one destroy: the browser binding's finishes
+   * asynchronously, and the handle must reach it once.
+   */
+  destroyInstance(): Promise<void> {
+    this._destroying ??= this._destroyInstance().finally(() => {
+      this._destroying = null;
+    });
+    return this._destroying;
+  }
+
+  private async _destroyInstance(): Promise<void> {
     if (this._handle === null) return;
 
     try {

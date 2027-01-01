@@ -754,7 +754,8 @@ void ParakeetModel::warmup() {
 void ParakeetModel::throwIfCancelled() const {
   const auto active = activeGeneration_.load(std::memory_order_relaxed);
   const auto cancel = cancelGeneration_.load(std::memory_order_relaxed);
-  if (active != 0 && cancel >= active) {
+  if (active != 0 &&
+      (cancel >= active || (cancelRequestedHook_ && cancelRequestedHook_()))) {
     // The framework has no OperationCanceled code, so raise InternalError
     // with ERR_JOB_CANCELLED text that isCancellationError() recognises.
     throw qvac_errors::StatusError(
@@ -1467,11 +1468,15 @@ ParakeetModel::Output ParakeetModel::process(
 }
 
 std::any ParakeetModel::process(const std::any& input) {
-  AnyInput modelInput;
+  // Read in place: a whole recording is large, so it is not copied out of the
+  // std::any.
+  const Input* samples = nullptr;
+  bool includeSpeakerProbabilities = false;
   if (const auto* anyInput = std::any_cast<AnyInput>(&input)) {
-    modelInput = *anyInput;
+    samples = &anyInput->input;
+    includeSpeakerProbabilities = anyInput->includeSpeakerProbabilities;
   } else if (const auto* inputVector = std::any_cast<Input>(&input)) {
-    modelInput.input = *inputVector;
+    samples = inputVector;
   } else {
     throw std::invalid_argument(
         std::string("Invalid input type for ParakeetModel::process: ") +
@@ -1483,7 +1488,7 @@ std::any ParakeetModel::process(const std::any& input) {
   reset();
   activeGeneration_.store(generation, std::memory_order_relaxed);
   try {
-    processInput(modelInput.input, modelInput.includeSpeakerProbabilities);
+    processInput(*samples, includeSpeakerProbabilities);
   } catch (...) {
     activeGeneration_.store(0, std::memory_order_relaxed);
     throw;

@@ -233,6 +233,11 @@ copyFileSync(
   join(speech, 'engines/speech/third_party/whisper.cpp/LICENSE'),
   join(licenses, 'whisper-cpp.txt')
 )
+copyFileSync(join(speech, 'engines/speech/parakeet/LICENSE'), join(licenses, 'parakeet-cpp.txt'))
+copyFileSync(
+  join(speech, 'engines/speech/parakeet/NOTICE'),
+  join(licenses, 'parakeet-cpp-notice.txt')
+)
 copyFileSync(join(dawn, 'emdawnwebgpu_pkg/webgpu/src/LICENSE'), join(licenses, 'dawn-webgpu.txt'))
 copyFileSync(
   join(dawn, 'emdawnwebgpu_pkg/webgpu_cpp/LICENSE'),

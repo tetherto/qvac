@@ -147,14 +147,14 @@ export interface ParakeetBinding {
     stateCallback: ParakeetStateCallback | null,
   ): object;
   loadWeights(handle: object | null, weightsData: WeightData): Promise<boolean>;
-  activate(handle: object | null): void;
+  activate(handle: object | null): Promise<void> | void;
   getBackendInfo(handle: object): BackendInfo | null;
   runJob(
     handle: object | null,
     data: { type: "audio"; input: Float32Array } | Record<string, unknown>,
   ): boolean;
   cancel(handle: object | null): Promise<void>;
-  destroyInstance(handle: object): void;
+  destroyInstance(handle: object): Promise<void> | void;
   startStreaming(handle: object | null, config: StreamingConfig): void;
   appendStreamingAudio(
     handle: object | null,
@@ -209,6 +209,7 @@ export class ParakeetInterface {
   private _onStreamEndComplete: (() => void) | null;
   private _endStreamingInFlight: Promise<void> | null;
   private _bufferedAudio: Float32Array[];
+  private _destroying: Promise<void> | null = null;
   private _bufferedBytes: number;
   private _config: ParakeetConfigurationParams;
 
@@ -393,19 +394,17 @@ export class ParakeetInterface {
     }
   }
 
-  activate(): Promise<void> {
+  async activate(): Promise<void> {
     try {
-      this._binding.activate(this._handle);
+      // The browser binding loads asynchronously.
+      await this._binding.activate(this._handle);
       this._setState(state.LISTENING);
-      return Promise.resolve();
     } catch (error) {
       const normalized = normalizeError(error);
-      return Promise.reject(
-        createParakeetError(
-          ERR_CODES.FAILED_TO_ACTIVATE,
-          normalized.message,
-          error,
-        ),
+      throw createParakeetError(
+        ERR_CODES.FAILED_TO_ACTIVATE,
+        normalized.message,
+        error,
       );
     }
   }
@@ -632,7 +631,18 @@ export class ParakeetInterface {
     await this.destroyInstance();
   }
 
-  async destroyInstance(): Promise<void> {
+  /**
+   * Overlapping calls share one destroy: the binding's may finish
+   * asynchronously, and the handle must reach it once.
+   */
+  destroyInstance(): Promise<void> {
+    this._destroying ??= this._destroyInstance().finally(() => {
+      this._destroying = null;
+    });
+    return this._destroying;
+  }
+
+  private async _destroyInstance(): Promise<void> {
     try {
       if (this._handle === null) return;
       if (this._activeJobId !== null) {
@@ -640,7 +650,7 @@ export class ParakeetInterface {
           await this._binding.cancel(this._handle);
         } catch {}
       }
-      this._binding.destroyInstance(this._handle);
+      await this._binding.destroyInstance(this._handle);
       this._handle = null;
       this._activeJobId = null;
       this._resolveStreamEndWaiter();
