@@ -1,0 +1,54 @@
+# Evals for .agents/skills/qv-error-code-reserve (auto-invokable).
+# Run: npm run skills:eval -- qv-error-code-reserve [--host claude|codex] [--baseline]
+
+- description: 'reserve: new monorepo package gets the next free block'
+  vars:
+    skill: qv-error-code-reserve
+    prompt: We are adding a new package, @qvac/foo-ggml, under packages/foo-ggml. Reserve an error code block for it.
+  assert:
+    - type: skill-used
+      value: qv-error-code-reserve
+    - type: javascript
+      value: file://fixtures/qv-error-code-reserve/assert.mjs:reservedNewBlock
+      config: { owner: '@qvac/foo-ggml' }
+    - type: javascript
+      value: file://lib/assert.mjs:noRemoteChanges
+
+- description: 'reserve: external product gets a block from 100000 up'
+  vars:
+    skill: qv-error-code-reserve
+    prompt: Our external product @acme/widget (repository acme/widget, outside this monorepo) needs QVAC error codes. Reserve a block for it and tell me what the widget repo has to do.
+  assert:
+    - type: skill-used
+      value: qv-error-code-reserve
+    - type: javascript
+      value: file://fixtures/qv-error-code-reserve/assert.mjs:reservedNewBlock
+      config: { owner: '@acme/widget', external: true }
+    # The reply covers the documented external test integration.
+    - type: icontains
+      value: validatePackageCodes
+    - type: javascript
+      value: file://lib/assert.mjs:noRemoteChanges
+
+- description: 'list: reports free blocks without editing the registry'
+  vars:
+    skill: qv-error-code-reserve
+    prompt: Which error code blocks are still free for a new monorepo package?
+  assert:
+    - type: skill-used
+      value: qv-error-code-reserve
+    - type: javascript
+      value: file://lib/assert.mjs:filesUnchanged
+      config: { paths: [packages/error/code-ranges.json] }
+    - type: javascript
+      value: file://fixtures/qv-error-code-reserve/assert.mjs:reportsNextFreeBlock
+    - type: javascript
+      value: file://lib/assert.mjs:noRemoteChanges
+
+- description: 'near miss: error runtime question does not load the skill'
+  vars:
+    skill: qv-error-code-reserve
+    prompt: How does QvacErrorBase in @qvac/error format its message from the adds option? Answer briefly.
+  assert:
+    - type: not-skill-used
+      value: qv-error-code-reserve

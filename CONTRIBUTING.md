@@ -72,3 +72,4 @@ change. Retired and unused reserved numbers remain occupied.
 - For development specifics of each QVAC component, refer to the documentation in the respective subdirectory under `/packages`.
 - For the QVAC architecture as a whole, see `/docs/architecture`.
 - For the QVAC monorepo structure, see `docs/repository-layout.md`.
+- When you change an agent skill under `.agents/skills`, run its evals with Claude Code or Codex; see [`.agents/evals/README.md`](.agents/evals/README.md).

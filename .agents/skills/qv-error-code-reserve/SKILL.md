@@ -16,9 +16,12 @@ editing registry fields or adding external test integration.
    available blocks, inspect and report without editing.
 2. Check the latest registry on `main` and pending reservation PRs. A pending PR
    is a proposed claim; the merged registry is authoritative.
-3. Select an unoccupied block under the allocation rules. Preserve unused and
-   retired reservations; prefer new space over historical gaps. Add the owner
-   and bounds to `allocations`, ordered by their lowest number.
+3. Select the block that starts right after the highest allocation in the band:
+   below 100000 for monorepo packages, from 100000 up for external products.
+   Do not use a gap between existing allocations, even if it looks free; it may
+   have a history the registry does not show. Preserve unused and retired
+   reservations. Add the owner and bounds to `allocations`, ordered by their
+   lowest number.
 4. For monorepo adoption, list the actual numeric maps in `sources`. For external
    adoption, follow the documented test integration using the reviewed registry;
    the reservation must merge here before use in the external repository.

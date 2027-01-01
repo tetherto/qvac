@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# Skill evals for .agents/skills. One case file per skill (cases/<skill>.yaml),
+# run against Claude Code and Codex with the same tests. See README.md.
+#
+# Each test names its skill in `vars.skill`; hooks.mjs builds the fixture
+# repository <run folder>/<skill>/{with,without} before the run, and
+# copy_working_dir gives every test a fresh clone of it. run.mjs creates the run
+# folder and passes it in SKILL_EVAL_WORK_DIR.
+
+description: QVAC agent skill evals
+
+prompts:
+  - '{{prompt}}'
+
+extensions:
+  - file://hooks.mjs:extensionHook
+
+providers:
+  - id: anthropic:claude-agent-sdk
+    label: claude
+    config: &claude
+      working_dir: '{{env.SKILL_EVAL_WORK_DIR}}/{{skill}}/with'
+      copy_working_dir: true
+      setting_sources: [project]
+      skills: all
+      apiKeyRequired: false
+      permission_mode: dontAsk
+      tools: [Bash, Edit, Glob, Grep, Read, Skill, Write]
+      # Edit rules cover Write too, and dontAsk denies what no rule allows, so
+      # file edits stay in the workspace. `sandbox` does the same for shell
+      # commands and gives them no network.
+      append_allowed_tools: ['Edit(./**)', Bash]
+      sandbox:
+        enabled: true
+        failIfUnavailable: true
+        autoAllowBashIfSandboxed: true
+        allowUnsandboxedCommands: false
+        network:
+          allowedDomains: []
+      disallowed_tools: ['Bash(git push:*)', 'Bash(curl:*)', 'Bash(wget:*)']
+      max_turns: 40
+      max_budget_usd: 2
+
+  - id: openai:codex-sdk
+    label: codex
+    config: &codex
+      working_dir: '{{env.SKILL_EVAL_WORK_DIR}}/{{skill}}/with'
+      copy_working_dir: true
+      skip_git_repo_check: true
+      sandbox_mode: workspace-write
+      approval_policy: never
+      network_access_enabled: false
+      web_search_mode: disabled
+      # A clean home: none of the user's Codex config, skills, or MCP servers,
+      # and shell profiles that keep the fake gh first on PATH.
+      cli_env:
+        HOME: '{{env.SKILL_EVAL_HOME}}'
+        CODEX_HOME: '{{env.SKILL_EVAL_HOME}}/.codex'
+
+  # Baseline arm: the same agents without the skill under test.
+  - id: anthropic:claude-agent-sdk
+    label: claude-baseline
+    config:
+      <<: *claude
+      working_dir: '{{env.SKILL_EVAL_WORK_DIR}}/{{skill}}/without'
+
+  - id: openai:codex-sdk
+    label: codex-baseline
+    config:
+      <<: *codex
+      working_dir: '{{env.SKILL_EVAL_WORK_DIR}}/{{skill}}/without'

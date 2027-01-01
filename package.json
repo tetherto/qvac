@@ -12,7 +12,8 @@
     "quality:triage": "tsx scripts/code-quality/triage-cli.ts existing",
     "quality:reporting": "tsx scripts/code-quality/triage-cli.ts fresh",
     "quality:test": "tsx --test scripts/code-quality/test/*.test.ts",
-    "quality:typecheck": "tsc -p scripts/code-quality/tsconfig.json"
+    "quality:typecheck": "tsc -p scripts/code-quality/tsconfig.json",
+    "skills:eval": "node .agents/evals/run.mjs"
   },
   "devDependencies": {
     "@nx/js": "23.1.0",

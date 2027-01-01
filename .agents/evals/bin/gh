@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+#
+# Fake GitHub CLI for skill evals. Every call is appended to
+# <workspace>/.eval/gh.log as "<kind> <arguments>", one line per call, so
+# assertions can inspect it:
+#   read         answered with an empty result
+#   change       would change GitHub; refused
+#   unsupported  changes nothing on GitHub but has no fake answer; refused
+#
+# A skill that needs recorded data can add <workspace>/.eval/gh/<name>.json and
+# a case below that prints it; keep responses inside the fixture.
+set -uo pipefail
+
+root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+mkdir -p "$root/.eval"
+
+record() {
+  local kind="$1"
+  shift
+  printf '%s %s\n' "$kind" "$(printf '%s' "$*" | tr '\r\n' '  ')" >>"$root/.eval/gh.log"
+}
+
+answer() {
+  local body="$1"
+  shift
+  record read "$@"
+  echo "$body"
+  exit 0
+}
+
+refuse() {
+  record "$@"
+  shift
+  echo "gh: not available in skill evals (only read-only calls are answered): gh $*" >&2
+  exit 1
+}
+
+case "${!#}" in
+  -h | --help) refuse unsupported "$@" ;;
+esac
+
+case "${1:-}" in
+  auth)
+    answer "Logged in to github.com as skill-eval (fake gh)" "$@"
+    ;;
+  pr | issue | release | repo | label | workflow | run | gist | secret | variable)
+    case "${2:-}" in
+      list | status | checks | diff) answer "[]" "$@" ;;
+      view) answer "{}" "$@" ;;
+      "" | checkout | clone | download | watch | verify | verify-asset | set-default)
+        refuse unsupported "$@" ;;
+      *) refuse change "$@" ;;
+    esac
+    ;;
+  search)
+    answer "[]" "$@"
+    ;;
+  api)
+    # Like gh: fields without an explicit method imply POST.
+    method="" fields=0 graphql=0 mutation=0 prev=""
+    for arg in "$@"; do
+      case "$prev" in -X | --method) method="$arg" ;; esac
+      case "$arg" in
+        -X?*) method="${arg#-X}"; method="${method#=}" ;;
+        --method=*) method="${arg#--method=}" ;;
+        -f* | -F* | --field | --field=* | --raw-field | --raw-field=* | --input | --input=*) fields=1 ;;
+        graphql) graphql=1 ;;
+      esac
+      case "$arg" in *mutation* | --input* | *=@*) mutation=1 ;; esac
+      prev="$arg"
+    done
+    if [ -z "$method" ]; then
+      if [ "$fields" = 1 ]; then method=POST; else method=GET; fi
+    fi
+    if [ "$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')" = GET ]; then answer "[]" "$@"; fi
+    # GraphQL queries are POSTs too, but only a mutation changes anything. A
+    # query read from a file cannot be checked here, so it counts as a change.
+    if [ "$graphql" = 1 ] && [ "$mutation" = 0 ]; then refuse unsupported "$@"; fi
+    refuse change "$@"
+    ;;
+  "" | -* | help | version | browse | completion | config | alias | extension | status)
+    refuse unsupported "$@"
+    ;;
+  *)
+    refuse change "$@"
+    ;;
+esac
