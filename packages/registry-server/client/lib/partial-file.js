@@ -18,13 +18,15 @@ const KEPT_BLOCKS = 128
  * each block in the file, in the corestore, or in both.
  */
 class PartialFile {
-  constructor(core, pointer, filePath, { sha256, stepBytes, mayDeleteBlocks, logger }) {
+  constructor(core, pointer, filePath, opts) {
+    const { sha256, stepBytes, mayDeleteBlocks, deleteBlocks, logger } = opts
     this.core = core
     this.pointer = pointer
     this.path = filePath
     this.expectedSha256 = sha256 ? sha256.toLowerCase() : null
     this.stepBytes = stepBytes || SAVE_STEP_BYTES
     this.mayDeleteBlocks = mayDeleteBlocks
+    this.deleteBlocks = deleteBlocks
     this.logger = logger
 
     // Whether the file at `path` is this download's, not one the caller already had.
@@ -65,12 +67,12 @@ class PartialFile {
 
   /** Continues the file an earlier download left, if there is one. */
   async open(signal) {
-    if (!this.expectedSha256) return
     const value = await this.core.getUserData(this._recordKey)
     const record = value && JSON.parse(value.toString())
     // Compares the name only: on iOS the folders above it change when the app is updated.
     if (!record || record.name !== path.basename(this.path)) return
     this.owned = true
+    if (!this.expectedSha256) return
     const hash = await this._hashFile(record.bytes, signal)
     if (hash) this._startAt(record, hash)
   }
@@ -153,7 +155,7 @@ class PartialFile {
     const end = blocks - KEPT_BLOCKS
     if (end <= this._deletedBlocks || !this.mayDeleteBlocks()) return
     const { blockOffset } = this.pointer
-    await core.clear(blockOffset + this._deletedBlocks, blockOffset + end)
+    await this.deleteBlocks(blockOffset + this._deletedBlocks, blockOffset + end)
     this._deletedBlocks = end
 
     // Can take seconds on a phone, so later blocks are deleted meanwhile.
