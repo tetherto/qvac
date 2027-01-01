@@ -14,15 +14,21 @@ packages' notices.
 Third-Party Model Licenses
 =========================================================================
 
---- nvidia-open-model-license ---
+--- cc-by-4.0 (Creative Commons Attribution 4.0 International) ---
 
-  Parakeet and Sortformer checkpoints, converted from the upstream
-  NVIDIA NeMo `.nemo` releases. See each model card for the terms.
+  Parakeet checkpoints, converted from the upstream NVIDIA NeMo `.nemo`
+  releases.
 
   parakeet-ctc-0.6b
     https://huggingface.co/nvidia/parakeet-ctc-0.6b
   parakeet-tdt-0.6b-v3
     https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+
+--- nvidia-open-model-license ---
+
+  Parakeet and Sortformer checkpoints, converted from the upstream
+  NVIDIA NeMo `.nemo` releases. See each model card for the terms.
+
   parakeet_realtime_eou_120m-v1
     https://huggingface.co/nvidia/parakeet_realtime_eou_120m-v1
   diar_sortformer_4spk-v1
