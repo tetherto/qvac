@@ -132,8 +132,8 @@ TEST(ImagePixelLimit, BufferBoundaryAndOverride) {
           overLimit.data(), overLimit.size(), 64'000'000));
 }
 
-// fabric's stb_image (v2.32) has no PIC decoder, so mtmd cannot load any PIC.
-TEST(ImagePixelLimit, RejectsPicWhenStbInfoCannotReportDimensions) {
+// mtmd's image parser has no PIC decoder, so it cannot load any PIC.
+TEST(ImagePixelLimit, RejectsPicOfUnknownDimensions) {
   const auto small = picHeader(1, 1);
   const auto oversized = picHeader(65'535, 4'097);
   expectRejected(

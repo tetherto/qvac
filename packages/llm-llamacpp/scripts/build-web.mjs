@@ -250,11 +250,7 @@ copyNoticeTail(
   'This software is available as a choice of the following licenses.',
   join(licenses, 'fabric-miniaudio.txt')
 )
-copyNoticeTail(
-  join(fabric, 'vendor/stb/stb_image.h'),
-  'This software is available under 2 licenses -- choose whichever you prefer.',
-  join(licenses, 'fabric-stb-image.txt')
-)
+copyFileSync(join(fabric, 'vendor/wuffs/LICENSE'), join(licenses, 'fabric-wuffs.txt'))
 copyFileSync(join(compiler.root, 'LICENSE'), join(licenses, 'emscripten.txt'))
 copyFileSync(
   join(compiler.root, 'system/lib/libc/musl/COPYRIGHT'),

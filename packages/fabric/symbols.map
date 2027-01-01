@@ -40,7 +40,7 @@
     # same with Android's libc++ (std::__ndk1) as elsewhere. Keep in step with
     # exports.txt and cmake/generate-windows-def.cmake; the package contract
     # test checks all three.
-    _ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_b;
+    _ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_j;
     _ZN5jinja6string6appendERKS0_;
     _ZNK5jinja6string3strEv;
     _ZNK5jinja9statement7executeERNS_7contextE;

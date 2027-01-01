@@ -301,7 +301,7 @@ bool acceptsScore(
     body["state"] = "x";
     body["questions"] = questions;
     try {
-      (void)decision.parse_questions(body);
+      (void)decision.parse_questions(body, false);
       return true;
     } catch (const std::exception&) {
     }

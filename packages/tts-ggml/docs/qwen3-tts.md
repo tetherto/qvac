@@ -43,7 +43,7 @@ await model.run({ input: 'The morning train has arrived.' })
 any case. The output is 24 kHz mono; `config.outputSampleRate` accepts only
 `24000`, and the LavaSR enhancer and denoiser are not supported.
 
-The [upstream engine guide](https://github.com/tetherto/qvac-fabric/blob/ae1496bb63075f4c1ec64e3d5b90e0b5b2d97095/engines/speech/tts/docs/qwen3-tts.md)
+The [upstream engine guide](https://github.com/tetherto/qvac-fabric/blob/907ffdc961a997451202fb0433e3c82a7352b709/engines/speech/tts/docs/qwen3-tts.md)
 covers converting the official weights and the quantization tiers that keep
 the speech intelligible.
 

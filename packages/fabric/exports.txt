@@ -21,7 +21,7 @@ __Z*string_*
 *set_process_priority*
 *postprocess_cpu_params*
 *metadata_handle_deleter*
-__ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_b
+__ZN5jinja16global_from_jsonI11common_jsonEEvRNS_7contextERKT_j
 __ZN5jinja6string6appendERKS0_
 __ZNK5jinja6string3strEv
 __ZNK5jinja9statement7executeERNS_7contextE

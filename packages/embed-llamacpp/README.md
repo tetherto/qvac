@@ -256,7 +256,7 @@ Notes:
 * Inputs without media use the text path, so a model loaded with a projection model still embeds plain text as before.
 * Media input without `files.projectionModel` is rejected.
 * Each multimodal input is decoded in one pass, so its text and media tokens together must fit in `batch_size` (which is also the micro-batch size); a larger input is rejected with `InputTokensExceedBatchSize`. The load caps the per-image budget to half of `batch_size`, leaving the other half for text: at the default `batch_size` of 2048, a large image takes up to 1024 tokens with EmbeddingGemma 2. The cap bounds only the image, so an input with more text than the other half holds, or with two large images, needs a larger `batch_size` or a lower `image-max-tokens` (see the projector options under [Create `config`](#3-create-config)).
-* Images: the formats stb_image reads (JPEG, PNG including 16-bit, grayscale and alpha, BMP, GIF's first frame, TGA, PSD, HDR, PNM). Audio: WAV, MP3 and FLAC, resampled to the model's rate. TIFF, HEIC, JPEG 2000, WebP, AAC/M4A, AIFF and Ogg are rejected with `UnsupportedMedia`.
+* Images: JPEG, PNG including 16-bit, grayscale and alpha, BMP, GIF's first frame, TGA and PNM. Audio: WAV, MP3 and FLAC, resampled to the model's rate. PSD, HDR, TIFF, HEIC, JPEG 2000, WebP, AAC/M4A, AIFF and Ogg are rejected with `UnsupportedMedia`.
 * Task prompts such as `task: search result | query: ` are plain text. Add them as the model's documentation describes.
 * Video input is not supported.
 

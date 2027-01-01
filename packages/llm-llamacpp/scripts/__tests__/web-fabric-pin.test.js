@@ -1,7 +1,7 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { readFileSync, realpathSync } = require('node:fs')
+const { existsSync, readFileSync, realpathSync } = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 
@@ -10,6 +10,21 @@ const fabricRoot = path.resolve(packageRoot, '../fabric')
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, 'utf8'))
+}
+
+// An overlay port replaces the registry's qvac-fabric, and can build a commit
+// that has no release tag yet.
+function fabricOverlay() {
+  const config = readJson(path.join(fabricRoot, 'vcpkg-configuration.json'))
+  for (const ports of config['overlay-ports'] ?? []) {
+    const port = path.resolve(fabricRoot, ports, 'qvac-fabric')
+    if (!existsSync(port)) continue
+    const portfile = readFileSync(path.join(port, 'portfile.cmake'), 'utf8')
+    const ref = portfile.match(/^\s*REF\s+"?([0-9a-f]{40})"?\s*$/m)?.[1]
+    assert.ok(ref, `${port}/portfile.cmake must name its source by a full commit in REF`)
+    return { ref, version: readJson(path.join(port, 'vcpkg.json')).version }
+  }
+  return null
 }
 
 function fabricSourceVersion() {
@@ -27,8 +42,17 @@ test('the browser build pins the Fabric source of the installed @qvac/fabric', (
   const installedManifest = require.resolve('@qvac/fabric/package', { paths: [packageRoot] })
   const installed = readJson(installedManifest).version
   const update = 'Update web/source-lock.json (fabric version, commit, url, sha256, qvacFabric).'
+  const overlay = fabricOverlay()
+  if (overlay) {
+    assert.equal(
+      lock.fabric.commit,
+      overlay.ref,
+      `The qvac-fabric overlay port builds ${overlay.ref}, but web/source-lock.json pins ${lock.fabric.commit}. ${update}`
+    )
+  }
   assert.ok(
-    lock.fabric.url.endsWith(`/v${lock.fabric.version}`),
+    lock.fabric.url.endsWith(`/v${lock.fabric.version}`) ||
+      (overlay && lock.fabric.url.endsWith(`/${overlay.ref}`)),
     `web/source-lock.json downloads ${lock.fabric.url} but names Fabric ${lock.fabric.version}. ${update}`
   )
   assert.equal(
@@ -36,13 +60,15 @@ test('the browser build pins the Fabric source of the installed @qvac/fabric', (
     installed,
     `web/source-lock.json matches @qvac/fabric ${lock.fabric.qvacFabric}, but ${installed} is installed. ${update}`
   )
-  // The workspace @qvac/fabric names its Fabric source in vcpkg.json, so
-  // when it is the installed one, the browser build must use that source.
+  // The workspace @qvac/fabric names its Fabric source in the overlay port, or
+  // else in vcpkg.json, so when it is the installed one, the browser build must
+  // use that source.
   if (realpathSync(path.dirname(installedManifest)) === realpathSync(fabricRoot)) {
+    const source = overlay ? overlay.version : fabricSourceVersion()
     assert.equal(
       lock.fabric.version,
-      fabricSourceVersion(),
-      `@qvac/fabric ${installed} is built from Fabric ${fabricSourceVersion()}, but web/source-lock.json pins ${lock.fabric.version}. ${update}`
+      source,
+      `@qvac/fabric ${installed} is built from Fabric ${source}, but web/source-lock.json pins ${lock.fabric.version}. ${update}`
     )
   }
 })

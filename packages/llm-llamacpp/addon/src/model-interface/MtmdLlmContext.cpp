@@ -1369,7 +1369,7 @@ void MtmdLlmContext::loadMedia(const std::vector<uint8_t>& media) {
         ADDON_ID, toString(UnableToLoadModel), errorMsg);
   }
 
-  // Rejects an image stb_image cannot size (WebP, a video), so mtmd never
+  // Rejects an image mtmd cannot size (WebP, a video), so mtmd never
   // hands it to ffmpeg. mtmd then bounds the decode itself.
   try {
     image_pixel_limit::checkBuffer(media.data(), media.size(), maxImagePixels_);

@@ -1159,7 +1159,7 @@ ToolChoiceCore resolveToolChoiceCore(
   }
   const std::string& raw = *rawToolChoice;
   if (raw == "none" || raw == "required") {
-    core.choice = common_chat_tool_choice_parse_oaicompat(raw);
+    core.choice = common_chat_tool_choice_parse_oaicompat(raw, tools);
     if (core.choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED && tools.empty()) {
       throw qvac_errors::StatusError(
           errors::ADDON_ID,

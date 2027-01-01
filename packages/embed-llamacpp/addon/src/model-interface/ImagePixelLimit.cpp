@@ -1,20 +1,15 @@
 #include "ImagePixelLimit.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cstring>
 #include <limits>
 #include <string>
 
 #include <inference-addon-cpp/Errors.hpp>
+#include <llama/mtmd/mtmd-helper.h>
 
 #include "addon/BertErrors.hpp"
 #include "logging.hpp"
-
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-// fabric's copy, so the dimension check parses headers like mtmd-helper does.
-#include <llama/stb/stb_image.h>
 
 using namespace qvac_lib_infer_llamacpp_embed::errors;
 
@@ -28,23 +23,58 @@ constexpr uint64_t PIXELS_PER_MEGAPIXEL = 1'000'000;
   throw qvac_errors::StatusError(ADDON_ID, toString(UnsupportedMedia), message);
 }
 
-void checkDimensions(int width, int height, uint64_t maxPixels) {
+// Rejects every input. mtmd-helper calls it for an input that is neither audio
+// nor an image it can decode, so ffprobe never sees that input.
+void* rejectVideo(
+    void* /*userData*/, const char* /*path*/, const unsigned char* /*buf*/,
+    size_t /*len*/, mtmd_helper_video_stream_info* /*info*/) {
+  return nullptr;
+}
+
+bool isWebp(const uint8_t* data, size_t size) {
+  return size >= 12 && std::memcmp(data, "RIFF", 4) == 0 &&
+         std::memcmp(data + 8, "WEBP", 4) == 0;
+}
+
+// Reads the size with the parser mtmd-helper decodes with. False for an image
+// it cannot size, and for WebP, which it would hand to ffprobe.
+bool readImageSize(
+    const uint8_t* data, size_t size, uint32_t& width, uint32_t& height) {
+  if (isWebp(data, size)) {
+    return false;
+  }
+  mtmd_helper_video_decoder decoder{};
+  decoder.open = rejectVideo;
+  decoder.read_frame = [](void*, unsigned char*, uint32_t, uint32_t) {
+    return false;
+  };
+  decoder.close = [](void*) {};
+  mtmd_helper_init_opt options = mtmd_helper_init_opt_default();
+  options.video_params.decoder = &decoder;
+  mtmd_helper_media_meta meta{};
+  if (mtmd_helper_get_media_meta(data, size, options, &meta) != 0 ||
+      meta.type != MTMD_HELPER_MEDIA_TYPE_IMAGE) {
+    return false;
+  }
+  width = meta.width;
+  height = meta.height;
+  return true;
+}
+
+void checkDimensions(uint32_t width, uint32_t height, uint64_t maxPixels) {
   if (width == 0 || height == 0) {
     throwUnsupportedMedia(
         "[ImagePixelLimit] Unsupported or corrupt image: cannot determine "
         "dimensions before decoding.");
   }
-  // A top-down BMP stores a negative height.
-  const auto absWidth = width < 0 ? -int64_t{width} : int64_t{width};
-  const auto absHeight = height < 0 ? -int64_t{height} : int64_t{height};
   const auto pixels =
-      static_cast<uint64_t>(absWidth) * static_cast<uint64_t>(absHeight);
+      static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
   if (pixels <= maxPixels) {
     return;
   }
   throwUnsupportedMedia(
-      "[ImagePixelLimit] Image " + std::to_string(absWidth) + " x " +
-      std::to_string(absHeight) + " exceeds the " +
+      "[ImagePixelLimit] Image " + std::to_string(width) + " x " +
+      std::to_string(height) + " exceeds the " +
       std::to_string(maxPixels / PIXELS_PER_MEGAPIXEL) +
       " MP limit. Increase image-max-megapixels to allow larger images.");
 }
@@ -70,14 +100,9 @@ void checkBuffer(const uint8_t* data, size_t size, uint64_t maxPixels) {
   if (isMtmdAudio(data, size)) {
     return;
   }
-  int width = 0;
-  int height = 0;
-  int channels = 0;
-  const auto infoSize =
-      static_cast<int>(std::min(size, static_cast<size_t>(INT_MAX)));
-  // An image whose size stb_image cannot read (e.g. WebP, which mtmd-helper
-  // would hand to ffmpeg) is rejected rather than decoded unchecked.
-  if (stbi_info_from_memory(data, infoSize, &width, &height, &channels) == 0) {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  if (!readImageSize(data, size, width, height)) {
     width = 0;
     height = 0;
   }
