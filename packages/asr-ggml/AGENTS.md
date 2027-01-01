@@ -22,11 +22,14 @@ What still needs browser work, and how to check it:
   VAD and end-of-turn handlers), `JSAdapter::buildWhisperConfig` and
   `JSAdapter::buildParakeetConfig`, and both arms of `getBackendInfo`, so
   mirror the change there.
-- Whisper streaming options or events: the browser binding mirrors
+- Streaming options or events: the browser binding mirrors
   `detail::parseWhisperStreamingConfig`, the streaming output handlers in
   `AddonJs.hpp` and `StreamingProcessor::Config::maxSpeechSamples` (its
   JavaScript backlog cap), and steps `StreamingProcessor` with `threadless`
-  instead of a worker thread. Keep both builds' streaming paths in step.
+  instead of a worker thread. Parakeet streaming mirrors
+  `detail::streamingConfigFromModel` and `applyStreamingOverrides` and steps
+  `ParakeetStreamingProcessor` with `threadless` (`feed()`, `finish()`). Keep
+  both builds' streaming paths in step.
 - `@qvac/fabric` bumps: point the Fabric entry in `web/source-lock.json` at
   the Fabric release the newly installed `@qvac/fabric` is built from, and run
   the web build script. `scripts/__tests__/web-fabric-pin.test.js` checks it.
@@ -34,7 +37,8 @@ What still needs browser work, and how to check it:
   and `browser/retryable-module.js` are the LLM addon's files: change both
   copies together.
 - Browser behaviour changes: cover them in `test/unit/browser-binding.test.js`
-  (Whisper) or `test/unit/browser-binding-parakeet.test.js` (Parakeet) and
+  (Whisper) or `test/unit/browser-binding-parakeet.test.js` and
+  `test/unit/browser-binding-parakeet-streaming.test.js` (Parakeet) and
   update `docs/browser.md` in place.
 - Run the lint and unit-test scripts in `package.json`. For browser C++
   changes, also run the web build script.

@@ -8,6 +8,7 @@ set(ASR_WHISPER_ENGINE_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/model-interface/StreamingProcessor.cpp
 )
 set(ASR_PARAKEET_ENGINE_SOURCES
+  ${CMAKE_CURRENT_LIST_DIR}/../addon/src/model-interface/ParakeetStreamingProcessor.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/model-interface/parakeet/ParakeetModel.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../addon/src/model-interface/parakeet/ParakeetConfig.cpp
 )

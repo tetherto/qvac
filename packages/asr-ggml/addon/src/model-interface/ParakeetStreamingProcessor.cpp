@@ -76,7 +76,8 @@ ParakeetStreamingProcessor::ParakeetStreamingProcessor(
         opts, [this](const pkt::StreamingSegment& seg) { onAsrSegment(seg); });
   }
 
-  thread_ = std::thread([this]() { processLoop(); });
+  if (!config_.threadless)
+    thread_ = std::thread([this]() { processLoop(); });
 }
 
 ParakeetStreamingProcessor::~ParakeetStreamingProcessor() { cancel(); }
@@ -220,6 +221,48 @@ void ParakeetStreamingProcessor::emitPending() {
   }
 }
 
+bool ParakeetStreamingProcessor::feed(const float* samples, size_t count) {
+  if (count == 0)
+    return true;
+  try {
+    if (asr_session_) {
+      ParakeetModel::feedInSlices(
+          *asr_session_, samples, count, feedSliceSamples_);
+    } else if (diar_session_) {
+      diar_session_->feed_pcm_f32(samples, static_cast<int>(count));
+    }
+    audio_seconds_ +=
+        static_cast<double>(count) / static_cast<double>(config_.sampleRate);
+  } catch (const std::exception& e) {
+    QLOG(
+        logger::Priority::ERROR,
+        std::string("ParakeetStreamingProcessor: feed failed: ") + e.what());
+    try {
+      output_queue_->queueException(e);
+    } catch (...) {
+    }
+    return false;
+  }
+  emitPending();
+  return true;
+}
+
+void ParakeetStreamingProcessor::finish() {
+  try {
+    if (asr_session_)
+      asr_session_->finalize();
+    if (diar_session_)
+      diar_session_->finalize();
+  } catch (const std::exception& e) {
+    QLOG(
+        logger::Priority::WARNING,
+        std::string("ParakeetStreamingProcessor: finalize failed: ") +
+            e.what());
+  }
+  emitPending();
+  queueTerminalStats();
+}
+
 void ParakeetStreamingProcessor::processLoop() {
   while (true) {
     std::vector<float> work;
@@ -242,45 +285,11 @@ void ParakeetStreamingProcessor::processLoop() {
     if (aborted)
       break;
 
-    if (!work.empty()) {
-      try {
-        if (asr_session_) {
-          ParakeetModel::feedInSlices(
-              *asr_session_, work.data(), work.size(), feedSliceSamples_);
-        } else if (diar_session_) {
-          diar_session_->feed_pcm_f32(
-              work.data(), static_cast<int>(work.size()));
-        }
-        audio_seconds_ += static_cast<double>(work.size()) /
-                          static_cast<double>(config_.sampleRate);
-      } catch (const std::exception& e) {
-        QLOG(
-            logger::Priority::ERROR,
-            std::string("ParakeetStreamingProcessor: feed failed: ") +
-                e.what());
-        try {
-          output_queue_->queueException(e);
-        } catch (...) {
-        }
-        break;
-      }
-      emitPending();
-    }
+    if (!feed(work.data(), work.size()))
+      break;
 
     if (finalising) {
-      try {
-        if (asr_session_)
-          asr_session_->finalize();
-        if (diar_session_)
-          diar_session_->finalize();
-      } catch (const std::exception& e) {
-        QLOG(
-            logger::Priority::WARNING,
-            std::string("ParakeetStreamingProcessor: finalize failed: ") +
-                e.what());
-      }
-      emitPending();
-      queueTerminalStats();
+      finish();
       break;
     }
   }
