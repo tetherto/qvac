@@ -4,19 +4,6 @@ import * as path from 'node:path'
 import { parse } from 'yaml'
 import { SurfaceError } from './adapters/adapter'
 
-/** The folder of the package that has a file, from the root of the repository. */
-export function packageOf(root: string, file: string): string {
-  let dir = path.dirname(path.join(root, file))
-  if (existsSync(path.join(root, file, 'package.json'))) dir = path.join(root, file)
-  while (dir.startsWith(root) && dir !== root) {
-    if (['package.json', 'pyproject.toml', 'build.gradle.kts', 'Package.swift'].some((name) => existsSync(path.join(dir, name)))) {
-      return path.relative(root, dir).split(path.sep).join('/')
-    }
-    dir = path.dirname(dir)
-  }
-  throw new SurfaceError(`${file} is not in a package`)
-}
-
 type Importers = Record<string, Record<'dependencies' | 'devDependencies' | 'optionalDependencies', Record<string, { version: string }> | undefined>>
 
 /** What the lockfile of the repository installs in each package. */

@@ -22,7 +22,8 @@ import { appendFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { parseArgs } from 'node:util'
 import { MONOREPO } from './contract/collections'
-import { build, clear, isLinked, needs, prepare, readPackages, write } from './surface/build'
+import { build, clear, prepare, readPackages, write } from './surface/build'
+import { isLinked, needs } from './surface/entries'
 import { report, toSummary, toText, type Report } from './surface/report'
 
 const WEBSITE = path.resolve(import.meta.dirname, '..')

@@ -1,0 +1,139 @@
+name: Docs Surface
+
+# Builds the public surface of the packages that a pull request changes: the
+# facts that the generated reference shows (docs/website/scripts/surface/). The
+# report goes to the summary of each job. It shows before the merge what a
+# change leaves without a type or a description.
+#
+# It reports, and no branch requires it. A job fails only when a surface cannot
+# be built: the release would not publish its documentation.
+#
+# What to build, and what each entry reads, comes from `surface` in
+# docs/website/versions/*.json. A path filter cannot read it, so the workflow
+# starts on every change of a package, and most of the time ends at the plan.
+
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'docs/website/**'
+      - '.github/workflows/docs-surface.yml'
+    branches:
+      - main
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-surface-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+      reader: ${{ steps.plan.outputs.reader }}
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+        with:
+          # The checkout is the merge of the pull request: its first parent is
+          # the base, and the difference between both is the pull request.
+          fetch-depth: 2
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          # Pinned for the same reason as in docs-website-pr-checks.yml.
+          bun-version: 1.3.11
+
+      - name: Choose what to build
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --name-only HEAD^1 HEAD | bun docs/website/scripts/surface/plan.ts | tee -a "$GITHUB_OUTPUT"
+          else
+            bun docs/website/scripts/surface/plan.ts --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Surface (${{ matrix.package }}, ${{ matrix.entry }})
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      NX_DAEMON: "false"
+      NX_NO_CLOUD: "true"
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          bun-version: 1.3.11
+
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+
+      - name: Install the package
+        env:
+          NPM: ${{ matrix.npm }}
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "$NPM..."
+
+      - name: Install the website
+        working-directory: docs/website
+        run: bun install
+
+      - name: Build the surface
+        working-directory: docs/website
+        env:
+          PACKAGE: ${{ matrix.package }}
+          ENTRY: ${{ matrix.entry }}
+        run: bun run docs:surface --package "$PACKAGE" --entry "$ENTRY" --github
+
+  reader:
+    # The other tests of the reader use a fixture, and run with the ones of the
+    # website. These read the packages, so they need them built.
+    name: Reader on the packages
+    needs: plan
+    if: needs.plan.outputs.reader == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NX_DAEMON: "false"
+      NX_NO_CLOUD: "true"
+    steps:
+      - uses: tetherto/qvac-actions/checkout@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # 2.2.0
+        with:
+          bun-version: 1.3.11
+
+      - uses: tetherto/qvac-actions/setup-pnpm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
+
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install the website
+        working-directory: docs/website
+        run: bun install
+
+      - name: Build every surface
+        working-directory: docs/website
+        run: bun run docs:surface
+
+      - name: Test what it read
+        working-directory: docs/website
+        env:
+          SURFACE_ROOT: ${{ github.workspace }}
+        run: bun run vitest run tests/surface-repository.test.ts

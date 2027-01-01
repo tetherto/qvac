@@ -5,20 +5,13 @@ import * as path from 'node:path'
 import { compareValues } from '../contract/collections'
 import { loadEntities } from '../contract/load'
 import { ADAPTERS } from './adapters'
-import { SurfaceError, target, type Entry } from './adapters/adapter'
+import { SurfaceError, type Entry } from './adapters/adapter'
 import { Contract } from './contract'
+import { contractOf, isLinked, packageOf, sourcesOf, type Package } from './entries'
 import { withHashes } from './hash'
 import { entryPrefix } from './ids'
 import { FORMAT, surfaceSchema, type Surface } from './ir'
 import { link } from './links'
-import { packageOf } from './workspace'
-
-export interface Package {
-  /** The name of its file of values: `sdk`. */
-  name: string
-  package: string
-  entries: Entry[]
-}
 
 /** The packages that declare entries, from a folder of values. */
 export function readPackages(versions: string): Package[] {
@@ -46,9 +39,6 @@ export function readPackages(versions: string): Package[] {
     })
 }
 
-/** The folders whose change can change the surface. */
-export const sourcesOf = (root: string, entry: Entry): string[] => entry.sources ?? [packageOf(root, target(entry.entry).file)]
-
 /** Runs what an entry needs built, in order. */
 export function prepare(root: string, entries: readonly Entry[]): void {
   for (const task of new Set(entries.flatMap((entry) => entry.prepare ?? []))) {
@@ -65,18 +55,6 @@ export function prepare(root: string, entries: readonly Entry[]): void {
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
-/** The entry that describes what the clients send: it covers no interface of its own. */
-const contractOf = (item: Package): Entry | undefined => item.entries.find((entry) => entry.adapter === 'json-schema' && !entry.interface)
-
-/** Whether the functions of an entry are linked to the ones of the first. */
-export const isLinked = (item: Package, entry: Entry): boolean => Boolean(entry.client) && entry !== item.entries[0]
-
-/** An entry, and the others that it is built with. */
-export function needs(item: Package, entry: Entry): Entry[] {
-  const contract = entry.client ? contractOf(item) : undefined
-  return [...new Set([...(isLinked(item, entry) ? [item.entries[0]] : []), ...(contract ? [contract] : []), entry])]
-}
 
 /** The surface of one entry, without the links to others. */
 async function read(root: string, item: Package, entry: Entry): Promise<Surface> {

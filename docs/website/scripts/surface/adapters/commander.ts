@@ -4,7 +4,8 @@ import * as path from 'node:path'
 import { ask } from '../child'
 import { symbolId } from '../ids'
 import { primitive, union, type Param, type SurfaceSymbol, type TypeNode } from '../ir'
-import { checkDependencies, packageOf } from '../workspace'
+import { packageOf } from '../entries'
+import { checkDependencies } from '../workspace'
 import { deprecation, SurfaceError, target, type Input, type Output } from './adapter'
 
 interface Value {

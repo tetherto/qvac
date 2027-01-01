@@ -8,7 +8,8 @@ import { ask } from '../child'
 import { symbolId } from '../ids'
 import { opaque, type Note, type Param, type Response, type SurfaceSymbol, type TypeNode } from '../ir'
 import { field, typeOf, type Json, type Options } from '../json-schema'
-import { checkDependencies, packageOf } from '../workspace'
+import { packageOf } from '../entries'
+import { checkDependencies } from '../workspace'
 import { SurfaceError, target, type Input, type Output } from './adapter'
 
 interface Operation {

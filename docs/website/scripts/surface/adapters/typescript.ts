@@ -8,7 +8,8 @@ import ts from 'typescript'
 import { ask } from '../child'
 import { symbolId } from '../ids'
 import { opaque, primitive, union, walk, type Choice, type Field, type Literal, type Note, type Param, type Signature, type Source, type SurfaceSymbol, type SymbolKind, type TypeNode } from '../ir'
-import { checkDependencies, packageOf } from '../workspace'
+import { packageOf } from '../entries'
+import { checkDependencies } from '../workspace'
 import { deprecation, SurfaceError, target, type Input, type Output } from './adapter'
 
 const F = ts.TypeFlags
