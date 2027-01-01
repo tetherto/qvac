@@ -3,10 +3,11 @@
 // build in prebuilds/web. Bundlers pick it through the "browser" field in
 // package.json. It must run inside a Dedicated Worker.
 //
-// Scope: one-shot Whisper transcription. Parakeet, MOSS-Transcribe, VAD and
-// streaming sessions are not part of the browser build. The model path is an
-// absolute OPFS path or a mounted-file path; it is mounted read-only into the
-// engine without being copied into WebAssembly memory.
+// Scope: one-shot Whisper transcription, with or without VAD. Parakeet,
+// MOSS-Transcribe and streaming sessions are not part of the browser build.
+// The model and VAD model paths are absolute OPFS paths or mounted-file paths;
+// each is mounted read-only into the engine without being copied into
+// WebAssembly memory.
 'use strict'
 
 const LOG_PRIORITY = { ERROR: 0, WARNING: 1, INFO: 2, DEBUG: 3 }
@@ -91,9 +92,17 @@ function engineError(payload) {
 }
 
 function check(module, status) {
-  if (status < 0) throw engineError(module.ccall('qvac_web_result', 'string'))
+  if (status < 0) {
+    const error = engineError(module.ccall('qvac_web_result', 'string'))
+    error.status = status
+    throw error
+  }
   return status
 }
+
+// qvac_web_reload's status when the engine stored the new config (and its file
+// paths) before the model reload failed.
+const RELOAD_FAILED_AFTER_APPLY = -2
 
 // A dead engine outranks anything an unfinished job recorded before it died,
 // including a JobEnded: the model is gone, so the job must not succeed.
@@ -250,36 +259,94 @@ function checkParams(params) {
     throw unsupported(`The ${params.engineType} engine`)
   }
   checkConfigTypes(params)
-  const whisperConfig = params?.whisperConfig ?? {}
-  if (whisperConfig.vad === true || whisperConfig.vad_model_path || whisperConfig.vadParams) {
-    throw unsupported('Voice activity detection (VAD)')
-  }
-  return parseModelPath(params?.contextParams?.model)
+  parseModelPath(params?.contextParams?.model)
+  const vadModel = params?.whisperConfig?.vad_model_path
+  if (vadModel !== undefined) parseModelPath(vadModel)
 }
 
 // The engine parses this like the Bare binding reads the config object. JSON
 // drops `undefined`, which the Bare binding rejects, so it is kept as a marker.
-function encodeConfig(params, modelPath) {
-  return JSON.stringify(
-    { ...params, contextParams: { ...params.contextParams, model: modelPath } },
-    (key, value) => (value === undefined && key !== '' ? { $undefined: true } : value)
+function encodeConfig(params, files) {
+  const config = { ...params, contextParams: { ...params.contextParams, model: files.model } }
+  if (files.vad) config.whisperConfig = { ...params.whisperConfig, vad_model_path: files.vad }
+  return JSON.stringify(config, (key, value) =>
+    value === undefined && key !== '' ? { $undefined: true } : value
   )
 }
 
-// Mounts the model once per source path, so a reload with the same model keeps
-// the engine path the loaded context was created with.
-// A new model is mounted before the previous one is released, so a model that
-// fails to mount leaves the loaded one in place.
-async function mountModel(module, handle, path) {
-  if (handle.sourceModel === path) return handle.modelPath
-  const mounts = []
-  const modelPath = await mountModelFiles(module, mounts, `/qvac-files/${++mountCount}`, path)
-  const previous = handle.mounts
-  handle.mounts = mounts
-  handle.modelPath = modelPath
-  handle.sourceModel = path
-  unmountModelFiles(module, previous)
-  return modelPath
+// Mounts each file the engine opens (the model, and the VAD model when set)
+// once per source path, so a reload with the same files keeps the engine paths
+// the loaded context was created with. Mounting is staged: commit() swaps the
+// new files in and releases the ones they replace; abort() and a mount that
+// fails release this call's new mounts, leaving the loaded files in place.
+async function mountFiles(module, handle, params) {
+  const sources = { model: params.contextParams.model, vad: params.whisperConfig?.vad_model_path }
+  const next = {}
+  const added = []
+  const abort = () => releaseSlots(module, added)
+  try {
+    for (const [role, path] of Object.entries(sources)) {
+      const slot = handle.files[role]
+      if (path === undefined) continue
+      if (slot && slot.source === path) {
+        next[role] = slot
+        continue
+      }
+      const mounts = []
+      const mounted = await mountModelFiles(
+        module,
+        mounts,
+        `/qvac-files/${++mountCount}`,
+        path
+      ).catch((error) => {
+        // Name the file that failed, as the native errors do; OPFS reports a
+        // bare NotFoundError.
+        if (isFatalWasmError(error)) throw error
+        const label = role === 'vad' ? 'VAD model' : 'Model'
+        throw new Error(`${label} file not found: ${path} (${error?.message ?? error})`, {
+          cause: error
+        })
+      })
+      next[role] = { source: path, path: mounted, mounts }
+      added.push(next[role])
+    }
+  } catch (error) {
+    try {
+      abort()
+    } catch {}
+    throw error
+  }
+  return {
+    paths: { model: next.model?.path, vad: next.vad?.path },
+    commit() {
+      const replaced = Object.values(handle.files).filter(
+        (slot) => !Object.values(next).includes(slot)
+      )
+      handle.files = next
+      releaseSlots(module, replaced)
+    },
+    abort
+  }
+}
+
+// Unmounts every slot even when one fails, then throws the first error (a
+// fatal Wasm error wins).
+function releaseSlots(module, slots) {
+  let firstError = null
+  for (const slot of slots) {
+    try {
+      unmountModelFiles(module, slot.mounts)
+    } catch (error) {
+      if (!firstError || isFatalWasmError(error)) firstError = error
+    }
+  }
+  if (firstError) throw firstError
+}
+
+function unmountFiles(module, handle) {
+  const slots = Object.values(handle.files)
+  handle.files = {}
+  releaseSlots(module, slots)
 }
 
 function readBackendInfo(handle) {
@@ -325,9 +392,7 @@ function createInstance(owner, configurationParams, outputCb) {
     native: 0,
     engine: null,
     failure: null,
-    mounts: [],
-    sourceModel: null,
-    modelPath: null,
+    files: {},
     backendInfo: null,
     job: null,
     nextJobId: 1
@@ -347,14 +412,15 @@ function activate(handle) {
     engine.handles.add(handle)
     const { module } = engine
     try {
-      const modelPath = await mountModel(module, handle, handle.params.contextParams.model)
+      const files = await mountFiles(module, handle, handle.params)
+      files.commit()
       handle.native = check(
         module,
         module.ccall(
           'qvac_web_create',
           'number',
           ['string'],
-          [encodeConfig(handle.params, modelPath)]
+          [encodeConfig(handle.params, files.paths)]
         )
       )
       engine.instances.set(handle.native, handle)
@@ -370,22 +436,44 @@ function activate(handle) {
   })
 }
 
+// The engine already holds the new files, so a failure to unmount the replaced
+// ones does not fail the reload; a fatal one retires the engine and fails it.
+function commitReplacedFiles(engine, files) {
+  try {
+    files.commit()
+  } catch (error) {
+    if (!isFatalWasmError(error)) return
+    poison(engine, error)
+    throw error
+  }
+}
+
 function reload(handle, configurationParams) {
   checkParams(configurationParams)
   return enqueue(async () => {
     const engine = usableEngine(handle)
-    const modelPath = await mountModel(
-      engine.module,
-      handle,
-      configurationParams.contextParams.model
-    )
+    const files = await mountFiles(engine.module, handle, configurationParams)
+    try {
+      await call(
+        handle,
+        'qvac_web_reload',
+        ['number', 'string'],
+        [handle.native, encodeConfig(configurationParams, files.paths)]
+      )
+    } catch (error) {
+      // Keep mounted exactly the files the engine now holds.
+      if (error.status !== RELOAD_FAILED_AFTER_APPLY) {
+        try {
+          files.abort()
+        } catch {}
+        throw error
+      }
+      handle.params = configurationParams
+      commitReplacedFiles(engine, files)
+      throw error
+    }
     handle.params = configurationParams
-    await call(
-      handle,
-      'qvac_web_reload',
-      ['number', 'string'],
-      [handle.native, encodeConfig(configurationParams, modelPath)]
-    )
+    commitReplacedFiles(engine, files)
   })
 }
 
@@ -472,7 +560,7 @@ async function release(handle) {
       await call(handle, 'qvac_web_destroy', ['number'], [native])
     }
     engine.instances.delete(native)
-    if (!engine.failure) unmountModelFiles(engine.module, handle.mounts)
+    if (!engine.failure) unmountFiles(engine.module, handle)
   } catch (error) {
     if (isFatalWasmError(error)) poison(engine, error)
     throw error
@@ -483,8 +571,7 @@ async function release(handle) {
     // Release the engine and its memory; the next load starts a fresh one.
     if (engine.handles.size === 0) retire(engine)
     handle.engine = null
-    handle.sourceModel = null
-    handle.modelPath = null
+    handle.files = {}
   }
 }
 
@@ -501,7 +588,12 @@ function assessFit(request) {
       throw unsupported(`The ${request?.engine ?? 'parakeet'} engine`)
     }
     parseModelPath(request.modelPath)
-    if (request.vadModelPath) throw unsupported('Voice activity detection (VAD)')
+    // A null, undefined or empty VAD path means no VAD model, as in the native
+    // assessFit.
+    const vadModelPath = request.vadModelPath
+    if (vadModelPath !== undefined && vadModelPath !== null && vadModelPath !== '') {
+      parseModelPath(request.vadModelPath)
+    }
     return { status: 'unknown', devices: [], stats: {}, reason: 'backend-memory-unavailable' }
   })
 }

@@ -1072,6 +1072,44 @@ TEST_F(WhisperModelTest, AnyInputCancelHookEndsWithItsRun) {
   EXPECT_EQ(polls, pollsDuringRun);
 }
 
+// Whisper caches the VAD model it first opens, so a reload to another
+// vad_model_path must make the next run open the new file. A path that does not
+// exist shows which file the run opened: the cached model would let it succeed.
+TEST_F(WhisperModelTest, ReloadToAnotherVadModelOpensIt) {
+  if (!hasValidModelPath() || !hasValidVadModelPath()) {
+    GTEST_SKIP() << "Skipping: whisper or VAD model file not available";
+  }
+  auto config = createTestConfig();
+  config.whisperMainCfg["vad_model_path"] = getValidVadModelPath();
+  WhisperModel model(config);
+  model.load();
+
+  WhisperModel::AnyInput first;
+  first.input = std::vector<float>(16000 * 2, 0.0f);
+  EXPECT_NO_THROW(model.process(std::any(std::move(first))));
+
+  auto changed = config;
+  changed.whisperMainCfg["vad_model_path"] =
+      std::string("../../../models/missing-vad-model.bin");
+  bool openedNewModel = false;
+  try {
+    model.setConfig(changed);
+    WhisperModel::AnyInput second;
+    second.input = std::vector<float>(16000 * 2, 0.0f);
+    model.process(std::any(std::move(second)));
+  } catch (const std::exception&) {
+    openedNewModel = true;
+  }
+  EXPECT_TRUE(openedNewModel)
+      << "the run after the reload still used the cached VAD model";
+
+  model.setConfig(config);
+  WhisperModel::AnyInput third;
+  third.input = std::vector<float>(16000 * 2, 0.0f);
+  EXPECT_NO_THROW(model.process(std::any(std::move(third))))
+      << "the original VAD model works again after reloading back to it";
+}
+
 TEST_F(WhisperModelTest, ModelSetWeightsForFile) {
   auto config = createTestConfig();
   WhisperModel model(config);
