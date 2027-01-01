@@ -397,7 +397,7 @@ export type ToolSearchSource = {
  */
 export async function resolveToolSearchSource(params: ToolSearchSource): Promise<ToolSearchSource> {
   const { tools: wire } = validateTools([...(params.tools ?? [])] as Tool[] | ToolInput[])
-  const mcpTools = params.mcp?.length ? await getMcpTools([...params.mcp]) : []
+  const mcpTools = params.mcp?.length ? await getMcpTools([...params.mcp], wire) : []
   return { tools: [...mcpTools, ...wire], toolSearch: params.toolSearch }
 }
 

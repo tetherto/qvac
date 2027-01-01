@@ -284,7 +284,6 @@ export {
   executeToolSearch,
   loadedToolNames,
   searchDeferredTools,
-  resolveToolSearchSource,
   type ToolSearchOptions,
   type ToolSearchSource,
   type McpClient,
@@ -394,6 +393,7 @@ export {
   type FinetuneStats,
   type FinetuneResult
 } from '@qvac/inference/surface'
+export { resolveToolSearchSource } from '@/utils/request-tools'
 
 // SDK-owned error-code objects: `SDK_CLIENT_ERROR_CODES` holds transport/client
 // codes absent from @qvac/inference, and `SDK_SERVER_ERROR_CODES` carries the

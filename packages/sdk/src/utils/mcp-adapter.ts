@@ -1,16 +1,16 @@
 import type { Tool } from '@qvac/inference/surface'
 import type { JsonSchema } from '@qvac/inference/surface'
 import type { McpClientInput, McpClient } from '@qvac/inference/surface'
-import type { ToolHandler } from '@/utils/tool-helpers'
+import type { HandlersByTool, ToolHandler } from '@/utils/tool-helpers'
 import { mapValues } from '@/utils/object'
 
 export type { McpClient, McpClientInput } from '@qvac/inference/surface'
 
-export type ToolHandlerMap = Map<string, ToolHandler>
+type ListedTools = Awaited<ReturnType<McpClient['listTools']>>['tools']
 
 export type McpToolsResult = {
   tools: Tool[]
-  handlers: ToolHandlerMap
+  handlers: HandlersByTool
 }
 
 const VALID_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'] as const
@@ -61,30 +61,59 @@ function createMcpToolHandler(client: McpClient, toolName: string): ToolHandler 
   }
 }
 
-export async function getMcpToolsWithHandlers(clients: McpClientInput[]): Promise<McpToolsResult> {
-  const allTools: Tool[] = []
-  const handlers: ToolHandlerMap = new Map()
+const DEFAULT_SERVER_LABEL = 'MCP server'
 
-  for (const { client, includeResources, deferLoading, group } of clients) {
-    const start = allTools.length
-    const { tools: mcpTools } = await client.listTools()
+type ResourceToolNames = { list: string; read: string }
 
-    for (const mcpTool of mcpTools) {
-      allTools.push(convertMcpToolToTool(mcpTool))
-      handlers.set(mcpTool.name, createMcpToolHandler(client, mcpTool.name))
+// Names the engine treats as one: its tool grammar folds them together.
+function foldName(name: string): string {
+  return name.replace(/[^A-Za-z0-9-]+/g, '-')
+}
+
+// Names one client's resource tools, and reserves them in `taken`. With several
+// resource servers each pair carries its client's `group`, or its position.
+function nameResourceTools(
+  taken: Set<string>,
+  several: boolean,
+  group: string | undefined,
+  position: number
+): ResourceToolNames {
+  const slug = (group ?? '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_+|_+$/g, '')
+  const prefix = several && slug ? `${slug}_` : ''
+  let suffix = several && !slug ? `_${position}` : ''
+  let next = suffix ? position + 1 : position
+
+  for (;;) {
+    const names = {
+      list: `${prefix}list_resources${suffix}`,
+      read: `${prefix}read_resource${suffix}`
     }
+    const folded = [foldName(names.list), foldName(names.read)]
+    if (!folded.some((name) => taken.has(name))) {
+      for (const name of folded) taken.add(name)
+      return names
+    }
+    suffix = `_${next++}`
+  }
+}
 
-    if (includeResources !== false && client.listResources) {
-      allTools.push({
+function createResourceTools(
+  client: McpClient,
+  names: ResourceToolNames,
+  server: string
+): { tool: Tool; handler: ToolHandler }[] {
+  const entries: { tool: Tool; handler: ToolHandler }[] = [
+    {
+      tool: {
         type: 'function',
-        name: 'list_resources',
-        description: 'List available resources from MCP server',
+        name: names.list,
+        description: `List available resources from ${server}`,
         parameters: {
           type: 'object',
           properties: {}
         }
-      })
-      handlers.set('list_resources', async () => {
+      },
+      handler: async () => {
         if (!client.listResources) {
           return { resources: [] }
         }
@@ -93,47 +122,112 @@ export async function getMcpToolsWithHandlers(clients: McpClientInput[]): Promis
           type: 'text',
           text: JSON.stringify(result.resources, null, 2)
         }
-      })
-
-      if (client.readResource) {
-        allTools.push({
-          type: 'function',
-          name: 'read_resource',
-          description: 'Read content of a specific resource by URI',
-          parameters: {
-            type: 'object',
-            properties: {
-              uri: {
-                type: 'string',
-                description: 'The URI of the resource to read'
-              }
-            },
-            required: ['uri']
-          }
-        })
-        handlers.set('read_resource', async (args) => {
-          if (!client.readResource) {
-            return { error: 'readResource not available' }
-          }
-          const result = await client.readResource({
-            uri: args['uri'] as string
-          })
-          return result.contents[0]
-        })
       }
     }
+  ]
 
-    if (deferLoading === true) {
-      for (let i = start; i < allTools.length; i++) {
-        allTools[i] = { ...allTools[i]!, deferLoading: true, ...(group !== undefined && { group }) }
+  if (client.readResource) {
+    entries.push({
+      tool: {
+        type: 'function',
+        name: names.read,
+        description:
+          server === DEFAULT_SERVER_LABEL
+            ? 'Read content of a specific resource by URI'
+            : `Read content of a specific resource by URI from ${server}`,
+        parameters: {
+          type: 'object',
+          properties: {
+            uri: {
+              type: 'string',
+              description: 'The URI of the resource to read'
+            }
+          },
+          required: ['uri']
+        }
+      },
+      handler: async (args) => {
+        if (!client.readResource) {
+          return { error: 'readResource not available' }
+        }
+        const result = await client.readResource({
+          uri: args['uri'] as string
+        })
+        return result.contents[0]
       }
+    })
+  }
+
+  return entries
+}
+
+// The official MCP client defines `listResources` whatever its server supports,
+// so the capabilities the server declared decide when the client has them.
+async function offersResources({ client, includeResources }: McpClientInput): Promise<boolean> {
+  if (includeResources === false || !client.listResources) return false
+  const { getServerCapabilities } = client as {
+    getServerCapabilities?: () => unknown
+  }
+  // Awaited for clients proxied over IPC, where every method returns a promise.
+  const capabilities = (await getServerCapabilities?.call(client)) as
+    { resources?: unknown } | undefined
+  return !capabilities || Boolean(capabilities.resources)
+}
+
+// `otherTools` are the request's own tools, whose names resource tools avoid too.
+export async function getMcpToolsWithHandlers(
+  clients: McpClientInput[],
+  otherTools: readonly Tool[] = []
+): Promise<McpToolsResult> {
+  const allTools: Tool[] = []
+  const handlers: HandlersByTool = new Map()
+
+  // Every server is listed first: resource tool names must avoid all of them.
+  const listings: { input: McpClientInput; mcpTools: ListedTools; resources: boolean }[] = []
+  for (const input of clients) {
+    const { tools: mcpTools } = await input.client.listTools()
+    listings.push({ input, mcpTools, resources: await offersResources(input) })
+  }
+  const taken = new Set(
+    [...otherTools, ...listings.flatMap(({ mcpTools }) => mcpTools)].map(({ name }) =>
+      foldName(name)
+    )
+  )
+  const several = listings.filter(({ resources }) => resources).length > 1
+
+  for (const [index, { input, mcpTools, resources }] of listings.entries()) {
+    const { client, deferLoading, group } = input
+    const entries = mcpTools.map((mcpTool) => ({
+      tool: convertMcpToolToTool(mcpTool),
+      handler: createMcpToolHandler(client, mcpTool.name)
+    }))
+
+    if (resources) {
+      const position = index + 1
+      const names = nameResourceTools(taken, several, group, position)
+      const server = several
+        ? `${DEFAULT_SERVER_LABEL} ${group ? `"${group}"` : position}`
+        : DEFAULT_SERVER_LABEL
+      entries.push(...createResourceTools(client, names, server))
+    }
+
+    for (const { tool, handler } of entries) {
+      const registered: Tool =
+        deferLoading === true
+          ? { ...tool, deferLoading: true, ...(group !== undefined && { group }) }
+          : tool
+      allTools.push(registered)
+      handlers.set(registered, handler)
     }
   }
 
   return { tools: allTools, handlers }
 }
 
-export async function getMcpTools(clients: McpClientInput[]): Promise<Tool[]> {
-  const { tools } = await getMcpToolsWithHandlers(clients)
+export async function getMcpTools(
+  clients: McpClientInput[],
+  otherTools: readonly Tool[] = []
+): Promise<Tool[]> {
+  const { tools } = await getMcpToolsWithHandlers(clients, otherTools)
   return tools
 }

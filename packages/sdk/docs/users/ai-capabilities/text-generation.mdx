@@ -315,7 +315,7 @@ Notes:
   instead, once per conversation: it lists the MCP tools the way `completion()`
   does.
 * `group` is the heading a tool is listed under in the catalog — a skill or an
-  MCP server name.
+  MCP server name. It can also name a server's resource tools; see [MCP](#mcp).
 * To defer an MCP server's tools, set it on the client entry:
   `mcp: [{ client, deferLoading: true, group: 'github' }]`.
 * Loading a definition twice declares it once; the search result says the tool
@@ -325,6 +325,7 @@ Notes:
   or `required`, or a name equal to an always-loaded tool's, `tool_search` or
   an earlier deferred tool's once every run of characters outside `A-Z`, `a-z`,
   `0-9` and `-` is read as `-` (`get_weather` and `get-weather`).
+  A call always runs the handler of the tool the model was shown.
 * `completion()` stays stateless. The loaded set is read back from the
   conversation, so a reopened chat given the same tools and the same history has
   the same tools loaded, and concurrent chats cannot mix.
@@ -357,6 +358,8 @@ You create and manage the MCP client, connect it to one or more MCP servers, and
 </WrapCode>
 </Tab>
 </Tabs>
+
+For a server that offers resources, `completion()` also adds `list_resources` and `read_resource` tools; set `includeResources: false` on the client entry to leave them out. When several servers offer resources, each gets its own pair, named after the entry's `group` (`github_list_resources`, `github_read_resource`) or, without one, its position in `mcp` (`list_resources_1`, `read_resource_1`). A pair whose names are already taken by another tool gets a number too. Give each server its own `group`, and keep it for the whole conversation: position-based names move to another server when entries are added, removed or reordered. Going from one resource server to several renames the first one's tools too.
 
 <Callout type="warn">
 MCP is available in the JS/TS client only. The integration lives in the client, not in the worker, so the Python and Kotlin clients cannot reach it.

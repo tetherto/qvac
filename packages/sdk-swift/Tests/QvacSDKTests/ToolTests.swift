@@ -44,6 +44,29 @@ import Testing
                 ]))
     }
 
+    @Test func toolsSharingANameRunTheDeclaredOne() async throws {
+        func tool(_ result: String, deferred: Bool) -> QvacTool {
+            QvacTool(name: "send", description: "Send", deferLoading: deferred) { _ in .string(result) }
+        }
+        func call(_ tools: [QvacTool]) async throws -> QvacToolCall {
+            let frames = [
+                #"{"type":"completionStream","done":true,"events":[{"type":"toolCall","seq":0,"call":{"id":"c1","name":"send","arguments":{}}},{"type":"completionDone","seq":1,"stopReason":"eos"}]}"#
+            ]
+            let client = QvacClient(transport: FakeTransport(replies: [frames]))
+            let run = try client.completion.run(modelId: "m1", history: [.user("Hi")], tools: tools)
+            return try #require(try await run.toolCalls().first)
+        }
+
+        let bothDeferred = try await call([tool("first", deferred: true), tool("second", deferred: true)])
+        #expect(try await bothDeferred.invoke() == .string("first"))
+        let loadedSecond = try await call([tool("first", deferred: true), tool("second", deferred: false)])
+        #expect(try await loadedSecond.invoke() == .string("second"))
+        let loadedFirst = try await call([tool("first", deferred: false), tool("second", deferred: true)])
+        #expect(try await loadedFirst.invoke() == .string("first"))
+        let unhandled = QvacTool(name: "send", description: "Send")
+        #expect(try await !call([unhandled, tool("second", deferred: true)]).canInvoke)
+    }
+
     @Test func answersTheWorkersToolCallbacksAndKeepsTheLastTurn() async throws {
         let frames = [
             #"{"type":"completionOrchestrate","turn":0,"events":[{"type":"contentDelta","seq":0,"text":"Let me check."}],"toolCallback":{"callId":"cb1","name":"weather","arguments":{"city":"Oslo"}}}"#,

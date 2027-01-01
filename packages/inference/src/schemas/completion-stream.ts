@@ -205,7 +205,9 @@ export function refineToolChoiceMatchesTools(
   if (toolChoice === TOOL_SEARCH_NAME && data.tools?.some((tool) => tool.deferLoading === true)) {
     return
   }
-  const named = data.tools?.find((tool) => tool.name === toolChoice)
+  // Of tools sharing a name, the prompt declares an always-loaded one.
+  const sameName = data.tools?.filter((tool) => tool.name === toolChoice) ?? []
+  const named = sameName.find((tool) => tool.deferLoading !== true) ?? sameName[0]
   if (!named) {
     ctx.addIssue({
       code: 'custom',
