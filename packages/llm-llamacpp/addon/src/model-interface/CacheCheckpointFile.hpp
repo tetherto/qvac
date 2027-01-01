@@ -33,9 +33,10 @@ inline constexpr uint32_t CHECKPOINT_ENDS_AT_USER_TURN = 1U << 0;
 /// Appends the newest partial checkpoint with a payload in `checkpoints`, and
 /// the newest such one ending at a user message when it is older, oldest
 /// first, to the cacheKey file at `path`, which already holds the header, the
-/// ledger and the sequence state (a `.tmp` file before its promotion). With
-/// none the file is left untouched. On a write failure the file is cut back to
-/// its previous size, so the state is still saved, and false is returned.
+/// ledger and the sequence state (a `.tmp` file before its promotion).
+/// Shared-prefix checkpoints are never written. With none to write the file is
+/// left untouched. On a write failure the file is cut back to its previous
+/// size, so the state is still saved, and false is returned.
 bool appendCheckpointSection(
     const std::string& path, const Checkpoints& checkpoints) noexcept;
 
