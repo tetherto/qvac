@@ -57,6 +57,7 @@
       "client": "kotlin",
       "entry": "packages/sdk-kotlin#QvacClient",
       "links": {
+        "kotlin/class:QvacCaller.serverLogs": "fn:loggingStream",
         "kotlin/class:QvacVla.run": "fn:vla"
       },
       "sources": [
@@ -72,6 +73,9 @@
       "client": "swift",
       "entry": "packages/sdk-swift/Sources#QvacClient",
       "links": {
+        "swift/class:QvacLogs.all": "fn:subscribeServerLogs",
+        "swift/class:QvacLogs.model": "fn:loggingStream",
+        "swift/class:QvacLogs.sdk": "fn:loggingStream",
         "swift/class:QvacLogs.stream": "fn:loggingStream",
         "swift/class:QvacTraining.state": "fn:finetune",
         "swift/class:QvacVla.run": "fn:vla"
