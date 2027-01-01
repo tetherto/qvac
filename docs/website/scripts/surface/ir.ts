@@ -9,6 +9,8 @@ export type Literal = string | number | boolean | null
 
 /** One way to call a function. */
 export interface Signature {
+  /** Only when a function has several ways to be called. */
+  description?: string
   params: Param[]
   returns: TypeNode
   returnsDescription?: string
@@ -27,7 +29,8 @@ export interface Choice {
 export type TypeNode =
   | { kind: 'primitive'; name: string }
   | { kind: 'literal'; value: Literal }
-  | { kind: 'object'; fields: Field[]; index?: { key: TypeNode; value: TypeNode } }
+  /** `also`: the types of a library that the object is too, as a `Promise` with a field more. */
+  | { kind: 'object'; fields: Field[]; also?: TypeNode[]; index?: { key: TypeNode; value: TypeNode } }
   | { kind: 'array'; items: TypeNode }
   | { kind: 'tuple'; items: TypeNode[] }
   | { kind: 'union'; of: TypeNode[]; choice?: Choice }
@@ -147,6 +150,7 @@ const typeNode: z.ZodType<TypeNode> = z.lazy(() =>
       .object({
         kind: z.literal('object'),
         fields: z.array(field),
+        also: z.array(typeNode).optional(),
         index: z.object({ key: typeNode, value: typeNode }).strict().optional(),
       })
       .strict(),
@@ -183,7 +187,7 @@ const param: z.ZodType<Param> = z
   })
   .strict()
 const signature: z.ZodType<Signature> = z
-  .object({ params: z.array(param), returns: typeNode, returnsDescription: z.string().optional() })
+  .object({ description: z.string().min(1).optional(), params: z.array(param), returns: typeNode, returnsDescription: z.string().optional() })
   .strict()
 
 const symbol: z.ZodType<SurfaceSymbol> = z
@@ -257,7 +261,7 @@ export function union(of: readonly TypeNode[]): TypeNode {
 export function childrenOf(type: TypeNode): TypeNode[] {
   switch (type.kind) {
     case 'object':
-      return [...type.fields.map((item) => item.type), ...(type.index ? [type.index.key, type.index.value] : [])]
+      return [...type.fields.map((item) => item.type), ...(type.also ?? []), ...(type.index ? [type.index.key, type.index.value] : [])]
     case 'array':
       return [type.items]
     case 'tuple':

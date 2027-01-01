@@ -39,6 +39,7 @@ function directions(index: Index): Map<string, Direction> {
       if (target) visit(target, next)
     } else if (type.kind === 'object') {
       type.fields.forEach((field) => visit(field.type, way))
+      type.also?.forEach((item) => visit(item, way))
       if (type.index) visit(type.index.value, way)
     } else if (type.kind === 'array') visit(type.items, way)
     else if (type.kind === 'tuple') type.items.forEach((item) => visit(item, way))
@@ -115,6 +116,9 @@ class Comparison {
     if (same(before, after)) return
     if (before.kind === 'object' && after.kind === 'object') {
       this.fields(id, before.fields, after.fields, way)
+      const [old, now] = [before.also ?? [], after.also ?? []]
+      if (old.length === now.length) old.forEach((part, at) => this.type(id, part, now[at], way))
+      else this.add(id, 'breaking', 'the type changed')
       if (!same(before.index, after.index)) this.add(id, 'breaking', 'the type of its values changed')
       return
     }
@@ -171,6 +175,7 @@ class Comparison {
     }
     before.forEach((old, at) => {
       const now = after[at]
+      this.texts(id, old, now)
       this.fields(id, old.params, now.params, params)
       const order = (list: Signature) => list.params.filter((param) => !param.in).map((param) => param.name)
       const common = order(old).filter((name) => order(now).includes(name))

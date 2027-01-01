@@ -34,3 +34,5 @@ yarn-error.log*
 next-env.d.ts
 # documentation lines materialized from their pinned commits
 /.lines/
+# the public surface of the packages, built on demand (`npm run docs:surface`)
+/.surface/

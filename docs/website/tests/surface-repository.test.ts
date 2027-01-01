@@ -1,0 +1,104 @@
+/**
+ * The surface of the real packages. Needs their dependencies and their build,
+ * so it runs only when `SURFACE_ROOT` says where a prepared checkout is:
+ *
+ *   SURFACE_ROOT=../.. npx vitest run tests/surface-repository.test.ts
+ */
+import { readFileSync } from 'node:fs'
+import * as path from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { run } from '../scripts/build-surface'
+import { find, indexOf, partIds, type Index } from '../scripts/surface/ids'
+import { typesOf, walk, type Surface, type SurfaceSymbol, type TypeNode } from '../scripts/surface/ir'
+import type { Report } from '../scripts/surface/report'
+import { temporary } from './surface-helpers'
+
+const root = process.env.SURFACE_ROOT
+const MINUTE = 60_000
+
+interface Result {
+  surfaces: Record<string, Surface & { index: Index }>
+  reports: Report[]
+}
+
+async function build(...argv: string[]): Promise<Result> {
+  const out = temporary()
+  const { code, stdout, stderr } = await run(['--no-prepare', '--json', '--root', root as string, '--out', out, ...argv])
+  if (code !== 0) throw new Error(stderr)
+  const reports = JSON.parse(stdout) as Report[]
+  const surfaces = Object.fromEntries(
+    reports.map(({ name, entry }) => {
+      const surface = JSON.parse(readFileSync(path.join(out, name, `${entry}.json`), 'utf-8')) as Surface
+      return [`${name}/${entry}`, { ...surface, index: indexOf(surface) }]
+    }),
+  )
+  return { surfaces, reports }
+}
+
+/** What is not resolved in the parameters of a symbol, through its types. */
+function openParams(symbol: SurfaceSymbol, index: Index): string[] {
+  const found: string[] = []
+  const seen = new Set<string>()
+  const visit = (type: TypeNode) =>
+    walk(type, (node) => {
+      if (node.kind === 'opaque') found.push(`${node.text}: ${node.reason}`)
+      const target = node.kind === 'ref' && !seen.has(node.id) && seen.add(node.id) ? index.get(node.id) : undefined
+      if (target) typesOf(target).forEach(visit)
+    })
+  for (const { params } of symbol.signatures ?? []) params.forEach((param) => visit(param.type))
+  return found
+}
+
+describe.runIf(root)('the SDK', () => {
+  let sdk: Result
+  beforeAll(async () => {
+    sdk = await build('--package', 'sdk')
+  }, 3 * MINUTE)
+  const js = () => sdk.surfaces['sdk/js']
+
+  it('has every type of every function resolved', () => {
+    expect(sdk.reports.find(({ entry }) => entry === 'js')?.unresolved).toEqual([])
+  })
+
+  it('has one part for each type of model in loadModel, with its options', () => {
+    const load = js().index.get('fn:loadModel') as SurfaceSymbol
+    const parts = partIds(load, js().index)
+    expect(parts.length).toBeGreaterThanOrEqual(19)
+    for (const model of ['llm', 'ocr', 'whisper']) {
+      expect(find(js().index, `fn:loadModel#modelType=${model}.modelConfig`)?.node).toMatchObject({ name: 'modelConfig' })
+    }
+    expect(openParams(load, js().index)).toEqual([])
+  })
+
+  it('groups every constant of a model by its type of model', () => {
+    const models = js().symbols.filter(({ kind, type }) => kind === 'const' && type?.kind === 'object' && type.fields.some(({ name }) => name === 'registryPath'))
+    expect(models.length).toBeGreaterThan(400)
+    const parts = new Set(partIds(js().index.get('fn:loadModel') as SurfaceSymbol, js().index).flatMap((id) => id.split('=')[1].split('|')))
+    expect(models.filter(({ group }) => !group || !parts.has(group)).map(({ name, group }) => `${name}: ${group}`)).toEqual([])
+  })
+})
+
+describe.runIf(root)('packages of other kinds, with the same code', () => {
+  let others: Result
+  beforeAll(async () => {
+    const versions = path.resolve(import.meta.dirname, 'fixtures', 'versions')
+    const [rag, fixtures] = await Promise.all([build('--package', 'rag'), build('--versions', versions)])
+    others = { surfaces: { ...rag.surfaces, ...fixtures.surfaces }, reports: [...rag.reports, ...fixtures.reports] }
+  }, 3 * MINUTE)
+
+  it('reads RAG, where the functions are methods of the object that createRag returns', () => {
+    expect(others.surfaces['rag/js'].index.get('object:Rag.search')).toMatchObject({ kind: 'method', call: 'rag.search' })
+  })
+
+  it('reads an addon, with its class and its namespace', () => {
+    const { index } = others.surfaces['llm-llamacpp/main']
+    expect(index.get('class:LlmLlamacpp')).toMatchObject({ call: 'new LlmLlamacpp' })
+    expect(index.get('class:LlmLlamacpp.run')?.signatures).toHaveLength(2)
+    expect(index.get('type:RunOptions')).toBeDefined()
+    expect(others.surfaces['llm-llamacpp/logging'].index.get('logging/fn:setLogger')).toBeDefined()
+  })
+
+  it('reads an internal library', () => {
+    expect(others.surfaces['inference/js'].symbols.length).toBeGreaterThan(500)
+  })
+})

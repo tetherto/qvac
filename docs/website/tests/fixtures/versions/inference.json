@@ -1,0 +1,24 @@
+{
+  "package": "@qvac/inference",
+  "kind": "platform",
+  "interfaces": [
+    "api"
+  ],
+  "clients": [
+    "js-ts"
+  ],
+  "surface": [
+    {
+      "id": "js",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/inference/src/index.ts"
+    }
+  ],
+  "path": "/ecosystem/packages/inference",
+  "paths": [
+    "packages/inference/docs/users"
+  ],
+  "lines": []
+}

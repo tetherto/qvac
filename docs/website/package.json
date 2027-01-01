@@ -14,6 +14,7 @@
     "postinstall": "patch-package && fumadocs-mdx",
     "docs:generate": "bun run scripts/run-docs-generate.ts",
     "docs:contract": "bun run scripts/check-contract.ts",
+    "docs:surface": "bun run scripts/build-surface.ts",
     "docs:audit-tsdoc": "bun run scripts/api-docs/audit-tsdoc.ts",
     "docs:generate-api": "bun run scripts/generate-api-docs.ts",
     "docs:generate-release-notes": "bun run scripts/generate-release-notes.ts",

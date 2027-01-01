@@ -11,6 +11,22 @@
     "kotlin",
     "swift"
   ],
+  "surface": [
+    {
+      "id": "js",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/sdk/src/index.ts",
+      "prepare": [
+        "@qvac/inference:build"
+      ],
+      "sources": [
+        "packages/sdk",
+        "packages/inference"
+      ]
+    }
+  ],
   "path": "/sdk",
   "paths": [
     "packages/sdk/docs/users",
