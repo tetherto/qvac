@@ -3298,7 +3298,7 @@ curl http://localhost:11435/v1/fine_tuning/jobs \
 | `learning_rate` | QVAC extension. Absolute learning rate. |
 | `lora_rank` / `lora_alpha` | QVAC extension. LoRA rank and scaling. |
 | `lora_modules` | QVAC extension. Comma-separated modules to train. |
-| `context_length` | QVAC extension. Training sequence length in tokens. |
+| `context_length` | QVAC extension. Training sequence length in tokens. Sets the batch and micro-batch size to this value so all attention modules, including `attn_k` and `attn_v`, train. Memory grows with this value and there is no upper limit: how much a job needs depends on the model and the device, so choose a value your hardware can hold. For example, Qwen3 0.6B (Q4) on the CPU of a Mac mini (Apple M6, 24 GB RAM) peaked at 3.18 GB of resident memory at `context_length` 256 and 8.97 GB at 1024. On Adreno 800+ with Vulkan, keep it at 128 or below: the addon caps the micro-batch at 128, so above that K and V do not train, and a value that is not a multiple of 128 aborts the job. |
 
 The response is a `fine_tuning.job` object. `fine_tuned_model` stays `null`: the adapter is not registered as a model. Once the job succeeds, `result_files` holds the adapter's file id.
 

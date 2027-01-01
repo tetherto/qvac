@@ -1204,7 +1204,15 @@ Only `method.type: "supervised"` is accepted. `n_epochs` maps to the SDK;
 `batch_size` and `learning_rate_multiplier` must be `"auto"` (the trainer batches
 by tokens, and there is no base rate to multiply). QVAC extension fields at the top
 level of the body: `learning_rate` (absolute), `lora_rank`, `lora_alpha`,
-`lora_modules` and `context_length`.
+`lora_modules` and `context_length`. `context_length` also sets the batch and
+micro-batch size to its value so all attention modules, including `attn_k` and
+`attn_v`, train. Memory grows with this value and there is no upper limit: how
+much a job needs depends on the model and the device, so choose a value your
+hardware can hold. For example, Qwen3 0.6B (Q4) on the CPU of a Mac mini (Apple M6,
+24 GB RAM) peaked at 3.18 GB of resident memory at `context_length` 256 and 8.97 GB
+at 1024. On Adreno 800+ with Vulkan, keep it at 128 or below: the addon caps the
+micro-batch at 128, so above that K and V do not train, and a value that is not a
+multiple of 128 aborts the job.
 
 One job per model at a time (`409 model_busy`); training holds the model
 exclusively, so chat on that alias waits. `pause` keeps a checkpoint that
