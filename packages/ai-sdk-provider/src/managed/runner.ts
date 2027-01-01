@@ -1,7 +1,6 @@
 import { readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { chmod, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -200,22 +199,11 @@ if (invokedDirectly) {
   void runRunner(readRunnerParamsFile(process.argv[2] ?? ''))
 }
 
-// Resolve the runner module's own path + the command needed to execute it,
-// transparently handling both compiled (`dist/.../runner.js` under Node) and
-// dev (`src/.../runner.ts` under tsx) layouts so the client can spawn us.
+// Resolve the runner module's own path + the command needed to execute it.
+// Turbopack resolves a literal `require.resolve` at build time, and apps don't have `tsx`.
 export function runnerSpawnSpec(paramsPath: string): { command: string; args: string[] } {
   const here = fileURLToPath(import.meta.url)
-  if (!here.endsWith('.ts')) {
-    // Production: a compiled `.js` runs directly under Node.
-    return { command: process.execPath, args: [here, paramsPath] }
-  }
-  // Dev/test: run the `.ts` through tsx's CLI. We invoke the resolved CLI entry
-  // via `node <tsx-cli> <runner.ts>` rather than `node --import tsx` so it works
-  // on every Node 20.x (`--import` needs 20.6+); tsx is a dev-only dependency.
-  const require = createRequire(import.meta.url)
-  const pkgJson = require.resolve('tsx/package.json')
-  const pkg = require(pkgJson) as { bin?: string | Record<string, string> }
-  const binRel = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.['tsx']
-  if (binRel === undefined) throw new Error('Unable to resolve tsx CLI for managed-mode dev runner')
-  return { command: process.execPath, args: [join(dirname(pkgJson), binRel), here, paramsPath] }
+  // Compiled `.js` runs directly. Dev and tests run the `.ts` through tsx.
+  const loader = here.endsWith('.ts') ? ['--import', 'tsx'] : []
+  return { command: process.execPath, args: [...loader, here, paramsPath] }
 }

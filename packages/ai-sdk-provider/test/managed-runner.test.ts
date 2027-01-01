@@ -62,3 +62,8 @@ test('runner params use a restrictive one-shot file instead of exposing the key 
     await assert.rejects(stat(paramsPath), { code: 'ENOENT' })
   })
 })
+
+test('the runner resolves no tsx, which bundlers would look up in the app they build', async () => {
+  const source = await readFile(new URL('../src/managed/runner.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /resolve\(\s*['"]tsx/)
+})
