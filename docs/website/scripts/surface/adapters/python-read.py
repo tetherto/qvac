@@ -241,6 +241,15 @@ def deprecated(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> s
     return None
 
 
+def yields(node: ast.AST) -> bool:
+    """A function that gives its values one by one is not awaited."""
+    inner = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+    return any(
+        isinstance(child, (ast.Yield, ast.YieldFrom)) or (not isinstance(child, inner) and yields(child))
+        for child in ast.iter_child_nodes(node)
+    )
+
+
 def signature(node: ast.FunctionDef | ast.AsyncFunctionDef, module: Module, method: bool) -> tuple[dict, str | None]:
     _, described = texts(node)
     args = node.args
@@ -250,6 +259,8 @@ def signature(node: ast.FunctionDef | ast.AsyncFunctionDef, module: Module, meth
     static = any(getattr(item, "id", "") == "staticmethod" for item in node.decorator_list)
     if method and not static:
         pairs = pairs[1:]
+    by_name = {arg.arg for arg in args.kwonlyargs}
+    by_position = {arg.arg for arg in args.posonlyargs}
     params = []
     for arg, default in pairs:
         params.append(
@@ -259,15 +270,17 @@ def signature(node: ast.FunctionDef | ast.AsyncFunctionDef, module: Module, meth
                 "optional": default is not None,
                 **({"default": ast.unparse(default)} if default is not None and ast.unparse(default) != "None" else {}),
                 **({"description": described[arg.arg]} if arg.arg in described else {}),
+                **({"by": "name"} if arg.arg in by_name else {"by": "position"} if arg.arg in by_position else {}),
             }
         )
     if args.vararg:
         items = {"kind": "array", "items": type_of(args.vararg.annotation, module)}
-        params.append({"name": args.vararg.arg, "type": items, "optional": True})
+        params.append({"name": args.vararg.arg, "type": items, "optional": True, "by": "position"})
     if args.kwarg:
-        params.append({"name": args.kwarg.arg, "type": type_of(args.kwarg.annotation, module), "optional": True})
+        params.append({"name": args.kwarg.arg, "type": type_of(args.kwarg.annotation, module), "optional": True, "by": "name"})
     returns = type_of(node.returns, module) if node.returns else external("Any")
-    return {"params": params, "returns": returns}, args.kwarg.arg if args.kwarg else None
+    waits = {"async": True} if isinstance(node, ast.AsyncFunctionDef) and not yields(node) else {}
+    return {"params": params, "returns": returns, **waits}, args.kwarg.arg if args.kwarg else None
 
 
 def uses(node: ast.AST, module: Module) -> list[list[str]]:

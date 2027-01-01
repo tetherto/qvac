@@ -57,6 +57,10 @@
       "interface": "api",
       "client": "kotlin",
       "entry": "packages/sdk-kotlin#QvacClient",
+      "prepare": [
+        "packages/sdk-kotlin/scripts/generate-contract.py"
+      ],
+      "generated": "packages/sdk-kotlin/build/generated/contract/kotlin",
       "links": {
         "kotlin/class:QvacCaller.serverLogs": "fn:loggingStream",
         "kotlin/class:QvacVla.run": "fn:vla"
@@ -73,6 +77,10 @@
       "interface": "api",
       "client": "swift",
       "entry": "packages/sdk-swift/Sources#QvacClient",
+      "prepare": [
+        "packages/sdk-swift/scripts/generate.py"
+      ],
+      "generated": "packages/sdk-swift/Sources/QvacSDK/Generated",
       "links": {
         "swift/class:QvacLogs.all": "fn:subscribeServerLogs",
         "swift/class:QvacLogs.model": "fn:loggingStream",

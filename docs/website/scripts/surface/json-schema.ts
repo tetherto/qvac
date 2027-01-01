@@ -1,5 +1,5 @@
 /** JSON Schema, as the types of the surface. Used by every adapter that reads one. */
-import { opaque, primitive, union, type Choice, type Field, type Literal, type TypeNode } from './ir'
+import { opaque, primitive, union, within, type Choice, type Field, type Literal, type TypeNode, type Written } from './ir'
 
 export type Json = Record<string, unknown>
 
@@ -31,6 +31,20 @@ export function choiceOf(parts: readonly TypeNode[], resolve: (type: TypeNode) =
   return undefined
 }
 
+/** The type that a generator writes for a schema, read from what it wrote. */
+export interface Generated {
+  written?: Written
+  field: (name: string) => Generated | undefined
+  items: () => Generated | undefined
+  values: () => Generated | undefined
+  /** One for each part of a union, in order. `undefined`: it is not written as one. */
+  parts: (count: number) => { case: string; of?: Generated }[] | undefined
+  /** Whether it has a field. `undefined`: it has no list of them. */
+  has: (name: string) => boolean | undefined
+  /** The two do not say the same. */
+  differs: (message: string) => void
+}
+
 export interface Options {
   /** The type behind a `$ref`. */
   ref: (pointer: string) => TypeNode
@@ -44,33 +58,62 @@ function format(schema: Json): TypeNode {
   return primitive('string')
 }
 
-export function typeOf(schema: unknown, options: Options): TypeNode {
+/** A schema as a type. With `own`, each part has the name that a reader writes. */
+export function typeOf(schema: unknown, options: Options, own?: Generated): TypeNode {
+  const type = shapeOf(schema, options, own)
+  const name = own?.written?.name
+  // `null` is a value, the name of a symbol is already in its id, and an optional type has the name of its part.
+  if (!name || (type.kind === 'literal' && type.value === null) || (type.kind === 'ref' && type.id.endsWith(`:${name}`))) return type
+  if (type.kind === 'union' && type.of.some((part) => part.written?.name === name || (part.kind === 'ref' && part.id.endsWith(`:${name}`)))) return type
+  return { ...type, written: { ...type.written, name } }
+}
+
+const isNull = (schema: unknown) => isObject(schema) && schema.type === 'null'
+
+/** What is generated for each part of a list. `null` has no case: the type is an optional one. */
+function partsOf(list: readonly unknown[], own: Generated | undefined): { case?: string; of?: Generated }[] {
+  if (!own) return list.map(() => ({}))
+  const full = list.filter((item) => !isNull(item))
+  if (full.length === 1 && list.length > 1) return list.map((item) => (isNull(item) ? {} : { of: own }))
+  const parts = own.parts(full.length)
+  return list.map((item) => (parts && !isNull(item) ? parts[full.indexOf(item)] : {}))
+}
+
+function shapeOf(schema: unknown, options: Options, own?: Generated): TypeNode {
   if (schema === true || (isObject(schema) && Object.keys(schema).every((key) => key === 'description' || key === 'title'))) return primitive('unknown')
   if (schema === false) return primitive('never')
   if (!isObject(schema)) return opaque(JSON.stringify(schema) ?? 'undefined', 'not a schema')
   if (isObject(schema.not) && Object.keys(schema.not).length === 0) return primitive('never')
   if (typeof schema.$ref === 'string') return options.ref(schema.$ref)
   if ('const' in schema) return { kind: 'literal', value: schema.const as Literal }
-  if (Array.isArray(schema.enum)) return union((schema.enum as Literal[]).map((value) => ({ kind: 'literal', value })))
+  if (Array.isArray(schema.enum)) {
+    const values = schema.enum as Literal[]
+    const cases = own?.parts(values.length)
+    return union(values.map((value, at) => within({ kind: 'literal', value }, cases && [cases[at].case])))
+  }
 
   const list = (schema.anyOf ?? schema.oneOf) as unknown[] | undefined
   if (list) {
-    const shared = isObject(schema.properties) ? typeOf({ ...schema, anyOf: undefined, oneOf: undefined }, options) : undefined
-    const parts = list.map((item) => {
-      const part = typeOf(item, options)
-      return shared?.kind === 'object' && part.kind === 'object' ? merge([shared, part]) : part
+    const common = (of?: Generated) => (isObject(schema.properties) ? typeOf({ ...schema, anyOf: undefined, oneOf: undefined }, options, of) : undefined)
+    const forms = partsOf(list, own)
+    const shared = common(forms.some((form) => form.case) ? undefined : own)
+    const parts = list.map((item, at) => {
+      const { case: name, of } = forms[at]
+      const part = typeOf(item, options, of)
+      const whole = shared?.kind === 'object' && part.kind === 'object' ? { ...merge([(name && common(of)) || shared, part]), ...(part.written && { written: part.written }) } : part
+      return within(whole, name ? [name] : undefined)
     })
     // Parts that only say which fields go together add no type.
     if (shared && parts.every((part) => part.kind === 'primitive')) return shared
     return choose(union(parts), options)
   }
   if (Array.isArray(schema.allOf)) {
-    const parts = [...(schema.allOf as unknown[]), ...(isObject(schema.properties) ? [{ ...schema, allOf: undefined }] : [])].map((item) => typeOf(item, options))
+    const parts = [...(schema.allOf as unknown[]), ...(isObject(schema.properties) ? [{ ...schema, allOf: undefined }] : [])].map((item) => typeOf(item, options, own))
     const objects = parts.filter((part) => part.kind === 'object')
     return objects.length === parts.length ? merge(objects) : parts.length === 1 ? parts[0] : (objects[0] ?? parts[0])
   }
 
-  if (Array.isArray(schema.type)) return union((schema.type as string[]).map((type) => typeOf({ ...schema, type }, options)))
+  if (Array.isArray(schema.type)) return union((schema.type as string[]).map((type) => typeOf({ ...schema, type }, options, type === 'null' ? undefined : own)))
   switch (schema.type) {
     case 'string':
       return format(schema)
@@ -82,10 +125,10 @@ export function typeOf(schema: unknown, options: Options): TypeNode {
       return { kind: 'literal', value: null }
     case 'array':
       if (Array.isArray(schema.prefixItems)) return { kind: 'tuple', items: (schema.prefixItems as unknown[]).map((item) => typeOf(item, options)) }
-      return { kind: 'array', items: typeOf(schema.items ?? true, options) }
+      return { kind: 'array', items: typeOf(schema.items ?? true, options, own?.items()) }
     case 'object':
     case undefined:
-      if (schema.type || schema.properties || schema.additionalProperties !== undefined) return object(schema, options)
+      if (schema.type || schema.properties || schema.additionalProperties !== undefined) return object(schema, options, own)
   }
   return opaque(JSON.stringify(schema).slice(0, 80), 'a schema that says no type')
 }
@@ -96,12 +139,12 @@ function choose(type: TypeNode, options: Options): TypeNode {
   return choice ? { ...type, choice } : type
 }
 
-export function field(name: string, schema: unknown, optional: boolean, options: Options): Field {
+export function field(name: string, schema: unknown, optional: boolean, options: Options, generated?: Generated): Field {
   const own = isObject(schema) ? schema : {}
   const description = typeof own.description === 'string' ? own.description.trim() : ''
   return {
     name,
-    type: typeOf(schema, options),
+    type: typeOf(schema, options, generated),
     optional,
     ...('default' in own && { default: JSON.stringify(own.default) }),
     ...(description && { description }),
@@ -109,12 +152,19 @@ export function field(name: string, schema: unknown, optional: boolean, options:
   }
 }
 
-function object(schema: Json, options: Options): TypeNode {
+function object(schema: Json, options: Options, generated?: Generated): TypeNode {
   const required = new Set((schema.required ?? []) as string[])
-  const fields = Object.entries((schema.properties ?? {}) as Json).map(([name, own]) => field(name, own, !required.has(name), options))
+  const fields = Object.entries((schema.properties ?? {}) as Json).flatMap(([name, own]) => {
+    const found = field(name, own, !required.has(name), options, generated?.field(name))
+    if (generated?.has(name) !== false) return [found]
+    // A field that no value can have is not written in the code of a client.
+    if (found.type.kind === 'primitive' && found.type.name === 'never') return []
+    generated.differs(`has \`${name}\` in the contract, and \`${generated.written?.name}\` does not`)
+    return [found]
+  })
   const rest = schema.additionalProperties
   // Without fields, an object that says nothing else accepts any.
-  const index = isObject(rest) || rest === true || (rest === undefined && fields.length === 0) ? typeOf(rest ?? true, options) : undefined
+  const index = isObject(rest) || rest === true || (rest === undefined && fields.length === 0) ? typeOf(rest ?? true, options, generated?.values()) : undefined
   return { kind: 'object', fields, ...(index && !(fields.length > 0 && isEmpty(rest)) && { index: { key: primitive('string'), value: index } }) }
 }
 

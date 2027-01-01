@@ -114,6 +114,47 @@ describe.runIf(root)('the SDK', () => {
     expect(partIds(index.get(load) as SurfaceSymbol, index).filter((part) => !part.endsWith('=*')).length).toBeGreaterThanOrEqual(19)
   })
 
+  it('describes an option of loadModel only with what is true of every model', () => {
+    const param = (entry: string, id: string, name: string) => sdk.surfaces[`sdk/${entry}`].index.get(id)?.signatures?.flatMap(({ params }) => params).find((item) => item.name === name)
+    expect(param('kotlin', 'kotlin/class:QvacModels.load', 'modelType')).not.toHaveProperty('description')
+    expect(param('swift', 'swift/class:QvacModels.load', 'modelType')).not.toHaveProperty('description')
+    expect(param('python', 'python/fn:load_model', 'model_src')).toMatchObject({ type: { name: 'unknown' }, description: expect.stringContaining('ModelConstant') })
+  })
+
+  it.each(['kotlin', 'swift'])('reads every declaration of %s, and what it generates agrees with the contract', (entry) => {
+    expect(sdk.surfaces[`sdk/${entry}`].notes.filter(({ kind }) => kind === 'syntax' || kind === 'generated')).toEqual([])
+  })
+
+  it('has every name of the typed loadModel in the README of Kotlin', () => {
+    const { index } = sdk.surfaces['sdk/kotlin']
+    const readme = readFileSync(path.join(root as string, 'packages/sdk-kotlin/README.md'), 'utf-8')
+    const example = /val request = (LoadModelRequest[\s\S]*?)\nval /.exec(readme)?.[1] ?? ''
+    const written = [...example.matchAll(/\b([A-Z]\w*(?:\.[A-Z]\w*)?)\(/g)].map(([, name]) => name)
+    expect(written.length).toBeGreaterThanOrEqual(4)
+    const names = new Set<string>()
+    walk(index.get('kotlin/type:LoadModelRequest')?.type as TypeNode, ({ written: own }) => [...(own?.cases ?? []), own?.name ?? ''].forEach((name) => names.add(name)))
+    expect(written.filter((name) => !names.has(name))).toEqual([])
+  })
+
+  it.each(['kotlin', 'swift'])('gives each value of an enum of %s its own case', (entry) => {
+    const plain = (text: unknown) => String(text).toLowerCase().replace(/[^a-z0-9]/g, '')
+    const wrong: string[] = []
+    let count = 0
+    for (const symbol of sdk.surfaces[`sdk/${entry}`].symbols) {
+      for (const type of typesOf(symbol)) {
+        walk(type, (node) => {
+          const name = node.kind === 'literal' && typeof node.value === 'string' && /[a-z]/i.test(node.value) ? node.written?.cases?.at(-1)?.split('.').pop() : undefined
+          if (!name || node.kind !== 'literal') return
+          count += 1
+          // The generators number a value that is alone beside other types.
+          if (!/^variant\d+$/i.test(name) && !plain(name).includes(plain(node.value))) wrong.push(`${node.value}: ${name}`)
+        })
+      }
+    }
+    expect(count).toBeGreaterThan(100)
+    expect([...new Set(wrong)]).toEqual([])
+  })
+
   it('groups every constant of a model by its type of model', () => {
     const models = js().symbols.filter(({ kind, type }) => kind === 'const' && type?.kind === 'object' && type.fields.some(({ name }) => name === 'registryPath'))
     expect(models.length).toBeGreaterThan(400)

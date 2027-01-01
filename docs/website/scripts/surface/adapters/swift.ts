@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { primitive, union, type Field, type Param, type Source, type TypeNode } from '../ir'
-import { all, assemble, broken, builtBy, caseOf, commentOf, defaultOf, filesOf, first, named, nullable, textOf, treeOf, type Callable, type Declared, type File, type Node, type Property } from '../syntax'
+import { all, assemble, builtBy, caseOf, commentOf, defaultOf, filesOf, first, generatedBy, named, nullable, textOf, treeOf, unreadIn, type Callable, type Declared, type File, type Node, type Property } from '../syntax'
 import { deprecation, SurfaceError, target, type Input, type Output } from './adapter'
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
@@ -15,11 +15,25 @@ const PRIMITIVES: Readonly<Record<string, string>> = {
 const OPEN = new Set(['Any', 'JSONValue'])
 const TYPES = ['user_type', 'optional_type', 'array_type', 'dictionary_type', 'tuple_type', 'function_type', 'existential_type', 'opaque_type', 'protocol_composition_type', 'metatype']
 
-/** What the grammar does not know: the actor of a call, which a reader never passes. */
-const HOLES: readonly [RegExp, string][] = [[/\bisolated(?=\s+\()/g, ''], [/#isolation\b/g, 'nil']]
+/** What the grammar does not know: the actor of a call, which a reader never passes, and the attributes before the type of a callback. */
+const HOLES: readonly [RegExp, string][] = [[/@(Sendable|escaping|autoclosure|MainActor)(?=\s*(@\w+\s*)*\()/g, ''], [/\bisolated(?=\s+\()/g, ''], [/#isolation\b/g, 'nil']]
+
+/** The names that the reader has to know, because the kind of the type does not say them. */
+const numbers = /^(U?Int\d*|Float|Double)$/
+/** What a file and the body of a type declare, and what is not public there. */
+const KNOWN = new Set([
+  'import_declaration', 'comment', 'multiline_comment', 'directive', 'class_declaration', 'protocol_declaration', 'typealias_declaration', 'function_declaration', 'property_declaration', 'init_declaration',
+  'enum_entry', 'protocol_property_declaration', 'protocol_function_declaration', 'associatedtype_declaration', 'deinit_declaration',
+])
 
 const any: TypeNode = { kind: 'external', name: 'Any' }
 const plain = (name: string) => name.replace(/`/g, '')
+
+/** The words between the parameters and what a function returns. */
+function waits(node: Node): { async?: boolean; throws?: boolean } {
+  const words = node.children().filter((child) => !['parameter', 'function_body', 'modifiers'].includes(String(child.kind()))).map((child) => child.text())
+  return { ...(words.includes('async') && { async: true }), ...(words.some((word) => /^(re)?throws\b/.test(word)) && { throws: true }) }
+}
 
 function typeOf(node: Node | undefined): TypeNode {
   const inner = () => first(node!, ...TYPES)
@@ -41,16 +55,16 @@ function typeOf(node: Node | undefined): TypeNode {
       return items.length === 1 ? typeOf(first(items[0], ...TYPES)) : { kind: 'tuple', items: items.map((item) => typeOf(first(item, ...TYPES))) }
     }
     case 'function_type': {
-      const [from, ...to] = all(node!, ...TYPES)
+      const [from, ...to] = all(node!, ...TYPES).filter((item) => item.text() !== 'async')
       const items = String(from?.kind()) === 'tuple_type' ? all(from, 'tuple_type_item').map((item) => first(item, ...TYPES)) : [from]
-      return { kind: 'function', signatures: [{ params: items.map((item, at) => ({ name: at === 0 ? 'value' : `value${at + 1}`, type: typeOf(item), optional: false })), returns: typeOf(to.pop()) }] }
+      return { kind: 'function', signatures: [{ params: items.map((item, at) => ({ name: at === 0 ? 'value' : `value${at + 1}`, type: typeOf(item), optional: false })), returns: typeOf(to.pop()), ...waits(node!) }] }
     }
     case 'user_type': {
       const name = all(node!, 'type_identifier').map((item) => plain(item.text())).join('.')
       const list = first(node!, 'type_arguments')
       const args = list ? all(list, ...TYPES).map(typeOf) : []
-      if (PRIMITIVES[name]) return primitive(PRIMITIVES[name])
-      if (name === 'Array' || name === 'Set') return { kind: 'array', items: args[0] ?? any }
+      if (PRIMITIVES[name]) return { ...primitive(PRIMITIVES[name]), ...(numbers.test(name) && { written: { name } }) }
+      if (name === 'Array' || name === 'Set') return { kind: 'array', items: args[0] ?? any, ...(name === 'Set' && { written: { name } }) }
       if (name === 'Optional') return nullable(args[0] ?? any)
       if (name === 'Dictionary') return { kind: 'object', fields: [], index: { key: args[0] ?? any, value: args[1] ?? any } }
       return { kind: 'external', name, ...(args.length > 0 && { args }) }
@@ -123,6 +137,7 @@ function paramsOf(node: Node): Param[] {
         name: names[1] ?? names[0],
         type: many ? { kind: 'array' as const, items: type } : type,
         optional: value !== undefined || many,
+        ...(names[0] === '_' && { by: 'position' as const }),
         ...(value !== undefined && value !== 'nil' && { default: value }),
       },
     ]
@@ -146,8 +161,8 @@ function functionOf(node: Node, file: string, whole: boolean): Callable {
     params: paramsOf(node),
     labels: labelsOf(node),
     returns: returns ? typeOf(returns) : primitive('void'),
+    ...waits(node),
     body: bodyOf(first(node, 'function_body')),
-    broken: broken(node),
   }
 }
 
@@ -158,12 +173,16 @@ function propertyOf(node: Node, file: string, whole: boolean): Property | undefi
   const note = first(node, 'type_annotation')
   const constant = first(node, 'line_string_literal', 'integer_literal', 'boolean_literal', 'real_literal')
   const { description } = facts(node, file).comment
+  // `var final: Run { get async throws }`
+  const getter = /^\{\s*get\b([^{}]*)/.exec(first(node, 'computed_property', 'protocol_property_requirements')?.text() ?? '')?.[1] ?? ''
   return {
     name: plain(name.text()),
     open: isOpen(node, whole),
     type: note ? typeOf(first(note, ...TYPES)) : constant ? { kind: 'literal', value: constant.text().replace(/^"|"$/g, '') } : builtBy(node) ?? { kind: 'opaque', text: name.text(), reason: 'the source does not say its type' },
     optional: false,
     ...(description && { description }),
+    ...(/\basync\b/.test(getter) && { async: true }),
+    ...(/\bthrows\b/.test(getter) && { throws: true }),
   }
 }
 
@@ -232,8 +251,9 @@ function aliasOf(node: Node, file: string, outer: string | undefined, out: File,
 }
 
 export function readSwift(text: string, file: string): File {
-  const out: File = { types: [], functions: [], extensions: [] }
-  for (const node of named(treeOf('swift', text, HOLES))) {
+  const tree = treeOf('swift', text, HOLES)
+  const out: File = { types: [], functions: [], extensions: [], unread: unreadIn(tree, file, KNOWN) }
+  for (const node of named(tree)) {
     const kind = String(node.kind())
     if (kind === 'class_declaration' || kind === 'protocol_declaration') typeDeclared(node, file, undefined, out, false)
     else if (kind === 'typealias_declaration') aliasOf(node, file, undefined, out, false)
@@ -244,12 +264,11 @@ export function readSwift(text: string, file: string): File {
 
 export function swift({ root, entry, prefix, contract }: Input): Output {
   const { file: folder, name: start } = target(entry.entry)
-  const files = existsSync(path.join(root, folder)) ? filesOf(root, folder, '.swift').filter((file) => !file.includes('/Generated/')) : []
+  const files = existsSync(path.join(root, folder)) ? filesOf(root, folder, '.swift').filter((file) => !entry.generated || !file.startsWith(`${entry.generated}/`)) : []
   if (files.length === 0) throw new SurfaceError(`${folder} has no sources of Swift`)
   const read = files.map((file) => readSwift(textOf(root, file), file))
+  const generated = contract && generatedBy(root, entry, '.swift').map((file) => readSwift(textOf(root, file), file))
   if (start && !read.some(({ types }) => types.some(({ name }) => name === start))) throw new SurfaceError(`${folder} declares no class ${start}`)
-  const field = (name: string, type: TypeNode): Field => ({ name, type, optional: false })
-  const named = (name: string, ...args: TypeNode[]): TypeNode => ({ kind: 'external', name, ...(args.length > 0 && { args }) })
   return {
     ...assemble(read, {
       prefix,
@@ -258,10 +277,7 @@ export function swift({ root, entry, prefix, contract }: Input): Output {
       field: (name) => name,
       open: OPEN,
       build: (name) => name,
-      generated: ({ request, response, callShape }) => ({
-        params: [field('request', request), ...(callShape === 'duplex' ? [field('input', named('AsyncStream', named('Data')))] : [])],
-        returns: callShape === 'request-reply' ? response : named('AsyncThrowingStream', response, named('Error')),
-      }),
+      generated,
     }),
     files,
   }

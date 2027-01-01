@@ -42,6 +42,11 @@ export function readPackages(versions: string): Package[] {
 /** Runs what an entry needs built, in order. */
 export function prepare(root: string, entries: readonly Entry[]): void {
   for (const task of new Set(entries.flatMap((entry) => entry.prepare ?? []))) {
+    if (task.endsWith('.py')) {
+      const { status, stdout, stderr, error } = spawnSync('python3', [path.join(root, task)], { cwd: root, encoding: 'utf-8', maxBuffer: 1 << 28 })
+      if (status !== 0) throw new SurfaceError(`"${task}" failed:\n${stdout ?? ''}${stderr ?? error?.message ?? ''}`)
+      continue
+    }
     const nx = path.join(root, 'node_modules', '.bin', 'nx')
     if (!existsSync(nx)) throw new SurfaceError(`"${task}" cannot run: the tools of the repository are not installed. Run \`pnpm install\``)
     const { status, stdout, stderr } = spawnSync(nx, ['run', task, '--outputStyle=static'], {

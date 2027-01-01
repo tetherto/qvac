@@ -36,6 +36,24 @@ describe('a client in Python', () => {
     expect(signatures(symbol(python, 'python/fn:read'))).toEqual(['(transport: Transport, data: string (base64), page?: integer | null) => (string)[]'])
   })
 
+  it('has how each one is called', () => {
+    const form = (id: string) => symbol(python, id).signatures![0]
+    expect(form('python/fn:open')).toMatchObject({ async: true, params: [{ name: 'transport' }, { name: 'engine', by: 'name' }, {}, {}, {}, {}] })
+    expect(form('python/fn:open').params[0]).not.toHaveProperty('by')
+    expect(form('python/fn:read')).not.toHaveProperty('async')
+    expect(form('python/fn:read').params[1]).toMatchObject({ name: 'data', by: 'name' })
+    expect(form('python/fn:read_stream')).not.toHaveProperty('async')
+  })
+
+  it('does not narrow an option that its author describes', async () => {
+    const root = checkout()
+    const file = 'packages/rpc-python/src/rpc/api.py'
+    edit(root, file, '    engine: str,', '    engine: Any,')
+    const described = (await build(root, 'rpc', 'python')).index.get('python/fn:open')?.signatures?.[0].params[1]
+    expect(described).toMatchObject({ name: 'engine', type: { kind: 'primitive', name: 'unknown' } })
+    expect(described).not.toHaveProperty('from')
+  })
+
   it('says what stays open', () => {
     expect(param('python/fn:open', 'logger')?.type).toEqual({ kind: 'primitive', name: 'unknown' })
     expect(param('python/fn:open', 'extra')?.type).toMatchObject({ kind: 'opaque', text: 'Any' })

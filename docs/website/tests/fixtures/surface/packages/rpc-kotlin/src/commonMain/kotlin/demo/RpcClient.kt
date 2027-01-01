@@ -40,7 +40,7 @@ class RpcEngines internal constructor(private val client: RpcCaller) {
     private suspend fun send(engine: String, config: JsonObject?): String = client.open(OpenRequest(engine, config))
 
     @Deprecated("Use `open` instead")
-    fun start(onEnd: (Int) -> Unit = {}): Flow<Map<String, List<Long>>> = TODO()
+    fun start(onEnd: suspend (Int) -> Unit = {}): Flow<Map<String, List<Long>>> = TODO()
 }
 
 sealed interface RpcEvent {

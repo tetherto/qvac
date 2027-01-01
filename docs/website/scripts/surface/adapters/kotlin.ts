@@ -6,13 +6,20 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { primitive, union, type Field, type Param, type Source, type TypeNode } from '../ir'
-import { all, assemble, broken, builtBy, commentOf, defaultOf, filesOf, first, named, nullable, textOf, treeOf, type Callable, type Declared, type File, type Node, type Property } from '../syntax'
+import { all, assemble, builtBy, commentOf, defaultOf, filesOf, first, generatedBy, named, nullable, textOf, treeOf, unreadIn, type Callable, type Declared, type File, type Node, type Property } from '../syntax'
 import { deprecation, SurfaceError, target, type Input, type Output } from './adapter'
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
   String: 'string', CharSequence: 'string', Int: 'integer', Long: 'integer', Short: 'integer', Byte: 'integer', UInt: 'integer', ULong: 'integer',
   Float: 'number', Double: 'number', Boolean: 'boolean', Unit: 'void', Nothing: 'never',
 }
+/** The names that the reader has to know, because the kind of the type does not say them. */
+const numbers = /^(U?(Int|Long)|Short|Byte|Float|Double)$/
+/** What a file and the body of a type declare, and what is not public there. */
+const KNOWN = new Set([
+  'package_header', 'import_list', 'file_annotation', 'line_comment', 'multiline_comment', 'class_declaration', 'object_declaration', 'function_declaration', 'property_declaration', 'type_alias',
+  'companion_object', 'secondary_constructor', 'anonymous_initializer', 'enum_entry', 'getter', 'setter',
+])
 const LISTS = new Set(['List', 'MutableList', 'Collection', 'Set', 'Iterable', 'Array'])
 const OPEN = new Set(['Any', 'JsonElement', 'JsonObject'])
 const TYPES = ['user_type', 'nullable_type', 'function_type', 'parenthesized_type', 'not_nullable_type']
@@ -20,11 +27,17 @@ const TYPES = ['user_type', 'nullable_type', 'function_type', 'parenthesized_typ
 const any: TypeNode = { kind: 'external', name: 'Any' }
 const plain = (name: string) => name.replace(/`/g, '')
 
+/** A function type after `suspend`. */
+function waiting(type: TypeNode, holder: Node): TypeNode {
+  const waits = /\bsuspend\b/.test(first(holder, 'type_modifiers')?.text() ?? '')
+  return waits && type.kind === 'function' ? { ...type, signatures: type.signatures.map((signature) => ({ ...signature, async: true })) } : type
+}
+
 function typeOf(node: Node | undefined): TypeNode {
   switch (String(node?.kind())) {
     case 'nullable_type':
     case 'parenthesized_type': {
-      const inner = typeOf(first(node!, ...TYPES))
+      const inner = waiting(typeOf(first(node!, ...TYPES)), node!)
       return String(node!.kind()) === 'nullable_type' ? nullable(inner) : inner
     }
     case 'user_type': {
@@ -32,8 +45,8 @@ function typeOf(node: Node | undefined): TypeNode {
       const names = all(node!, 'type_identifier').map((item) => plain(item.text())).filter((name, at, list) => at === list.length - 1 || /^[A-Z]/.test(name))
       const args = (first(node!, 'type_arguments') ? named(first(node!, 'type_arguments')!) : []).map((item) => (String(item.kind()) === 'type_projection' ? typeOf(first(item, ...TYPES)) : any))
       const name = names.join('.')
-      if (PRIMITIVES[name]) return primitive(PRIMITIVES[name])
-      if (LISTS.has(name)) return { kind: 'array', items: args[0] ?? any }
+      if (PRIMITIVES[name]) return { ...primitive(PRIMITIVES[name]), ...(numbers.test(name) && { written: { name } }) }
+      if (LISTS.has(name)) return { kind: 'array', items: args[0] ?? any, ...(name !== 'List' && { written: { name } }) }
       if (name === 'Map' || name === 'MutableMap') return { kind: 'object', fields: [], index: { key: args[0] ?? any, value: args[1] ?? any } }
       return { kind: 'external', name, ...(args.length > 0 && { args }) }
     }
@@ -99,7 +112,7 @@ function paramsOf(node: Node | undefined, kind: string): { param: Param; node: N
     const inside = item.children()
     const value = kind === 'class_parameter' ? defaultOf(inside, inside.findIndex((child) => child.text() === '=') - 1) : defaultOf(items, at)
     const many = at > 0 && /vararg/.test(items[at - 1].text()) && String(items[at - 1].kind()) === 'parameter_modifiers'
-    const type = typeOf(first(item, ...TYPES))
+    const type = waiting(typeOf(first(item, ...TYPES)), item)
     return [
       {
         node: item,
@@ -129,8 +142,8 @@ function functionOf(node: Node, file: string): Callable {
     params: paramsOf(first(node, 'function_value_parameters'), 'parameter').map(({ param }) => param),
     returns: returns ? typeOf(returns) : built ?? (given ? { kind: 'opaque', text: node.text().split('\n')[0], reason: 'the source does not say what it returns' } : primitive('void')),
     ...(given && !built && /^[a-z]\w*$/.test(given) && { gives: given }),
+    ...(/\bsuspend\b/.test(modifiers(node).replace(/"[^"]*"/g, '')) && { async: true }),
     body: bodyOf(body),
-    broken: broken(node),
   }
 }
 
@@ -187,7 +200,7 @@ function classOf(node: Node, file: string, outer: string | undefined, out: File)
   }
   const abstract = isInterface || isObject || /\b(abstract|sealed)\b/.test(words)
   const construct = (item: Node | undefined, params: Param[]): Callable => ({
-    name: 'constructor', open: item ? isOpen(item) : true, comment: common.comment, params, returns: any, body: bodyOf(undefined), source: common.source, broken: false,
+    name: 'constructor', open: item ? isOpen(item) : true, comment: common.comment, params, returns: any, body: bodyOf(undefined), source: common.source,
   })
   if (!abstract) declared.constructors.push(construct(built, parameters.map(({ param }) => param)))
 
@@ -225,9 +238,10 @@ function classOf(node: Node, file: string, outer: string | undefined, out: File)
 }
 
 export function readKotlin(text: string, file: string): File {
-  const out: File = { types: [], functions: [], extensions: [] }
   // A parameter with the name of a modifier, in a call: `override?.close()`.
-  for (const node of named(treeOf('kotlin', text, [[/\boverride(?=\?\.)/g, 'overridd']]))) {
+  const tree = treeOf('kotlin', text, [[/\boverride(?=\?\.)/g, 'overridd']])
+  const out: File = { types: [], functions: [], extensions: [], unread: unreadIn(tree, file, KNOWN) }
+  for (const node of named(tree)) {
     const kind = String(node.kind())
     if (kind === 'class_declaration' || kind === 'object_declaration') classOf(node, file, undefined, out)
     else if (kind === 'function_declaration') {
@@ -258,13 +272,12 @@ function foldersOf(root: string, project: string): string[] {
 }
 
 export function kotlin({ root, entry, prefix, contract }: Input): Output {
+  const generated = contract && generatedBy(root, entry, '.kt').map((file) => readKotlin(textOf(root, file), file))
   const { file: project, name: start } = target(entry.entry)
   const files = foldersOf(root, project).flatMap((folder) => filesOf(root, folder, '.kt'))
   if (files.length === 0) throw new SurfaceError(`${project} has no sources of Kotlin`)
   const read = files.map((file) => readKotlin(textOf(root, file), file))
   if (start && !read.some(({ types }) => types.some(({ name }) => name === start))) throw new SurfaceError(`${project} declares no class ${start}`)
-  const stream = (item: TypeNode): TypeNode => ({ kind: 'external', name: 'Flow', args: [item] })
-  const field = (name: string, type: TypeNode): Field => ({ name, type, optional: false })
   return {
     ...assemble(read, {
       prefix,
@@ -273,10 +286,7 @@ export function kotlin({ root, entry, prefix, contract }: Input): Output {
       field: (name) => name,
       open: OPEN,
       build: (name) => name,
-      generated: ({ request, response, callShape }) => ({
-        params: [field('request', request), ...(callShape === 'duplex' ? [field('input', stream({ kind: 'external', name: 'ByteArray' }))] : [])],
-        returns: callShape === 'request-reply' ? response : stream(response),
-      }),
+      generated,
     }),
     files,
   }

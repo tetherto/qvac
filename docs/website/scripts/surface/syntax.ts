@@ -3,12 +3,14 @@
  * form in which both describe what a file declares, and how that becomes the
  * surface. No tool of the two languages is needed.
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as path from 'node:path'
 import { parse, registerDynamicLanguage, type SgNode } from '@ast-grep/napi'
+import { SurfaceError, type Entry } from './adapters/adapter'
 import { Client, type Language } from './client'
 import type { Contract } from './contract'
+import { Generated } from './generated'
 import { symbolId } from './ids'
 import { union, type Deprecation, type Field, type Note, type Param, type Source, type SurfaceSymbol, type TypeNode } from './ir'
 
@@ -30,7 +32,40 @@ export function treeOf(language: 'kotlin' | 'swift', text: string, holes: readon
 export const named = (node: Node): Node[] => node.children().filter((child) => child.isNamed())
 export const first = (node: Node, ...kinds: string[]): Node | undefined => named(node).find((child) => kinds.includes(String(child.kind())))
 export const all = (node: Node, ...kinds: string[]): Node[] => named(node).filter((child) => kinds.includes(String(child.kind())))
-export const broken = (node: Node): boolean => String(node.kind()) === 'ERROR' || named(node).some((child) => !/body$/.test(String(child.kind())) && broken(child))
+
+/** Something that the source declares and that is not read: the first line of it, and its place. */
+export interface Unread {
+  text: string
+  /** The type that it is in. */
+  of?: string
+  source: Source
+}
+
+/**
+ * The parts of a file that the grammar, or the adapter, does not know. `known`
+ * has the kinds of what a file and a body of a type declare. In the code of a
+ * function only a part with a declaration counts: it can hide what follows.
+ */
+export function unreadIn(tree: Node, file: string, known: ReadonlySet<string>): Unread[] {
+  const found: Unread[] = []
+  const add = (node: Node, of?: string) => found.push({ ...(of && { of }), text: node.text().split('\n')[0].slice(0, 80), source: { file, line: node.range().start.line + 1 } })
+  const visit = (node: Node, declares: boolean, code: boolean, of?: string): void => {
+    let before = false
+    for (const child of named(node)) {
+      const kind = String(child.kind())
+      const lost = declares ? !known.has(kind) : kind === 'ERROR' && (!code || DECLARES.test(child.text()))
+      // The parts that follow one that is lost are the rest of it.
+      if (lost && !before) add(child, of)
+      before = lost && declares
+      if (lost) continue
+      const inside = /_body$/.test(kind) && declares === false ? first(node, 'type_identifier', 'user_type')?.text() : undefined
+      visit(child, /^(class|enum_class|protocol)_body$/.test(kind), code || kind === 'function_body' || kind === 'computed_property', inside ?? of)
+    }
+  }
+  visit(tree, true, false)
+  return found
+}
+const DECLARES = /\b(fun|func|class|interface|object|struct|enum|protocol)\s+\w/
 
 /** The text after the `=` that follows a parameter, or that is in it. */
 export function defaultOf(items: readonly Node[], at: number): string | undefined {
@@ -55,6 +90,14 @@ export const filesOf = (root: string, folder: string, extension: string): string
     .sort()
 
 export const textOf = (root: string, file: string): string => readFileSync(path.join(root, file), 'utf-8')
+
+/** The files that the generator of a client writes from the contract. */
+export function generatedBy(root: string, entry: Entry, extension: string): string[] {
+  if (!entry.generated) throw new SurfaceError(`the entry "${entry.id}" has types of a contract, and does not say in \`generated\` where its package writes them`)
+  const files = existsSync(path.join(root, entry.generated)) ? filesOf(root, entry.generated, extension) : []
+  if (files.length === 0) throw new SurfaceError(`${entry.generated} has no sources. Its package writes them: run what \`prepare\` of the entry "${entry.id}" says`)
+  return files
+}
 
 /** What a comment says of a function, and of each of its parameters. */
 export interface Comment {
@@ -100,13 +143,13 @@ export interface Callable {
   /** The name that a reader writes, by the one of the parameter in the body, where they differ. */
   labels?: ReadonlyMap<string, string>
   returns: TypeNode
+  async?: boolean
+  throws?: boolean
   /** The function that gives its result, when the source does not say what it returns. */
   gives?: string
   /** The names of types in its body, the methods that it calls of a client, and the functions of its package. */
   body: { types: string[]; client: string[]; own: string[] }
   source: Source
-  /** Its declaration has a part that the grammar does not know. */
-  broken: boolean
 }
 
 export interface Property extends Field {
@@ -140,6 +183,7 @@ export interface File {
   types: Declared[]
   functions: Callable[]
   extensions: Extension[]
+  unread: Unread[]
 }
 
 export interface Options extends Language {
@@ -147,14 +191,14 @@ export interface Options extends Language {
   contract?: Contract
   /** The class that a reader starts from. */
   start?: string
-  /** The form of a function that the package generates from the contract. */
-  generated: (method: { name: string; request: TypeNode; response: TypeNode; callShape: string }) => { params: Param[]; returns: TypeNode }
+  /** What the package generates from the contract. */
+  generated?: readonly File[]
   /** How a reader builds an object of a class. */
   build: (name: string) => string
 }
 
+const waits = ({ async, throws }: Pick<Callable, 'async' | 'throws'>) => ({ ...(async && { async }), ...(throws && { throws }) })
 const lower = (name: string) => name.replace(/^[A-Z]+(?=[A-Z][a-z])|^[A-Z]/, (start) => start.toLowerCase())
-const pascal = (name: string) => name.split(/[:\-_]/).map((part) => part.slice(0, 1).toUpperCase() + part.slice(1)).join('')
 
 /** The contract and the comments name a parameter as the body does, and a reader writes its label. */
 function relabel(form: SurfaceSymbol, labels: ReadonlyMap<string, string> | undefined): void {
@@ -171,8 +215,9 @@ function relabel(form: SurfaceSymbol, labels: ReadonlyMap<string, string> | unde
 
 /** The surface of what some files declare. */
 export function assemble(files: readonly File[], options: Options): { symbols: SurfaceSymbol[]; notes: Note[] } {
-  const client = new Client(options.prefix, options.contract, options)
-  const notes: Note[] = []
+  const generated = options.generated && new Generated(options.generated)
+  const client = new Client(options.prefix, options.contract, options, generated)
+  const notes: Note[] = [...files, ...(options.generated ?? [])].flatMap(({ unread }) => unread.filter(({ of }) => !of || !options.open.has(of)).map(({ text, source }) => ({ kind: 'syntax', message: `\`${text}\` is not read`, source })))
   const types = new Map(files.flatMap((file) => file.types.filter(({ name }) => !options.open.has(name))).map((type) => [type.name, { ...type, fields: [...type.fields], methods: [...type.methods] }]))
   const functions = files.flatMap((file) => file.functions)
   for (const { of, fields, methods } of files.flatMap((file) => file.extensions)) {
@@ -261,6 +306,7 @@ export function assemble(files: readonly File[], options: Options): { symbols: S
               return { ...param, ...(text && { description: text }) }
             }),
             returns: returns(item, owner),
+            ...waits(item),
             ...(item.comment.returns && { returnsDescription: item.comment.returns }),
           }),
         ],
@@ -268,7 +314,6 @@ export function assemble(files: readonly File[], options: Options): { symbols: S
       }
       client.fill(form)
       relabel(form, item.labels)
-      if (item.broken) notes.push({ kind: 'syntax', id: symbol.id, message: 'has a declaration that the parser does not read whole', source: item.source })
       return form
     })
     const methods = [...new Set(forms.flatMap((form) => form.calls ?? []))].sort()
@@ -302,7 +347,7 @@ export function assemble(files: readonly File[], options: Options): { symbols: S
       // An object that a property of another gives is reached through it.
       symbol.call = calls.has(type.name) && type.name !== options.start ? call : options.build(type.name)
       if (constructors.length > 0) {
-        symbol.signatures = constructors.map((item) => client.signature({ params: item.params, returns: { kind: 'external', name: type.name } }))
+        symbol.signatures = constructors.map((item) => client.signature({ params: item.params, returns: { kind: 'external', name: type.name }, ...waits(item) }))
       }
     }
     const methods = byName(type.methods)
@@ -318,17 +363,21 @@ export function assemble(files: readonly File[], options: Options): { symbols: S
   if (start && root) {
     const covered = new Set([...client.symbols.values()].flatMap((symbol) => symbol.calls ?? []))
     const owner = symbolId(options.prefix, start.kind, start.name)
-    for (const { name, callShape } of options.contract?.methods ?? []) {
+    for (const { name } of options.contract?.methods ?? []) {
       const id = `${owner}.${name}`
       if (covered.has(name) || client.symbols.has(id)) continue
-      const type = (suffix: string): TypeNode => client.resolve({ kind: 'external', name: `${pascal(name)}${suffix}` })
-      const form = options.generated({ name, callShape, request: type('Request'), response: type('Response') })
+      const own = generated?.method(name)
+      if (!own) {
+        notes.push({ kind: 'generated', id: owner, message: `has no function for the method \`${name}\` of the contract` })
+        continue
+      }
+      const form = client.signature({ params: own.params, returns: own.returns, ...waits(own) })
       client.add({ id, kind: 'method', name, exported: true, call: `${root}.${name}`, calls: [name], signatures: [form] })
       const symbol = client.symbols.get(owner) as SurfaceSymbol
       symbol.members = [...(symbol.members ?? []), id]
     }
   }
-  return { symbols: [...client.symbols.values()], notes }
+  return { symbols: [...client.symbols.values()], notes: [...notes, ...(generated?.notes ?? [])] }
 }
 
 /** A case of an enum: its name, or its name with what it carries. */

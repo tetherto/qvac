@@ -188,12 +188,16 @@ npm run docs:surface -- --json                        # the report, for a script
 Each entry becomes `.surface/<package>/<entry>.json`, which git ignores. The
 command first builds what an entry needs, so the repository has to be installed
 (`pnpm install` in its root); `--no-prepare` skips those builds when they are
-done. The Python entry also needs `python3`. Kotlin and Swift are read from
-their syntax, and need no toolchain.
+done. The entries of Python, Kotlin and Swift also need `python3`. Kotlin and
+Swift are read from their syntax, and need no other toolchain. The names of the
+classes that a reader writes come from the sources that each client generates
+from the contract, in the folder `generated` of its entry.
 
 The report shows what a person can improve in the source: types that are not
 resolved, symbols with no description, and functions of a client that are not
-linked to the ones of the first entry. It exits with `2` only when a surface
+linked to the ones of the first entry. It also says what the command could not
+read: a declaration that the parser does not know, with its file and line, and
+a type that a client generates with other fields than the contract. It exits with `2` only when a surface
 cannot be built.
 
 An entry is data, in the field `surface` of a versions file, described in

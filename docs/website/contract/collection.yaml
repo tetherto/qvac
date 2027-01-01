@@ -144,8 +144,16 @@ fields:
         when: { interface: api }
       prepare:
         description: >
-          What to build first, in order, as tasks of Nx (`<package>:<target>`).
+          What to build first, in order, as tasks of Nx (`<package>:<target>`)
+          or as scripts of Python, from the root of the repository.
         type: list
+        required: false
+      generated:
+        description: >
+          The folder where `prepare` writes the code that a client generates from
+          the contract. The reference takes from it the names that a reader
+          writes. For Kotlin and Swift.
+        type: text
         required: false
       sources:
         description: >

@@ -4,10 +4,11 @@
  * are described here with the contract, with the names of each language.
  */
 import type { Contract } from './contract'
+import type { Generated } from './generated'
 import { canonical } from './hash'
 import { symbolId } from './ids'
 import { opaque, primitive, union, walk, type Choice, type Field, type Param, type Signature, type SurfaceSymbol, type TypeNode } from './ir'
-import { typeOf } from './json-schema'
+import { typeOf, type Generated as Form } from './json-schema'
 
 export interface Language {
   /** How the language writes the name of a field of the contract. */
@@ -31,6 +32,14 @@ const isOpen = (type: TypeNode): boolean => {
   return found
 }
 
+const hasFields = (type: TypeNode): boolean => {
+  let found = false
+  walk(type, (node) => {
+    if (node.kind === 'object' || node.kind === 'ref') found = true
+  })
+  return found
+}
+
 const distinct = (types: readonly TypeNode[]): TypeNode[] => [...new Map(types.map((type) => [canonical(type), type])).values()]
 
 export class Client {
@@ -44,6 +53,7 @@ export class Client {
     private readonly prefix: string,
     private readonly contract: Contract | undefined,
     private readonly language: Language,
+    private readonly source?: Generated,
   ) {
     for (const { name, progress } of contract?.methods ?? []) {
       for (const own of [name, ...(progress ? [`${name}WithProgress`] : [])]) this.functions.set(language.field(own), name)
@@ -66,7 +76,7 @@ export class Client {
       case 'tuple':
         return { ...type, items: type.items.map((item) => this.resolve(item)) }
       case 'union':
-        return union(type.of.map((part) => this.resolve(part)))
+        return { ...union(type.of.map((part) => this.resolve(part))), ...(type.written && { written: type.written }) }
       case 'object':
         return {
           ...type,
@@ -99,22 +109,26 @@ export class Client {
     if (!this.symbols.has(id)) {
       const item: SurfaceSymbol = { id, kind: 'type', name: title, exported: true }
       this.add(item)
-      item.type = this.described(found.schema, found.file, this.contract?.receiving(title) !== undefined)
+      item.type = this.described(found.schema, found.file, this.contract?.receiving(title) !== undefined, this.source?.named(title, id))
     }
     return { kind: 'ref', id }
   }
 
   /** A schema of the contract, with the names of the language. */
-  private described(schema: unknown, file: string, choices: boolean): TypeNode {
+  private described(schema: unknown, file: string, choices: boolean, own?: Form): TypeNode {
     return this.rename(
-      typeOf(schema, {
-        choices,
-        ref: (pointer) => {
-          const found = this.contract?.at(pointer, file)
-          const title = (found?.schema as { title?: string } | undefined)?.title
-          return (title && this.generated(title)) || opaque(pointer, 'the contract does not define it')
+      typeOf(
+        schema,
+        {
+          choices,
+          ref: (pointer) => {
+            const found = this.contract?.at(pointer, file)
+            const title = (found?.schema as { title?: string } | undefined)?.title
+            return (title && this.generated(title)) || opaque(pointer, 'the contract does not define it')
+          },
         },
-      }),
+        own,
+      ),
     )
   }
 
@@ -174,10 +188,21 @@ export class Client {
       }
     }
     visit(this.request(method))
-    if (chosen) return { ...chosen.of[0], description: undefined, type: { kind: 'union', of: chosen.of.map((field) => field.type), choice: chosen.choice } }
+    if (chosen) return { name, optional: chosen.of.some(({ optional }) => optional), type: { kind: 'union', of: chosen.of.map((field) => field.type), choice: chosen.choice } }
     if (fields.length === 0) return undefined
     const types = distinct(fields.map((field) => field.type)).filter((type) => type.kind !== 'primitive' || type.name !== 'never')
-    return types.length > 0 ? { ...(fields.find(({ description }) => description) ?? fields[0]), type: union(types) } : undefined
+    if (types.length === 0) return undefined
+    // What only some parts say is not true of the option.
+    const [{ description, default: value, deprecated }] = fields
+    const shared = (is: (field: Field) => boolean) => fields.every(is)
+    return {
+      name,
+      type: union(types),
+      optional: fields.some(({ optional }) => optional),
+      ...(description && shared((field) => field.description === description) && { description }),
+      ...(value && shared((field) => field.default === value) && { default: value }),
+      ...(deprecated && shared((field) => field.deprecated !== undefined) && { deprecated }),
+    }
   }
 
   /** Describes with the contract what the source of a function leaves open. */
@@ -193,9 +218,9 @@ export class Client {
         const description = param.description ?? (option ? option.description : undefined)
         const text = description ? { description } : {}
         if (!isOpen(param.type)) return [{ ...param, ...text }]
-        if (option) return [{ ...param, ...text, type: option.type, from: 'contract' }]
-        // The text of an author says what an open type accepts.
-        return [{ ...param, ...text, type: description && param.type.kind === 'opaque' ? primitive('unknown') : param.type }]
+        // A type that accepts anything, with a text that says what: the contract has only what is sent after it is converted.
+        if (param.type.kind === 'opaque' && (param.description || !option) && description && !(option && hasFields(option.type))) return [{ ...param, ...text, type: primitive('unknown') }]
+        return [{ ...param, ...text, ...(option && { type: option.type, from: 'contract' as const }) }]
       })
     }
   }
@@ -211,7 +236,7 @@ export class Client {
     const constant = (type: TypeNode) => type.kind === 'literal'
     const params = [...all].flatMap(([name, optional]): Param[] => {
       const own = names.has(name) ? undefined : this.option(method, name, names)
-      return own && !constant(own.type) ? [{ name, type: own.type, optional, ...(own.default && { default: own.default }), ...(own.description && { description: own.description }), from: 'contract' }] : []
+      return own && !constant(own.type) ? [{ name, type: own.type, optional, ...(own.default && { default: own.default }), ...(own.description && { description: own.description }), from: 'contract', ...(param.by && { by: param.by }) }] : []
     })
     return params.length > 0 ? params : [param]
   }

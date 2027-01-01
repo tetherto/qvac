@@ -14,6 +14,10 @@ export interface Signature {
   params: Param[]
   returns: TypeNode
   returnsDescription?: string
+  /** The reader waits for it with a word of the language: `await`, or a `suspend` function. Not for a type that says it, as `Promise`. */
+  async?: boolean
+  /** The reader writes that it can fail: `try`. */
+  throws?: boolean
 }
 
 /**
@@ -27,7 +31,17 @@ export interface Choice {
   values: Literal[][]
 }
 
-export type TypeNode =
+/** How the code of a reader writes a type, where the language has a name that the type does not say. */
+export interface Written {
+  /** The name of the type: `Long` for an integer, or the class that the reader builds. */
+  name?: string
+  /** The cases that the value goes in, the outer one first: `LoadModelSrcRequest.LlamacppCompletion`. */
+  cases?: string[]
+}
+
+export type TypeNode = Shape & { written?: Written }
+
+export type Shape =
   | { kind: 'primitive'; name: string }
   | { kind: 'literal'; value: Literal }
   /** `also`: the types of a library that the object is too, as a `Promise` with a field more. */
@@ -56,9 +70,14 @@ export interface Field {
   default?: string
   description?: string
   deprecated?: Deprecation
+  /** The reader waits for its value, or it can fail, as in a signature. */
+  async?: boolean
+  throws?: boolean
 }
 
 export interface Param extends Field {
+  /** Where the language has one way only: with its name, or without it. */
+  by?: 'name' | 'position'
   /** Where the value goes, when it is not a parameter of a function. */
   in?: 'argument' | 'option' | 'path' | 'query' | 'header' | 'body'
   /** How an option is written: `-p, --port <number>`. */
@@ -151,31 +170,33 @@ const literal = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const source = z.object({ file: z.string(), line: z.number().int() }).strict()
 const deprecated = z.object({ message: z.string(), replacement: z.string().optional() }).strict()
 
+const written = z.object({ name: z.string().optional(), cases: z.array(z.string()).optional() }).strict().optional()
+
 const typeNode: z.ZodType<TypeNode> = z.lazy(() =>
   z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('primitive'), name: z.string() }).strict(),
-    z.object({ kind: z.literal('literal'), value: literal }).strict(),
+    z.object({ kind: z.literal('primitive'), written, name: z.string() }).strict(),
+    z.object({ kind: z.literal('literal'), written, value: literal }).strict(),
     z
       .object({
-        kind: z.literal('object'),
+        kind: z.literal('object'), written,
         fields: z.array(field),
         also: z.array(typeNode).optional(),
         index: z.object({ key: typeNode, value: typeNode }).strict().optional(),
       })
       .strict(),
-    z.object({ kind: z.literal('array'), items: typeNode }).strict(),
-    z.object({ kind: z.literal('tuple'), items: z.array(typeNode) }).strict(),
+    z.object({ kind: z.literal('array'), written, items: typeNode }).strict(),
+    z.object({ kind: z.literal('tuple'), written, items: z.array(typeNode) }).strict(),
     z
       .object({
-        kind: z.literal('union'),
+        kind: z.literal('union'), written,
         of: z.array(typeNode).min(2),
         choice: z.object({ by: z.string(), values: z.array(z.array(literal)) }).strict().optional(),
       })
       .strict(),
-    z.object({ kind: z.literal('function'), signatures: z.array(signature) }).strict(),
-    z.object({ kind: z.literal('ref'), id: z.string() }).strict(),
-    z.object({ kind: z.literal('external'), name: z.string(), args: z.array(typeNode).optional() }).strict(),
-    z.object({ kind: z.literal('opaque'), text: z.string(), reason: z.string() }).strict(),
+    z.object({ kind: z.literal('function'), written, signatures: z.array(signature) }).strict(),
+    z.object({ kind: z.literal('ref'), written, id: z.string() }).strict(),
+    z.object({ kind: z.literal('external'), written, name: z.string(), args: z.array(typeNode).optional() }).strict(),
+    z.object({ kind: z.literal('opaque'), written, text: z.string(), reason: z.string() }).strict(),
   ]),
 )
 
@@ -186,11 +207,14 @@ const fieldShape = {
   default: z.string().optional(),
   description: z.string().min(1).optional(),
   deprecated: deprecated.optional(),
+  async: z.boolean().optional(),
+  throws: z.boolean().optional(),
 }
 const field: z.ZodType<Field> = z.object(fieldShape).strict()
 const param: z.ZodType<Param> = z
   .object({
     ...fieldShape,
+    by: z.enum(['name', 'position']).optional(),
     in: z.enum(['argument', 'option', 'path', 'query', 'header', 'body']).optional(),
     flags: z.string().optional(),
     media: z.array(z.string()).optional(),
@@ -198,7 +222,7 @@ const param: z.ZodType<Param> = z
   })
   .strict()
 const signature: z.ZodType<Signature> = z
-  .object({ description: z.string().min(1).optional(), params: z.array(param), returns: typeNode, returnsDescription: z.string().optional() })
+  .object({ description: z.string().min(1).optional(), params: z.array(param), returns: typeNode, returnsDescription: z.string().optional(), async: z.boolean().optional(), throws: z.boolean().optional() })
   .strict()
 
 const symbol: z.ZodType<SurfaceSymbol> = z
@@ -257,11 +281,15 @@ export const surfaceSchema: z.ZodType<Surface> = z
 export const primitive = (name: string): TypeNode => ({ kind: 'primitive', name })
 export const opaque = (text: string, reason: string): TypeNode => ({ kind: 'opaque', text, reason })
 
+/** A type inside some cases, which go around the ones that it has. */
+export const within = (type: TypeNode, cases: readonly string[] | undefined): TypeNode =>
+  cases?.length ? { ...type, written: { ...type.written, cases: [...cases, ...(type.written?.cases ?? [])] } } : type
+
 /** A union without repeated parts. One part is that part. */
 export function union(of: readonly TypeNode[]): TypeNode {
   const seen = new Set<string>()
   const parts = of
-    .flatMap((part) => (part.kind === 'union' && !part.choice ? part.of : [part]))
+    .flatMap((part) => (part.kind === 'union' && !part.choice ? part.of.map((own) => within(own, part.written?.cases)) : [part]))
     .filter((part) => {
       const key = JSON.stringify(part)
       return !seen.has(key) && seen.add(key)

@@ -27,6 +27,13 @@ extension RpcClient {
 public struct RpcEngines: Sendable {
   let client: RpcClient
 
+  /// The last one.
+  public var last: String {
+    get async throws { "" }
+  }
+
+  public func each(_ body: @escaping @Sendable (Int, String) async throws -> Void) {}
+
   /// Opens an engine, see ``OpenRequest``.
   ///
   /// - Parameters:

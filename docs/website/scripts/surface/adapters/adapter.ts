@@ -10,6 +10,8 @@ export interface Entry {
   interface?: string
   client?: string
   prepare?: string[]
+  /** The folder of what the package generates from its contract. */
+  generated?: string
   sources?: string[]
   links?: Record<string, string>
 }

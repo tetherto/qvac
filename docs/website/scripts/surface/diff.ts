@@ -9,7 +9,7 @@
  */
 import { canonical } from './hash'
 import { indexOf, type Index } from './ids'
-import type { Field, Signature, Surface, SurfaceSymbol, TypeNode } from './ir'
+import type { Field, Param, Signature, Surface, SurfaceSymbol, TypeNode } from './ir'
 
 export type ChangeClass = 'breaking' | 'additive' | 'default' | 'doc-only'
 
@@ -78,13 +78,18 @@ class Comparison {
     this.changes.push({ id, symbol: this.symbol, class: kind, message })
   }
 
-  texts(id: string, before: Partial<Field>, after: Partial<Field>): void {
+  texts(id: string, before: Pick<Field, 'description' | 'deprecated'>, after: Pick<Field, 'description' | 'deprecated'>): void {
     if (!same({ description: before.description }, { description: after.description })) {
       this.add(id, 'doc-only', 'the description changed')
     }
     if (!same(before.deprecated, after.deprecated)) {
       this.add(id, 'doc-only', after.deprecated ? 'is deprecated' : 'is no longer deprecated')
     }
+  }
+
+  private waits(id: string, before: Pick<Field, 'async' | 'throws'>, after: Pick<Field, 'async' | 'throws'>): void {
+    if (before.async !== after.async) this.add(id, 'breaking', after.async ? 'is now waited for' : 'is no longer waited for')
+    if (before.throws !== after.throws) this.add(id, 'breaking', after.throws ? 'can now fail' : 'can no longer fail')
   }
 
   fields(id: string, before: readonly Field[], after: readonly Field[], way: Direction): void {
@@ -106,6 +111,8 @@ class Comparison {
       if (was.default !== field.default) {
         this.add(at, 'default', `the default was ${was.default ?? 'not declared'} and is ${field.default ?? 'not declared'}`)
       }
+      if ((was as Param).by !== (field as Param).by) this.add(at, 'breaking', 'is given in another way')
+      this.waits(at, was, field)
       this.texts(at, was, field)
       this.type(at, was.type, field.type, way)
     }
@@ -114,6 +121,11 @@ class Comparison {
 
   type(id: string, before: TypeNode, after: TypeNode, way: Direction): void {
     if (same(before, after)) return
+    if (!same(before.written, after.written)) {
+      const name = ({ written }: TypeNode) => [...(written?.cases ?? []), ...(written?.name ? [written.name] : [])].join(' > ') || 'nothing of its own'
+      this.add(id, 'breaking', `was written as ${name(before)} and is ${name(after)}`)
+      return this.type(id, { ...before, written: undefined }, { ...after, written: undefined }, way)
+    }
     if (before.kind === 'object' && after.kind === 'object') {
       this.fields(id, before.fields, after.fields, way)
       const [old, now] = [before.also ?? [], after.also ?? []]
@@ -176,6 +188,7 @@ class Comparison {
     before.forEach((old, at) => {
       const now = after[at]
       this.texts(id, old, now)
+      this.waits(id, old, now)
       this.fields(id, old.params, now.params, params)
       const order = (list: Signature) => list.params.filter((param) => !param.in).map((param) => param.name)
       const common = order(old).filter((name) => order(now).includes(name))

@@ -138,5 +138,6 @@ function generated(client: Client, method: string, callShape: string, progress?:
       : callShape === 'request-reply'
         ? answer
         : { kind: 'external', name: 'AsyncIterator', args: [answer] },
+    ...(!event && callShape === 'request-reply' && { async: true }),
   }
 }

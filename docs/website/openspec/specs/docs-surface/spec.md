@@ -19,6 +19,17 @@ The surface of a package SHALL hold each public symbol with its kind, its descri
 - **THEN** each method is a symbol with its own signature, and with the form in which it is called, as `rag.search`
 - **AND** a method that is already a public function of the package is a reference to that function
 
+#### Scenario: A function that the reader waits for
+
+- **WHEN** the language has a word to wait for a function or to say that it can fail, as `await`, `suspend` and `try`
+- **THEN** the signature says so
+- **AND** a parameter that the language accepts only by its name, or only without it, says which
+
+#### Scenario: A typed value in Kotlin and in Swift
+
+- **WHEN** a reader writes the typed request of `loadModel`
+- **THEN** the surface holds the name of each class and of each case around it, as the client generates them
+
 #### Scenario: A constant that names a model
 
 - **WHEN** the surface of the SDK is built
@@ -64,6 +75,11 @@ A union in a parameter whose parts are told apart by the value of one field SHAL
 
 - **WHEN** a function returns an object whose fields depend on a field `status`
 - **THEN** the union is in the surface, and it is not marked as a choice
+
+#### Scenario: An option whose text depends on a choice
+
+- **WHEN** the parts of a choice describe the same option with different texts, and the function takes the option once
+- **THEN** the option has no description, and never the one of a single part
 
 ### Requirement: A package declares where its code is
 
@@ -117,6 +133,7 @@ Each public function of a client SHALL be linked to the function of the main lan
 
 - **WHEN** a parameter of a client accepts any dictionary, and the linked contract method describes it
 - **THEN** the surface holds the type of the contract, with the names that the client uses
+- **AND** a parameter that accepts any value, and whose author describes what it accepts, keeps that text and is not narrowed to what is sent
 - **AND** `load_model` in Python, its equals in Kotlin and in Swift, and OCR in the three languages have no unresolved parameter
 
 ### Requirement: Every node has a stable id and a hash
@@ -156,6 +173,11 @@ Each symbol, parameter and part of a choice SHALL have an id that depends only o
 
 - **WHEN** the surface is built and some types are not resolved
 - **THEN** the exit code is `0`, and the report counts them
+
+#### Scenario: A declaration that is not read
+
+- **WHEN** the source of a client has a declaration that the reader does not know
+- **THEN** the report names it, with its file and line
 
 ### Requirement: Two surfaces can be compared
 
