@@ -4,10 +4,12 @@
 // missing keys, wrong types, and null pointers without UB.
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <ggml.h>
 #include <gguf.h>
 
 namespace qvac_lib_infer_vla_ggml {
@@ -61,6 +63,56 @@ inline uint32_t ggufRequireU32(
     struct gguf_context* g, const std::string& key, const char* who) {
   return gguf_get_val_u32(g, ggufRequireKey(g, key, GGUF_TYPE_UINT32, who));
 }
+
+// Older checkpoints omit some dimensions. Only an absent key gets a default.
+inline int ggufDimensionOr(struct gguf_context* g, const char* key, int dflt) {
+  if (gguf_find_key(g, key) < 0) {
+    return dflt;
+  }
+  const auto value = ggufRequireU32(g, key, "model dimensions");
+  if (value == 0 || value > std::numeric_limits<int>::max()) {
+    throw std::runtime_error(std::string("Invalid GGUF dimension: ") + key);
+  }
+  return static_cast<int>(value);
+}
+
+struct GgufWeights {
+  struct ggml_context* ctx;
+  const std::string loader;
+
+  struct ggml_tensor* operator()(
+      const std::string& name, int64_t cols, int64_t rows = 1,
+      int64_t planes = 1, int64_t batches = 1) const {
+    return check(name, cols, rows, planes, batches, false);
+  }
+
+  struct ggml_tensor*
+  matrix(const std::string& name, int64_t cols, int64_t minRows = 1) const {
+    return check(name, cols, minRows, 1, 1, true);
+  }
+
+private:
+  struct ggml_tensor* check(
+      const std::string& name, int64_t cols, int64_t rows, int64_t planes,
+      int64_t batches, bool allowExtraRows) const {
+    auto* t = ggml_get_tensor(ctx, name.c_str());
+    if (t == nullptr) {
+      throw std::runtime_error(loader + ": tensor missing from GGUF: " + name);
+    }
+    const auto* ne = t->ne;
+    if (ne[0] != cols || ne[1] < rows || (!allowExtraRows && ne[1] != rows) ||
+        ne[2] != planes || ne[3] != batches || !ggml_is_contiguous(t)) {
+      throw std::runtime_error(
+          loader + ": " + name + " has shape [" + std::to_string(ne[0]) + ", " +
+          std::to_string(ne[1]) + ", " + std::to_string(ne[2]) + ", " +
+          std::to_string(ne[3]) + "], expected contiguous [" +
+          std::to_string(cols) + ", " + (allowExtraRows ? "at least " : "") +
+          std::to_string(rows) + ", " + std::to_string(planes) + ", " +
+          std::to_string(batches) + "]");
+    }
+    return t;
+  }
+};
 
 inline float ggufRequireF32(
     struct gguf_context* g, const std::string& key, const char* who) {

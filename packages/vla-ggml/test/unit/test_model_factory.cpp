@@ -1,12 +1,15 @@
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
 
+#include <ggml.h>
 #include <gguf.h>
 #include <gtest/gtest.h>
 
+#include "model-interface/gguf_helpers.hpp"
 #include "model-interface/model_factory.hpp"
 #include "molmoact2_test_util.hpp"
 #include "utils/BackendSelection.hpp"
@@ -17,11 +20,9 @@ using qvac_lib_infer_vla_ggml::VlaEmbodimentRequest;
 
 namespace {
 
-// Helper: write a tiny metadata-only GGUF with the given architecture key
-// (omit by passing nullptr) to a freshly-generated path. Caller owns the
-// file and must delete it. Returns the path on success; aborts the test
-// via GTest assertions on failure.
-std::string writeTempGguf(const char* archValue) {
+// Write a tiny GGUF, optionally with one synthetic weight.
+std::string
+writeTempGguf(const char* archValue, ggml_tensor* weight = nullptr) {
   // gtest's TestInfo gives us a per-test unique suffix without colliding
   // when multiple tests run in parallel.
   const ::testing::TestInfo* const info =
@@ -38,8 +39,7 @@ std::string writeTempGguf(const char* archValue) {
   }
   if (archValue != nullptr) {
     gguf_set_val_str(ctx, "general.architecture", archValue);
-    // groot rejects a GGUF with no embodiment before it allocates weights.
-    // With a tag it reaches the device weight load like pi05.
+    // Provide the tag so the loader reaches weight validation.
     if (std::string(archValue) == "groot") {
       gguf_set_val_str(ctx, "groot.embodiment_tag", "factory_test");
     }
@@ -48,8 +48,11 @@ std::string writeTempGguf(const char* archValue) {
   // these are ignored by the sniffer.
   gguf_set_val_u32(ctx, "vla.factory_test.marker", 0xCAFEBABE);
 
-  const bool ok =
-      gguf_write_to_file(ctx, tmp.string().c_str(), /*only_meta=*/true);
+  if (weight != nullptr) {
+    gguf_add_tensor(ctx, weight);
+  }
+  const bool ok = gguf_write_to_file(
+      ctx, tmp.string().c_str(), /*only_meta=*/weight == nullptr);
   gguf_free(ctx);
   if (!ok) {
     ADD_FAILURE() << "gguf_write_to_file failed for " << tmp;
@@ -66,6 +69,72 @@ void cleanupTempFile(const std::string& path) {
 }
 
 } // namespace
+
+TEST(VlaModelFactory, DimensionDefaultsApplyOnlyToAbsentKeys) {
+  using qvac_lib_infer_vla_ggml::ggufDimensionOr;
+  auto* g = gguf_init_empty();
+  ASSERT_NE(g, nullptr);
+  constexpr const char* key = "pi05.vlm.hidden_size";
+  EXPECT_EQ(ggufDimensionOr(g, key, 2048), 2048);
+  gguf_set_val_u32(g, key, 1024);
+  EXPECT_EQ(ggufDimensionOr(g, key, 2048), 1024);
+  gguf_set_val_u32(g, key, 0);
+  EXPECT_THROW(ggufDimensionOr(g, key, 2048), std::runtime_error);
+  gguf_set_val_u32(g, key, UINT32_MAX);
+  EXPECT_THROW(ggufDimensionOr(g, key, 2048), std::runtime_error);
+  gguf_set_val_str(g, key, "2048");
+  EXPECT_THROW(ggufDimensionOr(g, key, 2048), std::runtime_error);
+  gguf_free(g);
+}
+
+TEST(VlaModelFactory, ChecksAllWeightAxesAndPaddedPositionRows) {
+  auto* ctx = ggml_init({8 * ggml_tensor_overhead(), nullptr, true});
+  ASSERT_NE(ctx, nullptr);
+  const qvac_lib_infer_vla_ggml::GgufWeights weights{ctx, "test"};
+  auto* bank = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 8, 4, 2);
+  ggml_set_name(bank, "bank");
+  EXPECT_EQ(weights("bank", 8, 4, 2), bank);
+  EXPECT_THROW(weights("bank", 4, 8, 2), std::runtime_error);
+  EXPECT_THROW(weights("bank", 8, 4), std::runtime_error);
+  EXPECT_THROW(weights("bank", 8, 4, 2, 2), std::runtime_error);
+  auto* pos = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 16, 32);
+  ggml_set_name(pos, "pos");
+  EXPECT_EQ(weights.matrix("pos", 16, 32), pos);
+  EXPECT_EQ(weights.matrix("pos", 16, 8), pos);
+  EXPECT_THROW(weights.matrix("pos", 16, 33), std::runtime_error);
+  EXPECT_THROW(weights.matrix("pos", 8, 32), std::runtime_error);
+  EXPECT_THROW(weights("pos", 16, 8), std::runtime_error);
+  ggml_free(ctx);
+}
+
+TEST(VlaModelFactory, RejectsInconsistentPatchWeightsAtLoad) {
+  auto* ctx = ggml_init({4096, nullptr, false});
+  ASSERT_NE(ctx, nullptr);
+  auto* patch = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 2, 2, 3, 4);
+  std::memset(patch->data, 0, ggml_nbytes(patch));
+  for (const std::string arch : {"pi05", "groot"}) {
+    const std::string name =
+        arch == "pi05" ? "vision.patch_embed.weight" : "v.patch_embd.weight";
+    ggml_set_name(patch, name.c_str());
+    const auto path = writeTempGguf(arch.c_str(), patch);
+    try {
+      (void)createVlaModelFromGguf(path, /*forceCpu=*/true, "");
+      ADD_FAILURE() << arch << " accepted inconsistent patch dimensions";
+    } catch (const std::runtime_error& e) {
+      const std::string message = e.what();
+      EXPECT_NE(
+          message.find(name + " has shape [2, 2, 3, 4]"), std::string::npos)
+          << message;
+      EXPECT_NE(
+          message.find(
+              arch == "pi05" ? "[14, 14, 3, 1152]" : "[16, 16, 3, 1024]"),
+          std::string::npos)
+          << message;
+    }
+    cleanupTempFile(path);
+  }
+  ggml_free(ctx);
+}
 
 // ─── Sniffer ────────────────────────────────────────────────────────────────
 
@@ -350,10 +419,8 @@ TEST(VlaModelFactory, MolmoAct2TagAtLoadSelectsTheNormTag) {
 // with no usable GPU at all must refuse with "matched no usable GPU device"
 // instead of quietly taking the CPU path and failing later
 // on a missing tensor. On a host that does have a GPU, selection succeeds and
-// that message must be absent. pi05 then allocates device buffers before it
-// checks the tensor list, and ggml returns no buffer for a context with no
-// tensors on every backend, so pi05 and groot must hit the strict "weight
-// load failed" refusal. smolvla has no device weight load and stops on a
+// that message must be absent. Both pi05 and groot report the missing
+// weights as a strict weight-load refusal. smolvla stops on a
 // missing tensor, and diffusion_policy and molmoact2 stop on their first
 // missing KV before
 // the weight load, so for them only the absence is asserted. Both

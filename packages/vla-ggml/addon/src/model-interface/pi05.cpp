@@ -1194,22 +1194,37 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
   }
 
   // hparams (all keys per the converter's stamp_metadata).
-  m->vision_image_size = ggufGetU32Or(m->gguf, "pi05.image_resolution", 224);
-  m->vision_n_layers = ggufGetU32Or(m->gguf, "pi05.vision.num_layers", 27);
-  m->vlm_n_layers = ggufGetU32Or(m->gguf, "pi05.vlm.num_layers", 18);
-  m->vlm_hidden = ggufGetU32Or(m->gguf, "pi05.vlm.hidden_size", 2048);
-  m->vlm_n_heads = ggufGetU32Or(m->gguf, "pi05.vlm.num_heads", 8);
-  m->vlm_n_kv_heads = ggufGetU32Or(m->gguf, "pi05.vlm.num_kv_heads", 1);
-  m->vlm_head_dim = ggufGetU32Or(m->gguf, "pi05.vlm.head_dim", 256);
-  m->vlm_vocab_size = ggufGetU32Or(m->gguf, "pi05.vocab_size", 257152);
-  m->expert_hidden = ggufGetU32Or(m->gguf, "pi05.expert.hidden_size", 1024);
-  m->expert_n_layers = ggufGetU32Or(m->gguf, "pi05.expert.num_layers", 18);
-  m->action_dim = ggufGetU32Or(m->gguf, "pi05.action_dim", 32);
-  m->action_horizon = ggufGetU32Or(m->gguf, "pi05.action_horizon", 50);
-  m->max_token_len = ggufGetU32Or(m->gguf, "pi05.max_token_len", 200);
-  m->num_cameras = ggufGetU32Or(m->gguf, "pi05.num_cameras", 3);
-  m->vision_n_patches = (m->vision_image_size / m->vision_patch_size) *
-                        (m->vision_image_size / m->vision_patch_size);
+  m->vision_image_size = ggufDimensionOr(m->gguf, "pi05.image_resolution", 224);
+  m->vision_n_layers = ggufDimensionOr(m->gguf, "pi05.vision.num_layers", 27);
+  m->vlm_n_layers = ggufDimensionOr(m->gguf, "pi05.vlm.num_layers", 18);
+  m->vlm_hidden = ggufDimensionOr(m->gguf, "pi05.vlm.hidden_size", 2048);
+  m->vlm_n_heads = ggufDimensionOr(m->gguf, "pi05.vlm.num_heads", 8);
+  m->vlm_n_kv_heads = ggufDimensionOr(m->gguf, "pi05.vlm.num_kv_heads", 1);
+  m->vlm_head_dim = ggufDimensionOr(m->gguf, "pi05.vlm.head_dim", 256);
+  m->vlm_vocab_size = ggufDimensionOr(m->gguf, "pi05.vocab_size", 257152);
+  m->expert_hidden = ggufDimensionOr(m->gguf, "pi05.expert.hidden_size", 1024);
+  m->expert_n_layers = ggufDimensionOr(m->gguf, "pi05.expert.num_layers", 18);
+  m->action_dim = ggufDimensionOr(m->gguf, "pi05.action_dim", 32);
+  m->action_horizon = ggufDimensionOr(m->gguf, "pi05.action_horizon", 50);
+  m->max_token_len = ggufDimensionOr(m->gguf, "pi05.max_token_len", 200);
+  m->num_cameras = ggufDimensionOr(m->gguf, "pi05.num_cameras", 3);
+  auto requireDimension = [&](const char* key, int expected) {
+    if (ggufDimensionOr(m->gguf, key, expected) != expected) {
+      throw std::runtime_error(
+          std::string("pi05LoadModel: expected ") + key + " = " +
+          std::to_string(expected));
+    }
+  };
+  requireDimension("pi05.vision.patch_size", m->vision_patch_size);
+  requireDimension("pi05.vision.embed_dim", m->vision_hidden);
+  requireDimension("pi05.vision.num_heads", m->vision_n_heads);
+  requireDimension("pi05.vision.head_out_dim", m->vision_proj_dim);
+  requireDimension("pi05.vlm.hidden_size", m->vision_proj_dim);
+  requireDimension("pi05.expert.hidden_size", m->cond_dim);
+  requireDimension("pi05.expert.adarms_cond_dim", m->cond_dim);
+  requireDimension("pi05.expert.num_heads", m->expert_n_heads);
+  requireDimension("pi05.expert.num_kv_heads", m->expert_n_kv_heads);
+  requireDimension("pi05.expert.head_dim", m->expert_head_dim);
 
   // Sanity-check hparams — reject zeros (division/scaling UB), unreasonable
   // upper bounds (OOM / integer overflow from crafted GGUFs), and
@@ -1225,13 +1240,15 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
       m->vlm_n_heads == 0 || m->vlm_n_kv_heads == 0 || m->vlm_head_dim == 0 ||
       m->expert_n_heads == 0 || m->expert_n_kv_heads == 0 ||
       m->expert_head_dim == 0 || m->vlm_vocab_size == 0 ||
-      m->vlm_vocab_size > 1048576 || m->vision_n_patches == 0 ||
+      m->vlm_vocab_size > 1048576 ||
       m->vision_image_size % m->vision_patch_size != 0 ||
       m->vlm_hidden % m->vlm_n_heads != 0 ||
       m->expert_hidden % m->expert_n_heads != 0) {
     throw std::runtime_error(
         "pi05LoadModel: one or more GGUF hparams are out of expected range");
   }
+  m->vision_n_patches = (m->vision_image_size / m->vision_patch_size) *
+                        (m->vision_image_size / m->vision_patch_size);
 
   // The ODE loop indexes k_cache (sized vlm_n_layers) with expert_n_layers.
   // Both are 18 for pi05_base; reject any checkpoint where they differ.
@@ -1271,6 +1288,112 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
         " expert_n_kv_heads=" + std::to_string(m->expert_n_kv_heads));
   }
 
+  const std::string weightError =
+      strictGpu ? "pi05LoadModel: " + strictGpuRefusal(
+                                          StrictGpuFailure::WeightLoadFailed,
+                                          backendOverride,
+                                          m->backend_name)
+                : "pi05LoadModel";
+  auto bindWeights = [&] {
+    const GgufWeights mustGet{m->ctx_w, weightError};
+    const int patch = m->vision_patch_size;
+    const int vision = m->vision_hidden;
+    const int vlm = m->vlm_hidden;
+    const int expert = m->expert_hidden;
+    const int64_t query = int64_t{m->vlm_n_heads} * m->vlm_head_dim;
+    const int64_t expertQuery = int64_t{m->expert_n_heads} * m->expert_head_dim;
+    const int kv = m->vlm_head_dim; // one shared KV head
+    const int modulation = 3 * expert;
+    const int visionMlp = ggufDimensionOr(m->gguf, "pi05.vision.mlp_dim", 4304);
+    const int vlmMlp = ggufDimensionOr(m->gguf, "pi05.vlm.mlp_dim", 16384);
+    const int expertMlp = ggufDimensionOr(m->gguf, "pi05.expert.mlp_dim", 4096);
+
+    // Vision
+    m->vision_patch_embed_w =
+        mustGet("vision.patch_embed.weight", patch, patch, 3, vision);
+    m->vision_patch_embed_b = mustGet("vision.patch_embed.bias", vision);
+    m->vision_pos_embed =
+        mustGet("vision.pos_embed", vision, m->vision_n_patches);
+    m->vision_post_ln_w = mustGet("vision.post_ln.weight", vision);
+    m->vision_post_ln_b = mustGet("vision.post_ln.bias", vision);
+    m->vision_head_w = mustGet("vision.head.weight", vision, vlm);
+    m->vision_head_b = mustGet("vision.head.bias", vlm);
+    m->vision_blocks.resize(m->vision_n_layers);
+    for (int i = 0; i < m->vision_n_layers; ++i) {
+      const std::string b = "vision.blk." + std::to_string(i);
+      auto& bw = m->vision_blocks[i];
+      bw.ln1_w = mustGet(b + ".ln1.weight", vision);
+      bw.ln1_b = mustGet(b + ".ln1.bias", vision);
+      bw.attn_q_w = mustGet(b + ".attn_q.weight", vision, vision);
+      bw.attn_q_b = mustGet(b + ".attn_q.bias", vision);
+      bw.attn_k_w = mustGet(b + ".attn_k.weight", vision, vision);
+      bw.attn_k_b = mustGet(b + ".attn_k.bias", vision);
+      bw.attn_v_w = mustGet(b + ".attn_v.weight", vision, vision);
+      bw.attn_v_b = mustGet(b + ".attn_v.bias", vision);
+      bw.attn_out_w = mustGet(b + ".attn_out.weight", vision, vision);
+      bw.attn_out_b = mustGet(b + ".attn_out.bias", vision);
+      bw.ln2_w = mustGet(b + ".ln2.weight", vision);
+      bw.ln2_b = mustGet(b + ".ln2.bias", vision);
+      bw.fc1_w = mustGet(b + ".fc1.weight", vision, visionMlp);
+      bw.fc1_b = mustGet(b + ".fc1.bias", visionMlp);
+      bw.fc2_w = mustGet(b + ".fc2.weight", visionMlp, vision);
+      bw.fc2_b = mustGet(b + ".fc2.bias", vision);
+    }
+
+    // VLM
+    m->vlm_embed_tokens = mustGet("vlm.embed_tokens", vlm, m->vlm_vocab_size);
+    m->vlm_final_norm_w = mustGet("vlm.final_norm.scale", vlm);
+    m->vlm_blocks.resize(m->vlm_n_layers);
+    for (int i = 0; i < m->vlm_n_layers; ++i) {
+      const std::string b = "vlm.blk." + std::to_string(i);
+      auto& bw = m->vlm_blocks[i];
+      bw.pre_attn_norm_scale = mustGet(b + ".pre_attn_norm.scale", vlm);
+      bw.attn_q_w = mustGet(b + ".attn.q.weight", vlm, query);
+      bw.attn_k_w = mustGet(b + ".attn.k.weight", vlm, kv);
+      bw.attn_v_w = mustGet(b + ".attn.v.weight", vlm, kv);
+      bw.attn_o_w = mustGet(b + ".attn.o.weight", query, vlm);
+      bw.pre_ffw_norm_scale = mustGet(b + ".pre_ffw_norm.scale", vlm);
+      bw.mlp_gate_w = mustGet(b + ".mlp.gate.weight", vlm, vlmMlp);
+      bw.mlp_up_w = mustGet(b + ".mlp.up.weight", vlm, vlmMlp);
+      bw.mlp_down_w = mustGet(b + ".mlp.down.weight", vlmMlp, vlm);
+    }
+
+    // Expert
+    m->expert_final_norm_ada_w =
+        mustGet("expert.final_norm.ada.weight", expert, modulation);
+    m->expert_final_norm_ada_b =
+        mustGet("expert.final_norm.ada.bias", modulation);
+    m->expert_blocks.resize(m->expert_n_layers);
+    for (int i = 0; i < m->expert_n_layers; ++i) {
+      const std::string b = "expert.blk." + std::to_string(i);
+      auto& bw = m->expert_blocks[i];
+      bw.pre_attn_ada_w =
+          mustGet(b + ".pre_attn_norm.ada.weight", expert, modulation);
+      bw.pre_attn_ada_b = mustGet(b + ".pre_attn_norm.ada.bias", modulation);
+      bw.pre_ffw_ada_w =
+          mustGet(b + ".pre_ffw_norm.ada.weight", expert, modulation);
+      bw.pre_ffw_ada_b = mustGet(b + ".pre_ffw_norm.ada.bias", modulation);
+      bw.attn_q_w = mustGet(b + ".attn.q.weight", expert, expertQuery);
+      bw.attn_k_w = mustGet(b + ".attn.k.weight", expert, kv);
+      bw.attn_v_w = mustGet(b + ".attn.v.weight", expert, kv);
+      bw.attn_o_w = mustGet(b + ".attn.o.weight", expertQuery, expert);
+      bw.mlp_gate_w = mustGet(b + ".mlp.gate.weight", expert, expertMlp);
+      bw.mlp_up_w = mustGet(b + ".mlp.up.weight", expert, expertMlp);
+      bw.mlp_down_w = mustGet(b + ".mlp.down.weight", expertMlp, expert);
+    }
+
+    // Projections
+    m->action_in_w = mustGet("proj.action_in.weight", m->action_dim, expert);
+    m->action_in_b = mustGet("proj.action_in.bias", expert);
+    m->action_out_w = mustGet("proj.action_out.weight", expert, m->action_dim);
+    m->action_out_b = mustGet("proj.action_out.bias", m->action_dim);
+    m->time_mlp_in_w = mustGet("proj.time_mlp_in.weight", expert, expert);
+    m->time_mlp_in_b = mustGet("proj.time_mlp_in.bias", expert);
+    m->time_mlp_out_w = mustGet("proj.time_mlp_out.weight", expert, expert);
+    m->time_mlp_out_b = mustGet("proj.time_mlp_out.bias", expert);
+  };
+  bindWeights();
+
   // GPU only: allocate a backend buffer and copy the GGUF data into
   // it. Required for GPU compute — without it the tensors' `data`
   // pointers stay NULL (no_alloc=true) and graph_compute segfaults
@@ -1281,11 +1404,6 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
   // the mmap path (no_alloc=false above). Allocating + copying here
   // would double the resident footprint and trip iOS jetsam on 8 GB
   // iPhones (see comment on `gp.no_alloc = m->has_gpu` above).
-  //
-  // NOTE: this runs BEFORE the tensor-pointer population below so the
-  // CPU fallback (which frees and reopens ctx_w) doesn't leave any
-  // m->vision_*/vlm_blocks/expert_blocks pointers dangling into a
-  // freed context.
   if (m->has_gpu) {
     ggml_backend_buffer_type_t buft =
         ggml_backend_get_default_buffer_type(m->backend);
@@ -1295,11 +1413,7 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
             *m, ggufPath.c_str(), m->gguf, buft, dataOffset, nTensorsInGguf)) {
       if (strictGpu) {
         // ~Pi05ModelInternal frees the GPU backend, gguf and ctx_w.
-        throw std::runtime_error(
-            "pi05LoadModel: " + strictGpuRefusal(
-                                    StrictGpuFailure::WeightLoadFailed,
-                                    backendOverride,
-                                    m->backend_name));
+        throw std::runtime_error(weightError);
       }
       QLOG_IF(
           Priority::WARNING,
@@ -1322,122 +1436,9 @@ static std::unique_ptr<Pi05ModelInternal> pi05LoadModel(
         throw std::runtime_error(
             "pi05LoadModel: gguf re-open for CPU fallback failed");
       }
+      bindWeights();
     }
   }
-
-  // Populate tensor pointers from the final (possibly fallback) ctx_w.
-  auto mustGet = [&](const std::string& name) -> struct ggml_tensor* {
-    struct ggml_tensor* t = ggml_get_tensor(m->ctx_w, name.c_str());
-    if (t == nullptr) {
-      throw std::runtime_error(
-          "pi05LoadModel: tensor missing from GGUF: " + name);
-    }
-    return t;
-  };
-
-  // Vision
-  m->vision_patch_embed_w = mustGet("vision.patch_embed.weight");
-  m->vision_patch_embed_b = mustGet("vision.patch_embed.bias");
-  m->vision_pos_embed = mustGet("vision.pos_embed");
-  m->vision_post_ln_w = mustGet("vision.post_ln.weight");
-  m->vision_post_ln_b = mustGet("vision.post_ln.bias");
-  m->vision_head_w = mustGet("vision.head.weight");
-  m->vision_head_b = mustGet("vision.head.bias");
-  m->vision_blocks.resize(m->vision_n_layers);
-  for (int i = 0; i < m->vision_n_layers; ++i) {
-    const std::string b = "vision.blk." + std::to_string(i);
-    auto& bw = m->vision_blocks[i];
-    bw.ln1_w = mustGet(b + ".ln1.weight");
-    bw.ln1_b = mustGet(b + ".ln1.bias");
-    bw.attn_q_w = mustGet(b + ".attn_q.weight");
-    bw.attn_q_b = mustGet(b + ".attn_q.bias");
-    bw.attn_k_w = mustGet(b + ".attn_k.weight");
-    bw.attn_k_b = mustGet(b + ".attn_k.bias");
-    bw.attn_v_w = mustGet(b + ".attn_v.weight");
-    bw.attn_v_b = mustGet(b + ".attn_v.bias");
-    bw.attn_out_w = mustGet(b + ".attn_out.weight");
-    bw.attn_out_b = mustGet(b + ".attn_out.bias");
-    bw.ln2_w = mustGet(b + ".ln2.weight");
-    bw.ln2_b = mustGet(b + ".ln2.bias");
-    bw.fc1_w = mustGet(b + ".fc1.weight");
-    bw.fc1_b = mustGet(b + ".fc1.bias");
-    bw.fc2_w = mustGet(b + ".fc2.weight");
-    bw.fc2_b = mustGet(b + ".fc2.bias");
-  }
-
-  // VLM
-  m->vlm_embed_tokens = mustGet("vlm.embed_tokens");
-  m->vlm_final_norm_w = mustGet("vlm.final_norm.scale");
-  m->vlm_blocks.resize(m->vlm_n_layers);
-  for (int i = 0; i < m->vlm_n_layers; ++i) {
-    const std::string b = "vlm.blk." + std::to_string(i);
-    auto& bw = m->vlm_blocks[i];
-    bw.pre_attn_norm_scale = mustGet(b + ".pre_attn_norm.scale");
-    bw.attn_q_w = mustGet(b + ".attn.q.weight");
-    bw.attn_k_w = mustGet(b + ".attn.k.weight");
-    bw.attn_v_w = mustGet(b + ".attn.v.weight");
-    bw.attn_o_w = mustGet(b + ".attn.o.weight");
-    bw.pre_ffw_norm_scale = mustGet(b + ".pre_ffw_norm.scale");
-    bw.mlp_gate_w = mustGet(b + ".mlp.gate.weight");
-    bw.mlp_up_w = mustGet(b + ".mlp.up.weight");
-    bw.mlp_down_w = mustGet(b + ".mlp.down.weight");
-  }
-
-  // Expert
-  m->expert_final_norm_ada_w = mustGet("expert.final_norm.ada.weight");
-  m->expert_final_norm_ada_b = mustGet("expert.final_norm.ada.bias");
-  m->expert_blocks.resize(m->expert_n_layers);
-  for (int i = 0; i < m->expert_n_layers; ++i) {
-    const std::string b = "expert.blk." + std::to_string(i);
-    auto& bw = m->expert_blocks[i];
-    bw.pre_attn_ada_w = mustGet(b + ".pre_attn_norm.ada.weight");
-    bw.pre_attn_ada_b = mustGet(b + ".pre_attn_norm.ada.bias");
-    bw.pre_ffw_ada_w = mustGet(b + ".pre_ffw_norm.ada.weight");
-    bw.pre_ffw_ada_b = mustGet(b + ".pre_ffw_norm.ada.bias");
-    bw.attn_q_w = mustGet(b + ".attn.q.weight");
-    bw.attn_k_w = mustGet(b + ".attn.k.weight");
-    bw.attn_v_w = mustGet(b + ".attn.v.weight");
-    bw.attn_o_w = mustGet(b + ".attn.o.weight");
-    bw.mlp_gate_w = mustGet(b + ".mlp.gate.weight");
-    bw.mlp_up_w = mustGet(b + ".mlp.up.weight");
-    bw.mlp_down_w = mustGet(b + ".mlp.down.weight");
-  }
-
-  // adaRMSNorm modulation width sanity. The ODE precompute reads
-  // `modDim = expert_final_norm_ada_w->ne[1]` and `pi05AdaViewsFromMod`
-  // slices it into THREE `expert_hidden`-wide views (scale | shift | gate),
-  // and the host `addOneToScale` writes `expert_hidden` floats into the
-  // scale third. A modulation tensor narrower than 3*expert_hidden would
-  // make those slices/writes read or write out of bounds. Validate all ada
-  // weights (per-block pre-attn/pre-ffw + the final norm) up front.
-  const int64_t expectedModDim = static_cast<int64_t>(3) * m->expert_hidden;
-  if (m->expert_final_norm_ada_w->ne[1] != expectedModDim) {
-    throw std::runtime_error(
-        "pi05LoadModel: expert.final_norm.ada.weight has ne[1]=" +
-        std::to_string(m->expert_final_norm_ada_w->ne[1]) +
-        ", expected 3*expert_hidden=" + std::to_string(expectedModDim));
-  }
-  for (int i = 0; i < m->expert_n_layers; ++i) {
-    const auto& bw = m->expert_blocks[i];
-    if (bw.pre_attn_ada_w->ne[1] != expectedModDim ||
-        bw.pre_ffw_ada_w->ne[1] != expectedModDim) {
-      throw std::runtime_error(
-          "pi05LoadModel: expert.blk." + std::to_string(i) +
-          " ada modulation weight width mismatch (expected ne[1]=3*"
-          "expert_hidden=" +
-          std::to_string(expectedModDim) + ")");
-    }
-  }
-
-  // Projections
-  m->action_in_w = mustGet("proj.action_in.weight");
-  m->action_in_b = mustGet("proj.action_in.bias");
-  m->action_out_w = mustGet("proj.action_out.weight");
-  m->action_out_b = mustGet("proj.action_out.bias");
-  m->time_mlp_in_w = mustGet("proj.time_mlp_in.weight");
-  m->time_mlp_in_b = mustGet("proj.time_mlp_in.bias");
-  m->time_mlp_out_w = mustGet("proj.time_mlp_out.weight");
-  m->time_mlp_out_b = mustGet("proj.time_mlp_out.bias");
 
   return m;
 }
