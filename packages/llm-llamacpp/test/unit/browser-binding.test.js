@@ -1215,6 +1215,36 @@ test('fatal WebAssembly errors invalidate only their engine generation', async (
   }
 })
 
+test('a JSPI SuspendError retires the engine like a trap', async (t) => {
+  let loads = 0
+  const isolated = isolatedBinding(() => {
+    loads++
+    return {
+      FS: {},
+      ccall(name) {
+        if (name === 'qvac_web_create') return 1
+        if (name === 'qvac_web_calc_tokens') {
+          throw Object.assign(new Error('trying to suspend without WebAssembly.promising'), {
+            name: 'SuspendError'
+          })
+        }
+        if (name === 'qvac_web_result') return '{}'
+        return 0
+      }
+    }
+  })
+  const handle = isolated.createInstance({}, {}, () => {})
+  await isolated.activate(handle)
+  await t.exception.all(() => isolated.calcTokens(handle, { text: 'hello' }), /suspend/)
+  await t.exception.all(() => isolated.calcTokens(handle, { text: 'hello' }), /engine terminated/)
+  await isolated.destroyInstance(handle)
+
+  const fresh = isolated.createInstance({}, {}, () => {})
+  await isolated.activate(fresh)
+  t.is(loads, 2, 'a fresh engine is created')
+  await isolated.destroyInstance(fresh)
+})
+
 test('browser calcTokens fails fast while the engine queue is busy', async (t) => {
   const isolated = isolatedBinding(
     fakeEngine(async (emit, [native, id]) => {

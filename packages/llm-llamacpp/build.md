@@ -162,11 +162,12 @@ bare-make install
 
 ## Building the browser prebuild
 
-The browser build compiles the same engine sources with Emscripten into two
+The browser build compiles the same engine sources with Emscripten into four
 variants under `prebuilds/web`: `llm-llamacpp.{mjs,wasm}` for wasm32 and
-`llm-llamacpp-64.{mjs,wasm}` for WebAssembly Memory64. Its sources (Fabric,
-Dawn's WebGPU port, picojson, concurrentqueue and emsdk) are pinned by URL and
-SHA-256 in `web/source-lock.json`.
+`llm-llamacpp-64.{mjs,wasm}` for WebAssembly Memory64, both with Asyncify, and
+the same two with JSPI and native Wasm exceptions (`-jspi` suffix). Its
+sources (Fabric, Dawn's WebGPU port, picojson, concurrentqueue and emsdk) are
+pinned by URL and SHA-256 in `web/source-lock.json`.
 
 ```bash
 npm run build:web

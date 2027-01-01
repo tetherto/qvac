@@ -18,7 +18,7 @@ import {
 } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { validateWebPrebuild } from './validate-web-prebuild.mjs'
+import { WEB_VARIANTS, validateWebPrebuild } from './validate-web-prebuild.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const web = join(root, 'web')
@@ -191,15 +191,11 @@ if (!existsSync(dawn)) {
   renameSync(`${dawn}.staging`, dawn)
 }
 
-const VARIANTS = [
-  { name: 'llm-llamacpp', memory64: 'OFF' },
-  { name: 'llm-llamacpp-64', memory64: 'ON' }
-]
 const jobs = process.env.QVAC_BUILD_JOBS ?? '4'
 if (!/^[1-9]\d*$/.test(jobs)) throw new Error('QVAC_BUILD_JOBS must be a positive integer')
 rmSync(output, { recursive: true, force: true })
 mkdirSync(output, { recursive: true })
-for (const variant of VARIANTS) {
+for (const variant of WEB_VARIANTS) {
   const build = join(scratch, `cmake-${variant.name}`)
   run(
     compiler.emcmake,
@@ -212,7 +208,8 @@ for (const variant of VARIANTS) {
       '-G',
       'Ninja',
       '-DCMAKE_BUILD_TYPE=Release',
-      `-DQVAC_WASM_MEMORY64=${variant.memory64}`,
+      `-DQVAC_WASM_MEMORY64=${variant.memory64 ? 'ON' : 'OFF'}`,
+      `-DQVAC_WASM_JSPI=${variant.jspi ? 'ON' : 'OFF'}`,
       `-DFABRIC_SOURCE_DIR=${fabric}`,
       `-DEMDAWNWEBGPU_DIR=${join(dawn, 'emdawnwebgpu_pkg')}`,
       `-DPICOJSON_DIR=${picojson}`,
@@ -280,7 +277,7 @@ writeFileSync(
       ...lock,
       compiler: compiler.version,
       variants: Object.fromEntries(
-        VARIANTS.map(({ name }) => [
+        WEB_VARIANTS.map(({ name }) => [
           name,
           {
             wasmSha256: sha256(join(output, `${name}.wasm`)),

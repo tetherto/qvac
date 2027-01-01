@@ -4,7 +4,13 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import npmCommand from './npm-command.cjs'
 
-const variants = ['llm-llamacpp', 'llm-llamacpp-64']
+export const WEB_VARIANTS = [
+  { name: 'llm-llamacpp', memory64: false, jspi: false },
+  { name: 'llm-llamacpp-64', memory64: true, jspi: false },
+  { name: 'llm-llamacpp-jspi', memory64: false, jspi: true },
+  { name: 'llm-llamacpp-64-jspi', memory64: true, jspi: true }
+]
+const variants = WEB_VARIANTS.map(({ name }) => name)
 
 function loaderWasmReferences(loader) {
   const references = new Set()
