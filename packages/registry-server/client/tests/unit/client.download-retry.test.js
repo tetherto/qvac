@@ -350,6 +350,34 @@ test('downloadModel aborts the reconnect wait when the signal is cancelled', asy
   t.is(attempt, 1, 'no second attempt started after the cancel')
 })
 
+test('downloadModel reports a closed client when a retry starts after close', async (t) => {
+  const dir = await tmp(t)
+  const outputFile = path.join(dir, 'model.gguf')
+
+  const client = makeClient()
+  let attempt = 0
+  // lunte-disable-next-line require-await
+  client._streamBlobToFile = async (blobs, core) => {
+    attempt++
+    // Received blocks, so the timeout retries instead of lifting the peer cap.
+    core.emit('download', 3)
+    // close() has finished: the swarm is gone by the time the retry starts.
+    client.closing = Promise.resolve()
+    client.hyperswarm = null
+    throw requestTimeout()
+  }
+
+  const { ERR_CODES } = require('../../utils/error')
+  let err = null
+  try {
+    await client.downloadModel('models/tiny.gguf', 's3', { outputFile, maxRetries: 3 })
+  } catch (e) {
+    err = e
+  }
+  t.is(err && err.code, ERR_CODES.FAILED_TO_CONNECT, 'the closed client is reported')
+  t.is(attempt, 1, 'no attempt runs against the closed core')
+})
+
 test('downloadModel clears cached blocks when the download is cancelled', async (t) => {
   const dir = await tmp(t)
   const outputFile = path.join(dir, 'model.gguf')
