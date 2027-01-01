@@ -300,3 +300,31 @@ The level of each rule SHALL be in the file of its entity, `warning` or `error`.
 
 - **WHEN** an entity file has a rule that no script checks
 - **THEN** the check stops with exit code `2` and names the file and the rule
+
+### Requirement: The contract describes lists of objects
+
+A field of an entity SHALL be able to be a list of objects. The contract MUST then describe each field of the object in the same way as the other fields: description, type, accepted values, and whether it is required.
+
+#### Scenario: A reader looks for what an entry of the surface can declare
+
+- **WHEN** a person or an agent opens `contract/collection.yaml`
+- **THEN** the field `surface` lists the fields of an entry and the accepted adapters, each one with its description
+
+#### Scenario: An entry has an unknown field
+
+- **WHEN** an entry of `surface` has a field or an adapter that the contract does not define
+- **THEN** the check stops with exit code `2` and names the file and the field
+
+### Requirement: Every interface and every language declares its code
+
+Each interface of a collection, and each language in `clients`, SHALL have an entry of `surface` that covers it. The level of this rule is `warning`.
+
+#### Scenario: A language is added with no code declared
+
+- **WHEN** a collection adds a language to `clients` and no entry of `surface` covers it
+- **THEN** the check reports the collection and the language
+
+#### Scenario: The published collections
+
+- **WHEN** the check runs on the SDK, the CLI and RAG
+- **THEN** it reports no interface and no language without code

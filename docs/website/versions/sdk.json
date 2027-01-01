@@ -11,6 +11,91 @@
     "kotlin",
     "swift"
   ],
+  "surface": [
+    {
+      "id": "js",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/sdk/src/index.ts",
+      "prepare": [
+        "@qvac/inference:build"
+      ],
+      "sources": [
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "contract",
+      "adapter": "json-schema",
+      "entry": "packages/sdk/contract/manifest.json",
+      "prepare": [
+        "@qvac/inference:build",
+        "@qvac/sdk:contract:export"
+      ],
+      "sources": [
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "python",
+      "adapter": "python",
+      "interface": "api",
+      "client": "python",
+      "entry": "packages/sdk-python/src/tetherto/qvac_sdk/__init__.py",
+      "sources": [
+        "packages/sdk-python/src",
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "kotlin",
+      "adapter": "kotlin",
+      "interface": "api",
+      "client": "kotlin",
+      "entry": "packages/sdk-kotlin#QvacClient",
+      "prepare": [
+        "packages/sdk-kotlin/scripts/generate-contract.py"
+      ],
+      "generated": "packages/sdk-kotlin/build/generated/contract/kotlin",
+      "links": {
+        "kotlin/class:QvacCaller.serverLogs": "fn:loggingStream",
+        "kotlin/class:QvacVla.run": "fn:vla"
+      },
+      "sources": [
+        "packages/sdk-kotlin",
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "swift",
+      "adapter": "swift",
+      "interface": "api",
+      "client": "swift",
+      "entry": "packages/sdk-swift/Sources#QvacClient",
+      "prepare": [
+        "packages/sdk-swift/scripts/generate.py"
+      ],
+      "generated": "packages/sdk-swift/Sources/QvacSDK/Generated",
+      "links": {
+        "swift/class:QvacLogs.all": "fn:subscribeServerLogs",
+        "swift/class:QvacLogs.model": "fn:loggingStream",
+        "swift/class:QvacLogs.sdk": "fn:loggingStream",
+        "swift/class:QvacLogs.stream": "fn:loggingStream",
+        "swift/class:QvacTraining.state": "fn:finetune",
+        "swift/class:QvacVla.run": "fn:vla"
+      },
+      "sources": [
+        "packages/sdk-swift/Sources",
+        "packages/sdk",
+        "packages/inference"
+      ]
+    }
+  ],
   "path": "/sdk",
   "paths": [
     "packages/sdk/docs/users",

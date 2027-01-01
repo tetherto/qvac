@@ -1,0 +1,8 @@
+{
+  "name": "@demo/kit",
+  "version": "1.0.0",
+  "exports": {
+    ".": { "types": "./src/index.ts" },
+    "./extra": { "types": "./src/extra.ts" }
+  }
+}

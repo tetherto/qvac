@@ -65,6 +65,11 @@ export const versionsFileSchema = z
     interfaces: z.array(z.string().min(1)).min(1).optional(),
     inference: z.boolean().optional(),
     clients: z.array(z.string().min(1)).min(1).optional(),
+    /**
+     * Where the code of the package is, for the generated reference. The
+     * contract describes its fields and checks them.
+     */
+    surface: z.array(z.record(z.string(), z.unknown())).optional(),
     /** Where it is documented, absolute and without a trailing slash. */
     path: z.string().regex(/^(\/[a-z0-9-]+)+$/, 'an absolute path without a trailing slash'),
     /** Another repository (`owner/name`), for software outside the monorepo. */

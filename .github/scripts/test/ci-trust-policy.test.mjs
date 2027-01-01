@@ -1878,6 +1878,7 @@ const ADVISORY_WORKFLOWS = new Map([
   ["bare-majors.yml", "Reports bare majors behind latest; advisory by design."],
   ["bare-toolchain.yml", "Exercises a bare toolchain lock bump on every OS."],
   ["check-approvals.yml", "Posts Check Approvals, which the ruleset requires on its own."],
+  ["docs-surface.yml", "Reports the public surface the docs are generated from; advisory by design."],
   ["docs-website-health-check.yml", "Probes the published docs site."],
   ["docs-website-pr-checks.yml", "Builds the docs website."],
   ["gate-selftest.yml", "Self-tests the prebuild symbol gate."],

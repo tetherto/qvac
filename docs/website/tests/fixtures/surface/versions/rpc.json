@@ -1,0 +1,16 @@
+{
+  "package": "@demo/rpc",
+  "kind": "platform",
+  "interfaces": ["api"],
+  "clients": ["js-ts", "python", "kotlin", "swift"],
+  "surface": [
+    { "id": "js", "adapter": "typescript", "interface": "api", "client": "js-ts", "entry": "packages/rpc/src/index.ts" },
+    { "id": "contract", "adapter": "json-schema", "entry": "packages/rpc/manifest.json" },
+    { "id": "python", "adapter": "python", "interface": "api", "client": "python", "entry": "packages/rpc-python/src/rpc/__init__.py", "sources": ["packages/rpc-python", "packages/rpc"] },
+    { "id": "kotlin", "adapter": "kotlin", "interface": "api", "client": "kotlin", "entry": "packages/rpc-kotlin#RpcClient", "generated": "packages/rpc-kotlin/generated", "sources": ["packages/rpc-kotlin", "packages/rpc"] },
+    { "id": "swift", "adapter": "swift", "interface": "api", "client": "swift", "entry": "packages/rpc-swift/Sources#RpcClient", "generated": "packages/rpc-swift/Sources/Rpc/Generated", "sources": ["packages/rpc-swift", "packages/rpc"] }
+  ],
+  "path": "/ecosystem/packages/rpc",
+  "paths": ["packages/rpc/docs/users"],
+  "lines": []
+}

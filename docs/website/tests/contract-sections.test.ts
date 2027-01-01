@@ -76,5 +76,6 @@ describe('the sections of a page', () => {
       const toc = (vfile.data.toc as { url: string; depth: number }[]).filter(({ depth }) => depth >= 2 && depth <= 4)
       expect(parsePage(source).sections.map(({ anchor }) => `#${anchor}`), file).toEqual(toc.map(({ url }) => url))
     }
-  })
+    // It parses every page twice, which is slow when the other tests run with it.
+  }, 30_000)
 })

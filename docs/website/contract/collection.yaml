@@ -91,3 +91,86 @@ fields:
     type: list
     required: false
     when: { package: present }
+
+  surface:
+    description: >
+      Where the code of the package is, for the reference that is generated from
+      it. Each entry is one public surface: a language, a command line or an
+      API. The ids in the reference start with the id of their entry, except the
+      ones of the first entry. Each entry becomes a file of `npm run
+      docs:surface`.
+    type: objects
+    required: false
+    when: { package: present }
+    fields:
+      id:
+        description: >
+          The name of the entry in this package. It does not change after the
+          first release, because the ids of the reference have it.
+        type: text
+        required: true
+      adapter:
+        description: The script that reads the code.
+        type: one-of
+        values:
+          typescript: A module of TypeScript, or the declarations of one.
+          json-schema: >
+            The contract of a package with clients in several languages, written
+            as JSON Schema. It supports the entries of the clients.
+          commander: A command line written with Commander.
+          openapi: A function that returns an OpenAPI document.
+          python: A package of Python.
+          kotlin: Sources of Kotlin.
+          swift: Sources of Swift.
+        required: true
+      entry:
+        description: >
+          The file or the folder to read, from the root of the repository.
+          `<file>#<name>` selects one export.
+        type: text
+        required: true
+      interface:
+        description: >
+          The interface of the collection that the entry covers. Absent when the
+          entry only supports others.
+        type: one-of
+        values-from: collection.interfaces
+        required: false
+      client:
+        description: The language that the entry covers.
+        type: one-of
+        values-from: collection.clients
+        required: true
+        when: { interface: api }
+      prepare:
+        description: >
+          What to build first, in order, as tasks of Nx (`<package>:<target>`)
+          or as scripts of Python, from the root of the repository.
+        type: list
+        required: false
+      generated:
+        description: >
+          The folder where `prepare` writes the code that a client generates from
+          the contract. The reference takes from it the names that a reader
+          writes. For Kotlin and Swift.
+        type: text
+        required: false
+      sources:
+        description: >
+          The folders whose change can change the surface. CI builds the entry
+          when a pull request changes one. Without it, the package of `entry`.
+        type: list
+        required: false
+      links:
+        description: >
+          The functions of this entry that the code does not prove to be the
+          same as one of the first entry, each one with the id of its equal.
+        type: map
+        required: false
+
+rules:
+  surface:
+    description: >
+      Every interface, and every language in `clients`, has an entry of
+      `surface` that covers it. Without it, the reference cannot be generated.
+    level: warning

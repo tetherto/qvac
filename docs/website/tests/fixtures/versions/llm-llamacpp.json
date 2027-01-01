@@ -1,0 +1,31 @@
+{
+  "package": "@qvac/llm-llamacpp",
+  "kind": "platform",
+  "interfaces": [
+    "api"
+  ],
+  "clients": [
+    "js-ts"
+  ],
+  "surface": [
+    {
+      "id": "main",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/llm-llamacpp/index.d.ts"
+    },
+    {
+      "id": "logging",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/llm-llamacpp/addonLogging.d.ts"
+    }
+  ],
+  "path": "/ecosystem/packages/llm-llamacpp",
+  "paths": [
+    "packages/llm-llamacpp/docs/users"
+  ],
+  "lines": []
+}

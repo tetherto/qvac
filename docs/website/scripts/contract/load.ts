@@ -56,7 +56,7 @@ function readYaml<T extends z.ZodType>(dir: string, name: string, schema: T): z.
 }
 
 /** What is wrong with a condition on the fields of an entity, or `null`. */
-function conditionProblem(condition: Condition, entity: Entity): string | null {
+function conditionProblem(condition: Condition, entity: Pick<Entity, 'fields'>): string | null {
   const [[name, expected]] = Object.entries(condition)
   const field = entity.fields[name]
   if (!field) return `the condition names "${name}", which is not a field`
@@ -69,13 +69,21 @@ function conditionProblem(condition: Condition, entity: Entity): string | null {
   return null
 }
 
+/** The conditions of the fields, at any depth. A condition compares fields of the same object. */
+function fieldProblems(entity: Pick<Entity, 'fields'>, at = 'fields'): string[] {
+  return Object.entries(entity.fields).flatMap(([key, field]) => {
+    const problem = field.when && conditionProblem(field.when, entity)
+    return [
+      ...(problem ? [`${at}.${key}.when: ${problem}`] : []),
+      ...(field.fields ? fieldProblems({ fields: field.fields }, `${at}.${key}.fields`) : []),
+    ]
+  })
+}
+
 function readEntity(dir: string, name: string): Entity {
   const file = `${name}.yaml`
   const entity = readYaml(dir, file, entitySchema)
-  const problems = Object.entries(entity.fields).flatMap(([key, field]) => {
-    const problem = field.when && conditionProblem(field.when, entity)
-    return problem ? [`fields.${key}.when: ${problem}`] : []
-  })
+  const problems = fieldProblems(entity)
   if (problems.length > 0) throw new ContractError(`contract/${file}`, problems)
   return entity
 }

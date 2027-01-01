@@ -1,0 +1,8 @@
+{
+  "methods": [
+    { "name": "open", "callShape": "request-reply", "requestSchema": "schema.json#/$defs/open.request", "responseSchema": "schema.json#/$defs/open.response" },
+    { "name": "readStream", "callShape": "server-stream", "requestSchema": "schema.json#/$defs/read.request", "responseSchema": "schema.json#/$defs/read.response" },
+    { "name": "describe", "callShape": "request-reply", "requestSchema": "schema.json#/$defs/describe.request", "responseSchema": "schema.json#/$defs/describe.response" },
+    { "name": "missing", "callShape": "request-reply", "requestSchema": "schema.json#/$defs/nope", "responseSchema": "schema.json#/$defs/open.response" }
+  ]
+}

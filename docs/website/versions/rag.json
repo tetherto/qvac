@@ -7,6 +7,15 @@
   "clients": [
     "js-ts"
   ],
+  "surface": [
+    {
+      "id": "js",
+      "adapter": "typescript",
+      "interface": "api",
+      "client": "js-ts",
+      "entry": "packages/rag/src/index.ts"
+    }
+  ],
   "path": "/rag",
   "paths": [
     "packages/rag/docs/users"

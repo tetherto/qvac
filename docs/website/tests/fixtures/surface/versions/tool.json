@@ -1,0 +1,12 @@
+{
+  "package": "@demo/tool",
+  "kind": "platform",
+  "interfaces": ["cli", "http-api"],
+  "surface": [
+    { "id": "commands", "adapter": "commander", "interface": "cli", "entry": "packages/tool/src/index.ts" },
+    { "id": "http", "adapter": "openapi", "interface": "http-api", "entry": "packages/tool/src/spec.ts#renderSpec" }
+  ],
+  "path": "/ecosystem/packages/tool",
+  "paths": ["packages/tool/docs/users"],
+  "lines": []
+}

@@ -69,6 +69,7 @@ describe('the entities of the contract', () => {
     ['an unknown key', 'section.yaml', '    value: 250', '    vaule: 250', /contract\/section\.yaml[\s\S]*rules\.max-words.*vaule/],
     ['an unknown level', 'section.yaml', 'level: warning', 'level: loud', /contract\/section\.yaml[\s\S]*rules\.required\.level/],
     ['a condition on no field', 'collection.yaml', 'when: { interfaces: api }', 'when: { interface: api }', /contract\/collection\.yaml[\s\S]*fields\.clients\.when.*"interface"/],
+    ['a condition on no field, inside an object', 'collection.yaml', 'when: { interface: api }', 'when: { interfaces: api }', /fields\.surface\.fields\.client\.when.*"interfaces"/],
     ['a condition on no value', 'collection.yaml', 'when: { interfaces: api }', 'when: { interfaces: apis }', /fields\.clients\.when.*"apis"/],
     ['a key written twice', 'page.yaml', '  title:\n', '  title: {}\n  title:\n', /contract\/page\.yaml[\s\S]*unique/],
   ])('rejects %s, naming the file and the key', (_, file, from, to, message) => {
@@ -136,6 +137,7 @@ describe('what a collection declares', () => {
     paths: ['packages/demo/docs/users'],
     lines: [],
   }
+  const entry = { id: 'a', adapter: 'typescript', entry: 'packages/demo/src/index.ts' }
 
   it('accepts valid values, with one interface or with several', () => {
     expect(valueProblems(collection, valid)).toEqual([])
@@ -156,6 +158,13 @@ describe('what a collection declares', () => {
     ['no clients with the interface api', { clients: undefined }, 'clients: is required'],
     ['clients without the interface api', { interfaces: ['cli'] }, 'clients: does not apply, only when {"interfaces":"api"}'],
     ['the wrong type of value', { inference: 'yes' }, 'inference: must be true or false'],
+    ['an entry without its adapter', { surface: [{ id: 'a', entry: 'a.ts' }] }, 'surface.0.adapter: is required'],
+    ['an unknown adapter', { surface: [{ ...entry, adapter: 'cobol' }] }, expect.stringContaining('surface.0.adapter: "cobol" is not one of: typescript')],
+    ['an unknown field of an entry', { surface: [entry, { ...entry, language: 'x' }] }, 'surface.1.language: is not a field of the contract'],
+    ['an entry for an interface that the collection does not have', { surface: [{ ...entry, interface: 'cli' }] }, 'surface.0.interface: "cli" is not one of: api'],
+    ['an entry of an API without its language', { surface: [{ ...entry, interface: 'api' }] }, 'surface.0.client: is required'],
+    ['a link without an id', { surface: [{ ...entry, links: { a: 1 } }] }, 'surface.0.links: must be names, each one with a text'],
+    ['a surface that is not a list of objects', { surface: ['js'] }, 'surface: must be a list of objects'],
   ])('reports %s', (_, change, problem) => {
     expect(valueProblems(collection, { ...valid, ...change })).toEqual([problem])
   })

@@ -1,0 +1,12 @@
+{
+  "package": "@demo/kit",
+  "kind": "platform",
+  "interfaces": ["api"],
+  "clients": ["js-ts"],
+  "surface": [
+    { "id": "js", "adapter": "typescript", "interface": "api", "client": "js-ts", "entry": "packages/kit/src/index.ts" }
+  ],
+  "path": "/ecosystem/packages/kit",
+  "paths": ["packages/kit/docs/users"],
+  "lines": []
+}
