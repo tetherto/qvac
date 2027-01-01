@@ -131,6 +131,11 @@ async function runLargeImagesTest (options = {}) { // eslint-disable-line no-unu
   return runIntegrationModule('../integration/large-images.test.js', options)
 }
 
+async function runLargePageGpuTest (options = {}) { // eslint-disable-line no-unused-vars -- called dynamically by the mobile test runner via string lookup
+  if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runLargePageGpuTest')) return __FILTERED
+  return runIntegrationModule('../integration/large-page-gpu.test.js', options)
+}
+
 async function runLifecycleTest (options = {}) { // eslint-disable-line no-unused-vars -- called dynamically by the mobile test runner via string lookup
   if (typeof __shouldRunTest === 'function' && !__shouldRunTest('runLifecycleTest')) return __FILTERED
   return runIntegrationModule('../integration/lifecycle.test.js', options)

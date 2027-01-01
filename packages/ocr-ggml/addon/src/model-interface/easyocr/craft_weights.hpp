@@ -87,6 +87,11 @@ public:
     return use_direct_conv_;
   }
 
+  // Override the conv strategy for the next graph build. The graph builder
+  // reads use_direct_conv() only while it emits nodes, so a caller can switch
+  // it for one build and restore it afterwards.
+  void set_use_direct_conv(bool v) noexcept { use_direct_conv_ = v; }
+
 private:
   void build_(const GgufLoader& loader, ggml_backend_t backend);
 

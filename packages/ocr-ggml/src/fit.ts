@@ -3,6 +3,7 @@ import path = require("bare-path");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 import type { OcrGgmlParams } from "./index";
+import { resolveBackendDevice } from "./lib/default-device";
 
 /** Both OCR model files and the backend placement used by load(). */
 export interface OcrFitRequest extends OcrGgmlParams {
@@ -67,5 +68,9 @@ export async function assessFit(request: OcrFitRequest): Promise<OcrFitResult> {
   const binding = require("./binding") as {
     assessFit(input: OcrFitRequest): Promise<OcrFitResult>;
   };
-  return await binding.assessFit(request);
+  // Assess the same device load() would pick when backendDevice is unset.
+  const backendDevice = resolveBackendDevice(request);
+  return await binding.assessFit(
+    backendDevice === undefined ? request : { ...request, backendDevice },
+  );
 }
