@@ -347,7 +347,8 @@ export async function writeStreamingResponse(
       object: 'response',
       created_at: p.createdAtSec,
       status: 'in_progress',
-      model: p.modelAlias
+      model: p.modelAlias,
+      output: []
     }
   })
 
