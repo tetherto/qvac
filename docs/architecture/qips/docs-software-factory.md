@@ -585,3 +585,60 @@ These items need no redesign:
 - A complete `llms.txt` for each version of a platform package.
 
 A pull request that changes a decision in this document updates the document too.
+
+## Why generate an API reference
+
+An agent can already read the source code of an installed package, and the source code is always right. This section explains why the factory generates an API reference anyway.
+
+**The reference saves about 10% of the cost of the whole session in which an agent builds a feature with the QVAC SDK.** This is an estimate. It is the reason to build the reference, and it sets how much effort the reference deserves.
+
+### Where the saving comes from
+
+To use a function, an agent needs its parameters down to primitive types, its limits and defaults, what it returns, and its errors. In an installed package, these facts are spread over type declarations, validation schemas, and error classes, sometimes in more than one package. The reference puts them in one place, as a declaration in the language of the developer, with no implementation.
+
+We measured both paths for three functions. The reference entries were written by hand, with the same facts:
+
+| Function | Reading the installed package | Reading a reference entry | Ratio |
+| --- | --- | --- | --- |
+| `transcribe` (SDK) | 6,578 tokens | 1,073 tokens | 6.1 |
+| `textToSpeech` (SDK) | 9,930 tokens | 1,854 tokens | 5.4 |
+| `rag.search` (RAG) | 2,352 tokens | 399 tokens | 5.9 |
+
+The package column counts only the reads that held the answer. Searching for them costs more.
+
+### What it means for a whole session
+
+The reference is a small part of a session, so a ratio of 5 does not make a session 5 times cheaper. We simulated a session in which an agent builds a transcription app with the SDK, from the home page of the documentation to working code:
+
+| Session | Saving in cost |
+| --- | --- |
+| Short, 90 model calls | 14% |
+| Typical, 180 model calls | 11% |
+| Long, 350 model calls | 8% |
+
+The saving is larger than the size of the reference suggests, for two reasons:
+
+- **What an agent reads stays in its context.** Every later model call processes it again.
+- **The agent makes fewer calls.** One read replaces several searches, and each call processes the whole conversation again.
+
+A developer who pays by token pays less. A developer with a subscription does more work before reaching the usage limit. The saving repeats in every session that needs the reference.
+
+### What it requires from the reference
+
+- **One address for each function or object.** The current API page of the SDK has about 26,000 tokens. An agent that reads all of it to learn one function loses the saving.
+- **Complete entries.** If a fact is missing, the agent goes back to the source code.
+- **Shared types described once.** A type that several functions use has its own entry, and the functions link to it.
+
+### Limits of the estimate
+
+- The token counts come from a public tokenizer, with one attempt for each function. Other tokenizers and agents give other totals.
+- The session is a simulation. Its size comes from 73 real coding sessions in this repository, and its prices from the public price list of one model. The number of reads, and the size of most reference entries, are assumptions. Other assumptions gave savings from 7% to 17%.
+- It assumes that the agent reads the full definition of each function in both cases. An agent that copies an example and corrects it from compiler errors spends its tokens differently.
+
+PR 3 tests the reference with agents, against the reference that exists today. It does not repeat the comparison with the source code.
+
+### Next: the cost of reading the prose
+
+In the same simulation, the agent reads 12 pages of prose before it writes code, about 43,000 tokens. That is more than the source code it reads, and about 8 times the reference entries.
+
+A future project will reduce the tokens that an agent spends to navigate the website and read its prose. It is out of scope for this QIP.
