@@ -2344,7 +2344,7 @@ Response:
 ```
 
 <Callout type="info">
-`encoding_format` (only `float` is supported) and `dimensions` are accepted but ignored.
+`encoding_format` can be `float` (default) or `base64`, which returns each vector as a base64 string of little-endian float32 values. `dimensions` is accepted but ignored.
 </Callout>
 
 ### Decisions

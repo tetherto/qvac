@@ -12,10 +12,12 @@ const descriptions = {
 Compute embeddings for a single string or an array of strings.
 
 **Output**: \`data[]\` always wraps each input's vector under
-\`{ object: 'embedding', index, embedding: number[] }\`, matching OpenAI.
+\`{ object: 'embedding', index, embedding }\`, matching OpenAI. \`embedding\` is
+a \`number[]\`, or a base64 string of little-endian float32 values with
+\`encoding_format: 'base64'\`.
 
-**Ignored params** (warned, not rejected): \`encoding_format\` (we always
-return float arrays), \`dimensions\` (no truncation/padding), \`user\`.
+**Ignored params** (warned, not rejected): \`dimensions\` (no
+truncation/padding), \`user\`.
 
 **Token accounting**: \`usage.prompt_tokens\` and \`total_tokens\` are
 reported as 0 — the SDK \`embed()\` operation doesn't surface a token count.
@@ -37,7 +39,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
       preHandler: [requireModel('embedding'), logUnsupported]
     },
     async (req) => {
-      const { input } = req.body
+      const { input, encoding_format: encodingFormat } = req.body
       const inputs = Array.isArray(input) ? input : [input]
       const { sdkModelId, alias } = req.qvacModel!
 
@@ -53,10 +55,14 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
 
       const isBatch = Array.isArray(embedding[0])
       const vectors = isBatch ? (embedding as number[][]) : [embedding as number[]]
+      // OpenAI's Node client asks for base64 by default and decodes the reply as float32.
       const data = vectors.map((vec, index) => ({
         object: 'embedding' as const,
         index,
-        embedding: vec
+        embedding:
+          encodingFormat === 'base64'
+            ? Buffer.from(Float32Array.from(vec).buffer).toString('base64')
+            : vec
       }))
 
       app.qvac.logger.info(`  embed done vectors=${vectors.length} dim=${vectors[0]?.length ?? 0}`)
