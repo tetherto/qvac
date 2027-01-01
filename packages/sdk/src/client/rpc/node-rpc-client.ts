@@ -3,11 +3,10 @@ import type { IPC as WorkerIPC } from 'bare-stow-host'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { initializeConfig } from '@/client/init-hooks'
-import { resolveConfig } from '@/client/config-loader/resolve-config.node'
+import { resolveConfig, resolveHomeDirectory } from '@/client/config-loader/resolve-config.node'
 import { findInAncestorNodeModules } from '@/expo/plugins/find-in-ancestor-node-modules'
 import { getClientLogger } from '@/logging'
 import {
@@ -372,6 +371,9 @@ async function ensureRPC(): Promise<RPC> {
   const attempt = (async () => {
     const preloaded = await readConfigBeforeStart()
     if (startGeneration !== generation) throw new WorkerShutdownError()
+    // A bad home folder fails here, before a worker is spawned for it. When the
+    // config could not be read yet, initializeConfig picks the folder instead.
+    const homeDir = preloaded ? resolveHomeDirectory(preloaded.config) : resolveHomeDirectory
     const timeout = preloaded?.config?.rpcInitTimeoutMs ?? DEFAULT_WORKER_START_TIMEOUT_MS
     const launchedAt = Date.now()
     const launch = new AbortController()
@@ -400,8 +402,6 @@ async function ensureRPC(): Promise<RPC> {
       runtime: 'node',
       platform: process.platform as 'darwin' | 'linux' | 'win32'
     }
-    // Snap's HOME can be revision-scoped; SNAP_USER_COMMON is stable.
-    const homeDir = process.env['SNAP_USER_COMMON'] ?? os.homedir()
 
     const deadline = startDeadline(timeout - (Date.now() - launchedAt))
     try {

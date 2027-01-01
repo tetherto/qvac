@@ -116,9 +116,17 @@ const directoryPath = z.string().transform((s) => s.replace(/\/+$/, ''))
 export const qvacConfigSchema = z.object({
   /**
    * Absolute path to the directory where models and other cached assets are stored.
-   * If not specified, defaults to ~/.qvac/models
+   * If not specified, defaults to `.qvac/models` in the home folder (see `homeDirectory`).
    */
   cacheDirectory: directoryPath.optional(),
+
+  /**
+   * Absolute path to the folder that holds `.qvac`: models, KV caches, the
+   * registry and Hyperdrive stores, and the cache lock. Read by the Node.js and
+   * Electron client, which otherwise uses `QVAC_HOME_DIR`, then
+   * `SNAP_USER_COMMON`, then the user's home folder.
+   */
+  homeDirectory: z.string().min(1).optional(),
 
   /**
    * Names this app's storage. Model files are shared by every app, and each app

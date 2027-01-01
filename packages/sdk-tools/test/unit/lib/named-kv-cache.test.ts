@@ -170,6 +170,23 @@ describe('createNamedKvCacheRetention', () => {
     assert.deepEqual(deleted, [K.old])
   })
 
+  it('looks under QVAC_HOME_DIR over SNAP_USER_COMMON, like the SDK', (t) => {
+    const previous = {
+      QVAC_HOME_DIR: process.env['QVAC_HOME_DIR'],
+      SNAP_USER_COMMON: process.env['SNAP_USER_COMMON']
+    }
+    t.after(() => {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    })
+    const home = join(tmpdir(), 'qvac-home')
+    process.env['QVAC_HOME_DIR'] = home
+    process.env['SNAP_USER_COMMON'] = join(tmpdir(), 'qvac-snap')
+    assert.equal(defaultKvCacheDir().startsWith(join(home, '.qvac', 'apps')), true)
+  })
+
   it('follows the app name the server runs as', (t) => {
     const previous = process.env['QVAC_APP_NAME']
     process.env['QVAC_APP_NAME'] = '@acme/assistant'
