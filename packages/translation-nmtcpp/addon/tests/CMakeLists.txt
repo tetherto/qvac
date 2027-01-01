@@ -17,15 +17,6 @@ set(TEST_SOURCES
   nmt_thread_count_test.cpp
   backend_env.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/TranslationModel.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_tokenization.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_state_backend.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_loader_parse.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_decoder.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_graph_encoder.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_beam_search.cpp
-  ${CMAKE_SOURCE_DIR}/addon/src/model-interface/nmt_utils.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/model-interface/NmtLazyInitializeBackend.cpp
 )
 
@@ -40,6 +31,13 @@ if(USE_BERGAMOT)
 endif()
 
 add_executable(addon-test ${TEST_SOURCES})
+link_fabric_translation(addon-test)
+
+# Supply the test-enabled utilities from the same source as Fabric's archive.
+# The linker takes the remaining IndicTrans objects from the packaged archive.
+include("${CMAKE_SOURCE_DIR}/test/source/translation-source.cmake")
+load_staged_translation_source(translation_source)
+target_sources(addon-test PRIVATE "${translation_source}/indictrans/nmt_utils.cpp")
 
 target_compile_options(
   addon-test
@@ -100,7 +98,6 @@ endif()
 target_link_libraries(
   addon-test
   PRIVATE
-    ${SENTENCEPIECE_TARGET}
     qvac-fabric::headers
     ${qvac_fabric_target}_module
     protobuf::libprotobuf

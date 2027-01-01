@@ -375,7 +375,8 @@ inline FitResult runFit(const FitRequest& request) {
         static_cast<int>(ordinal),
         "assessFit",
         {},
-        !request.gpuBackend.empty() || request.gpuDevice.has_value());
+        !request.gpuBackend.empty() || request.gpuDevice.has_value(),
+        QVAC_TRANSLATION_ALLOW_DEFAULT_OPENCL);
   } else {
     device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
   }

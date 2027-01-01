@@ -5,6 +5,8 @@
 #include <system_error>
 #include <thread>
 
+#include <qvac-addon/fabric-port.h>
+
 #if defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
 #endif
@@ -104,10 +106,10 @@ void checkLoadOptions(
 }
 
 std::string fabricPortMismatch(const char* loaded, const char* built) {
-  const std::string runtime = loaded != nullptr ? loaded : "";
-  if (runtime == built) {
+  if (qvacAddonFabricPortMatches(loaded, built)) {
     return {};
   }
+  const std::string runtime = loaded != nullptr ? loaded : "";
   return "@qvac/decision-ggml was built for qvac-fabric " + std::string(built) +
          ", but the loaded @qvac/fabric runtime is built from qvac-fabric " +
          (runtime.empty() ? std::string("(unknown)") : runtime) +

@@ -127,7 +127,7 @@ add_executable(test-fabric-backend-loader
   test_fabric_backend_loader.cpp
   ${CMAKE_SOURCE_DIR}/addon/src/utils/BackendLoader.cpp)
 target_include_directories(test-fabric-backend-loader PRIVATE
-  ${CMAKE_SOURCE_DIR}/addon/src ${CMAKE_BINARY_DIR})
+  ${CMAKE_SOURCE_DIR}/addon/src ${CMAKE_BINARY_DIR} "${QVAC_ADDON_CMAKE_DIR}/include")
 target_link_libraries(test-fabric-backend-loader PRIVATE qvac-fabric::headers Threads::Threads)
 target_compile_features(test-fabric-backend-loader PRIVATE cxx_std_20)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

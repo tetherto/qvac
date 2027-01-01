@@ -4,8 +4,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-
-#include "model-interface/nmt_loader.hpp"
+#include <qvac-fabric/translation/indictrans/nmt_loader.hpp>
 
 namespace {
 

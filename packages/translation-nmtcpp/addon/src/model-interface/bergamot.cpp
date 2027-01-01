@@ -9,6 +9,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <qvac-fabric/translation/bergamot/bergamot-ggml.h>
+
 #include "common/logging.h"
 #include "common/options.h"
 #include "inference-addon-cpp/Logger.hpp"
@@ -19,6 +21,37 @@
 #include "translator/service.h"
 #include "translator/text_processor.h"
 #include "translator/translation_model.h"
+
+struct BergamotGgmlRuntime {
+  using VocabMemories =
+      std::vector<std::shared_ptr<marian::bergamot::AlignedMemory>>;
+
+  // Small autoregressive graphs spend more time synchronizing at high thread
+  // counts.
+  static constexpr int MAX_GGML_THREADS = 4;
+
+  BergamotGgmlRuntime(
+      const bergamot_params& params,
+      const std::shared_ptr<marian::Options>& options)
+      : engine(
+            std::filesystem::path(
+                std::u8string(
+                    params.model_path.begin(), params.model_path.end())),
+            std::min(params.num_workers, MAX_GGML_THREADS)),
+        vocabs(options, VocabMemories{}),
+        textProcessor(options, vocabs, std::string{}),
+        decode{
+            static_cast<size_t>(params.beam_size),
+            static_cast<float>(params.normalize),
+            static_cast<float>(params.max_length_factor),
+            static_cast<int32_t>(vocabs.target()->getEosId().toWordIndex()),
+            static_cast<int32_t>(vocabs.target()->getUnkId().toWordIndex())} {}
+
+  fabric::marian::bergamot_model engine;
+  marian::bergamot::Vocabs vocabs;
+  marian::bergamot::TextProcessor textProcessor;
+  fabric::marian::bergamot_decode_options decode;
+};
 
 #ifdef USE_INTGEMM
 #include "intgemm/intgemm.h"
@@ -79,6 +112,15 @@ namespace {
 // Bergamot wraps sentences longer than this many tokens (EOS included) into
 // separate segments. The target-prefix splitter mirrors it.
 constexpr size_t MAX_LENGTH_BREAK = 128;
+
+void initializeLegacyBergamot(bergamot_context& ctx) {
+  marian::bergamot::BlockingService::Config config;
+  config.cacheSize = ctx.cache_size;
+  auto service = std::make_shared<marian::bergamot::BlockingService>(config);
+  ctx.model = std::make_shared<marian::bergamot::TranslationModel>(
+      ctx.options, /*replicas=*/1);
+  ctx.service = std::move(service);
+}
 
 // Tokens the target prefix encodes to with the model's source vocabulary.
 size_t prefixTokens(const bergamot_context& ctx, const std::string& prefix) {
@@ -160,26 +202,6 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
 
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Creating service configuration");
-
-    // Create service configuration
-    marian::bergamot::BlockingService::Config serviceConfig;
-    serviceConfig.cacheSize = params.cache_size;
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Creating blocking service");
-
-    // Create the blocking service
-    ctx->service =
-        std::make_shared<marian::bergamot::BlockingService>(serviceConfig);
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
-        "[BERGAMOT_INIT] Blocking service created");
-
-    QLOG(
-        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Using explicit model and vocab paths");
 
     // Use explicit paths from params
@@ -240,13 +262,24 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
         qvac_lib_inference_addon_cpp::logger::Priority::INFO,
         "[BERGAMOT_INIT] Options parsed, creating translation model");
 
-    // Create the translation model
-    ctx->model = std::make_shared<marian::bergamot::TranslationModel>(options, /*replicas=*/1);
+    ctx->options = options;
+    ctx->cache_size = params.cache_size;
+    try {
+      ctx->ggmlRuntime = std::make_shared<BergamotGgmlRuntime>(params, options);
+    } catch (const fabric::marian::bergamot_unsupported& error) {
+      QLOG(qvac_lib_inference_addon_cpp::logger::Priority::DEBUG, error.what());
+    }
+    if (!ctx->ggmlRuntime) {
+      initializeLegacyBergamot(*ctx);
+    }
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+        (ctx->ggmlRuntime ? "[BERGAMOT_INIT] Using Fabric GGML"
+                          : "[BERGAMOT_INIT] Using legacy Marian"));
 
     if (!params.target_prefix.empty()) {
       ctx->target_prefix = params.target_prefix;
       ctx->max_length_break = MAX_LENGTH_BREAK;
-      ctx->options = options;
       // The model's own source vocabulary file, so pieces are measured in the
       // tokens Bergamot wraps by. Bergamot does not expose the model's loaded
       // vocabularies, and Vocabs needs a source and a target: naming the source
@@ -297,15 +330,80 @@ bergamotInit(const char* modelPath, const bergamot_params& params) {
 
 namespace {
 
+bool hasBergamotModel(const bergamot_context* ctx) {
+  return ctx && (ctx->ggmlRuntime || (ctx->service && ctx->model));
+}
+
+std::string runFabricBergamot(
+    BergamotGgmlRuntime& runtime, std::string input, int& totalTokens) {
+  marian::bergamot::AnnotatedText source;
+  marian::bergamot::Segments segments;
+  runtime.textProcessor.process(std::move(input), source, segments);
+
+  std::string output;
+  for (size_t i = 0; i < segments.size(); ++i) {
+    std::vector<int32_t> ids;
+    ids.reserve(segments[i].size());
+    for (const auto word : segments[i]) {
+      ids.push_back(static_cast<int32_t>(word.toWordIndex()));
+    }
+    std::vector<int32_t> decoded;
+    try {
+      decoded = runtime.engine.translate(ids, runtime.decode);
+    } catch (const std::invalid_argument& error) {
+      throw fabric::marian::bergamot_unsupported(error.what());
+    }
+    marian::Words words;
+    words.reserve(decoded.size());
+    for (const auto id : decoded) {
+      words.push_back(marian::Word::fromWordIndex(id));
+    }
+    const auto gap = source.gap(i);
+    output.append(gap.data(), gap.size());
+    output += runtime.vocabs.target()->decode(words);
+    totalTokens += static_cast<int>(words.size());
+  }
+  if (!segments.empty()) {
+    const auto gap = source.gap(segments.size());
+    output.append(gap.data(), gap.size());
+  }
+  return output;
+}
+
 // Translates `inputs` as separate Bergamot inputs, one response each, and
 // updates the runtime statistics. Throws on a Bergamot failure.
 std::vector<std::string>
 runBergamot(bergamot_context* ctx, std::vector<std::string>&& inputs) {
-  std::vector<std::string> outputs(inputs.size());
   if (inputs.empty()) {
-    return outputs;
+    return {};
   }
 
+  if (ctx->ggmlRuntime) {
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<std::string> outputs(inputs.size());
+    int totalTokens = 0;
+    // Keep the request intact and commit stats only if every segment succeeds.
+    try {
+      for (size_t i = 0; i < inputs.size(); ++i) {
+        outputs[i] =
+            runFabricBergamot(*ctx->ggmlRuntime, inputs[i], totalTokens);
+      }
+      ctx->total_tokens += totalTokens;
+      ctx->total_decode_time += std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+      return outputs;
+    } catch (const fabric::marian::bergamot_unsupported& error) {
+      initializeLegacyBergamot(*ctx);
+      ctx->ggmlRuntime.reset();
+      QLOG(
+          qvac_lib_inference_addon_cpp::logger::Priority::INFO,
+          std::string("[BERGAMOT_TRANSLATE] Using legacy Marian: ") +
+              error.what());
+    }
+  }
+
+  std::vector<std::string> outputs(inputs.size());
   std::vector<marian::bergamot::ResponseOptions> options(inputs.size());
   for (auto& opt : options) {
     opt.qualityScores = false;
@@ -378,7 +476,7 @@ std::string bergamotTranslate(bergamot_context* ctx, const char* input) {
       qvac_lib_inference_addon_cpp::logger::Priority::INFO,
       "[BERGAMOT_TRANSLATE] Starting translation");
 
-  if (ctx == nullptr || !ctx->service || !ctx->model) {
+  if (!hasBergamotModel(ctx)) {
     QLOG(
         qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
         "[BERGAMOT_TRANSLATE] Invalid context");
@@ -405,7 +503,7 @@ bergamot_batch_result bergamotTranslateBatch(
   result.translations.resize(texts.size());
   result.success.resize(texts.size());
 
-  if (ctx == nullptr || !ctx->service || !ctx->model) {
+  if (!hasBergamotModel(ctx)) {
     result.error = "invalid context";
     return result;
   }
