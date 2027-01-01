@@ -23,12 +23,12 @@
     {
       "version": "v0.28",
       "ref": "release-train-sdk-0.28.0",
-      "sha": "a9014ea4fc880096c079b969e2c9343aa12a35db"
+      "sha": "4aa48e9641bbe04341159681459b4e5bbbfb1ef1"
     },
     {
       "version": "v0.27",
       "ref": "release-train-sdk-0.27.0",
-      "sha": "f8dba2625983d9a1856f4bd3e62c25be5033b113"
+      "sha": "c6f6d79c24d2f41a84d7430078bea0131cee035b"
     },
     {
       "version": "v0.26",

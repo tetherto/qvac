@@ -339,6 +339,10 @@ void LlamaModel::init(bool acquireLock) {
         qvac_errors::general_error::InvalidArgument, e.what());
   }
   requireDraftModelMatch(params, modelPath);
+  // Fabric reads LLAMA_GDN_DEFERRED while it creates the model's and the
+  // draft's contexts.
+  std::optional<GdnDeferredLease> gdnDeferredLease(
+      std::in_place, normalized.vulkanOnly);
 
   snap.demoteToRead();
   common_init_result_ptr llamaInit = common_init_from_params(params);
@@ -356,6 +360,7 @@ void LlamaModel::init(bool acquireLock) {
         qvac_lib_inference_addon_llama::speculative::SpeculativeRuntime::create(
             params, llamaInit->model(), llamaInit->context());
   }
+  gdnDeferredLease.reset();
 
   snap->isTextLlm_ = constructionArgs_.projectionPath.empty();
   snap->llmContext_ = createContext(
