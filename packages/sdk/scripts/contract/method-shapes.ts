@@ -32,6 +32,7 @@ export const methodShapes = {
   estimateDisparity: 'reply',
   estimateObjectPose: 'reply',
   segmentImage: 'reply',
+  ground3D: 'reply',
   decide: 'reply',
   rerank: 'reply',
   finetune: 'reply',

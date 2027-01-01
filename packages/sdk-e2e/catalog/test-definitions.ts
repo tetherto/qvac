@@ -2,6 +2,7 @@ import { embeddingGemma2Tests } from './embeddinggemma2-tests.js'
 import { speakerAwareTests } from './speaker-aware-tests.js'
 import { decisionTests } from './decision-tests.js'
 import { imageEmbeddingTests } from './image-embedding-tests.js'
+import { grounding3DTests } from './grounding-3d-tests.js'
 import { instanceSegmentationTests } from './instance-segmentation-tests.js'
 import { rerankTests } from './rerank-tests.js'
 import { rpcServerTests } from './rpc-server-tests.js'
@@ -652,6 +653,7 @@ const catalog: TestDefinition[] = [
   ...decisionTests,
   ...rerankTests,
   ...imageEmbeddingTests,
+  ...grounding3DTests,
   ...instanceSegmentationTests,
 
   // TTS tests

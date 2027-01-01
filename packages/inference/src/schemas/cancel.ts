@@ -33,6 +33,7 @@ const cancelKindSchema = z
     'stereoDepth',
     'objectPose',
     'instanceSegmentation',
+    'grounding3D',
     'decision',
     'rerank',
     'transcribe',

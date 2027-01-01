@@ -49,7 +49,8 @@ export const BUILTIN_PLUGIN_PACKAGING: readonly BuiltinPluginPackaging[] = Objec
     CAPABILITY_CONTRACTS.stereoDepthEstimation
   ]),
   entry(ModelType.ggmlObjectPose, ADDON_CLASSIFICATION, [
-    CAPABILITY_CONTRACTS.objectPoseEstimation
+    CAPABILITY_CONTRACTS.objectPoseEstimation,
+    CAPABILITY_CONTRACTS.grounding3D
   ]),
   entry(ModelType.llamacppDecision, ADDON_DECISION, [CAPABILITY_CONTRACTS.decision]),
   entry(ModelType.llamacppRerank, ADDON_EMBEDDING, [CAPABILITY_CONTRACTS.reranking]),

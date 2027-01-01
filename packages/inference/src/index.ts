@@ -61,6 +61,7 @@ export {
   estimateDisparity,
   estimateObjectPose,
   segmentImage,
+  ground3D,
   decide,
   rerank,
   video,

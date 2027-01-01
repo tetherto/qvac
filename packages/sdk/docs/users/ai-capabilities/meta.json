@@ -25,6 +25,7 @@
     "image-embeddings",
     "stereo-depth",
     "object-pose",
-    "instance-segmentation"
+    "instance-segmentation",
+    "grounding-3d"
   ]
 }

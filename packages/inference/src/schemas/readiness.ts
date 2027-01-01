@@ -65,7 +65,7 @@ export const capabilityReadinessSchema = z.object({
     ),
   modelIds: z
     .array(z.string())
-    .describe('Loaded models whose plugin provides this contract. Empty unless `ready`.'),
+    .describe('Loaded models that provide this contract. Empty unless `ready`.'),
   reason: readinessReasonSchema
     .optional()
     .describe(
@@ -107,7 +107,7 @@ export const readinessSchema = z.object({
     .array(modelReadinessSchema)
     .describe(
       'Models loading or loaded, then the most recent failed and unloaded ones (at most 32), sorted by model ID. ' +
-        'For a session with a grant, only the models whose plugin provides a contract the grant holds an operation of.'
+        'For a session with a grant, only models that provide a contract covered by the grant.'
     )
 })
 

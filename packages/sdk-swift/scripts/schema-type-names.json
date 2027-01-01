@@ -29,6 +29,12 @@
   "LoadModelSrcRequestBciWhispercppTranscriptionModelConfigEmbedderModelSrc": {
     "object": "C80E33ED"
   },
+  "LoadModelSrcRequestGgmlObjectPoseModelConfigProjectionModelSrc": {
+    "object": "1AE8C150"
+  },
+  "LoadModelSrcRequestGgmlObjectPoseModelConfigTextModelSrc": {
+    "object": "8BDA5164"
+  },
   "LoadModelSrcRequestGgmlOcrModelConfigDetectorModelSrc": {
     "object": "9A47EDB7"
   },

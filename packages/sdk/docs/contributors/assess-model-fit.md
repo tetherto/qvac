@@ -192,6 +192,9 @@ What each engine's rows cover:
   takes, on the selected device and then the host. The input size is fixed, so
   the rows cover every call. It reads the model file itself, so it answers for
   files on disk only.
+- On desktop, `ggml-object-pose` with `mode: 'grounding'` reads the WorldGround3D
+  head, text model and projector on disk. Its estimate includes the cached image
+  encoding and assumes a 1280 by 720 source image. Larger images need more host memory.
 - **instance segmentation**: the measured weights, the fixed 640x640 RTMDet
   graph, and the host memory for a 1280x720 image with up to 100 masks, on the
   selected device and then the host. A larger image needs more host memory than
@@ -199,8 +202,8 @@ What each engine's rows cover:
   disk only.
 
 Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation,
-classification, image-embedding, stereo-depth, object-pose or
-instance-segmentation model not yet downloaded, MOSS-Speech, a TTS load with a
+classification, image-embedding, stereo-depth, object-pose,
+instance-segmentation or 3D grounding model not yet downloaded, MOSS-Speech, a TTS load with a
 LavaSR enhancer or denoiser, a diffusion world load without a `sceneSrc`, a load
 naming an ESRGAN checkpoint not yet downloaded (the catalog's `.pth` checkpoints
 have no registry description), a split model, a multimodal completion load

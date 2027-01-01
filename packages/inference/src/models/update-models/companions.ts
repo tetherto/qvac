@@ -1,3 +1,4 @@
+import { worldGround3DFiles } from '../worldground3d'
 import { createHash } from 'bare-crypto'
 import type { ProcessedModel, CompanionSetMetadata, CompanionSetMetadataEntry } from './types'
 import { BERGAMOT_MODEL_RE, BERGAMOT_MULTILINGUAL_MODEL_RE } from '../../surface'
@@ -61,6 +62,7 @@ export function groupCompanionSets(models: ProcessedModel[]): ProcessedModel[] {
   groupBciCompanions(models, bySourcePath, companionKeys)
   groupMecabCompanions(models, bySourcePath, companionKeys)
   groupCosyvoiceCompanions(models, bySourcePath)
+  groupWorldGround3D(models, bySourcePath, companionKeys)
   markCoremlBundleComponents(models, companionKeys)
 
   return models.map((model) => {
@@ -70,6 +72,61 @@ export function groupCompanionSets(models: ProcessedModel[]): ProcessedModel[] {
     }
     return model
   })
+}
+
+// A partial conversion cannot be loaded. Only export a head when both
+// companions come from the same directory and registry source.
+function groupWorldGround3D(
+  models: ProcessedModel[],
+  bySourcePath: Map<string, ProcessedModel>,
+  companionKeys: Set<string>
+): void {
+  for (const model of models) {
+    if (model.engine !== 'ggml-object-pose') continue
+    const { registryPath, registrySource } = model
+    const dir = registryPath.slice(0, registryPath.lastIndexOf('/') + 1)
+    const location = sourceKey(registrySource, registryPath)
+    const filename = registryPath.slice(dir.length)
+    if (
+      filename === worldGround3DFiles.textModelPath ||
+      filename === worldGround3DFiles.mmprojPath
+    ) {
+      companionKeys.add(location)
+      continue
+    }
+    if (filename !== worldGround3DFiles.modelPath) continue
+    const files: CompanionSetMetadataEntry[] = []
+    for (const [key, targetName] of Object.entries(worldGround3DFiles)) {
+      const file = bySourcePath.get(sourceKey(registrySource, dir + targetName))
+      if (file?.engine !== model.engine) break
+      const {
+        expectedSize,
+        sha256Checksum,
+        blobCoreKey,
+        blobBlockOffset,
+        blobBlockLength,
+        blobByteOffset
+      } = file
+      files.push({
+        key,
+        targetName,
+        registrySource,
+        registryPath: file.registryPath,
+        expectedSize,
+        sha256Checksum,
+        blobCoreKey,
+        blobBlockOffset,
+        blobBlockLength,
+        blobByteOffset,
+        ...(key === 'modelPath' && { primary: true })
+      })
+    }
+    if (files.length === Object.keys(worldGround3DFiles).length) {
+      model.companionSet = { setKey: shortHash(location), primaryKey: 'modelPath', files }
+    } else {
+      companionKeys.add(location)
+    }
+  }
 }
 
 export const COREML_BUNDLE_COMPONENT_RE = /(?:^|\/)([^/]+)\.(mlmodelc|mlpackage)\/(.+)$/i

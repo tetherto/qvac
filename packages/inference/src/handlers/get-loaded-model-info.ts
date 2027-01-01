@@ -8,6 +8,7 @@ import { ModelType } from '@/schemas/model-types'
 import { readDecisionInfo } from '@/plugins/builtin/llamacpp-decision/info'
 import type { DecisionInfo } from '@/schemas/decision'
 import { getPlugin } from '@/plugins/registry'
+import { loadedModelHandlers } from '@/plugins/capabilities'
 import { detectToolDialect } from '@/utils/tool-integration'
 import { ModelNotFoundError } from '@/errors/index'
 import { getEngineLogger } from '@/logging/index'
@@ -44,7 +45,7 @@ export function handleGetLoadedModelInfo(
     )
   }
 
-  const handlers = plugin ? Object.keys(plugin.handlers) : []
+  const handlers = plugin ? loadedModelHandlers(plugin, entry.local.loadedConfig) : []
 
   const fitProbe = entry.local.fitProbe
   const decision =

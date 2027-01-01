@@ -326,7 +326,7 @@ for (const op of ['embed', 'embedBatch']) {
   })
 }
 
-for (const op of ['estimateDisparity', 'segmentImage'] as const) {
+for (const op of ['estimateDisparity', 'segmentImage', 'ground3D'] as const) {
   registerOperationMetrics<{ modelId?: string }, { stats?: { totalTime?: number } }>({
     op,
     kind: 'handler',

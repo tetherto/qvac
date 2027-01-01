@@ -25,6 +25,11 @@ Cancellation capability is explicit:
 - soft cancellation stops observing or yielding a result when the addon cannot be
   interrupted safely.
 
+WorldGround3D runs one `ground3D` call per model and queues up to eight more.
+A queued cancellation removes only that call. An active cancellation calls the
+addon's `cancel()` and holds the model slot until it settles. The native job
+rejects with `Job cancelled`, which the handler wraps in `InferenceCancelledError`.
+
 MegaLoc and RTMDet each run one call at a time per model. The registry queues
 waiting calls in FIFO order.
 

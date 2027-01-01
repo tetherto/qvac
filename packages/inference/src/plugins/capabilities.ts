@@ -1,4 +1,6 @@
 import type { PluginHandlerDefinition, QvacPlugin } from '@/schemas/plugin'
+import { ModelType } from '@/schemas/model-types'
+import type { ObjectPoseConfig } from '@/schemas/object-pose'
 import {
   CAPABILITY_CONTRACTS,
   findQvacCapabilityContract,
@@ -8,6 +10,27 @@ import {
 } from '@/schemas/capabilities'
 
 export type OperationCallShape = 'reply' | 'stream' | 'duplex'
+
+/**
+ * The contract a load's config selects. Only the object pose plugin narrows its
+ * contracts here. An sdcpp-generation load reports all of them in every mode.
+ */
+export function selectedModelCapability(
+  modelType: string,
+  config: unknown
+): CapabilityContract | undefined {
+  if (modelType !== ModelType.ggmlObjectPose) return undefined
+  return (config as ObjectPoseConfig | undefined)?.mode === 'grounding'
+    ? CAPABILITY_CONTRACTS.grounding3D
+    : CAPABILITY_CONTRACTS.objectPoseEstimation
+}
+
+export function loadedModelHandlers(plugin: QvacPlugin, loadedConfig: unknown): string[] {
+  const selected = selectedModelCapability(plugin.modelType, loadedConfig)
+  return Object.keys(plugin.handlers).filter(
+    (name) => !selected || selected.operations.includes(name)
+  )
+}
 
 /**
  * How the runtime calls each operation of a QVAC contract. A typed request
@@ -38,6 +61,7 @@ export const QVAC_OPERATION_CALL_SHAPES: Readonly<Record<string, OperationCallSh
     estimateDisparity: 'reply',
     estimateObjectPose: 'reply',
     segmentImage: 'reply',
+    ground3D: 'reply',
     diffusionStream: 'stream',
     upscaleStream: 'stream',
     videoStream: 'stream',

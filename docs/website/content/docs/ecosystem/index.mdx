@@ -4,7 +4,7 @@ description: A local AI SDK for building cross-platform, P2P applications and sy
 ogImage: /og-home.png
 ---
 
-import { MessagesSquare, Hash, Languages, Mic, Music, Speech, Volume2, ScanText, Image as ImageIcon, Video, Rotate3d, GalleryHorizontal, FlaskConical, ScanSearch, Shapes, Eye, Brain, DoorOpen, Server, MonitorPlay, ListChecks, ArrowDownWideNarrow } from 'lucide-react'
+import { MessagesSquare, Hash, Languages, Mic, Music, Speech, Volume2, ScanText, Image as ImageIcon, Video, Rotate3d, GalleryHorizontal, FlaskConical, ScanSearch, Shapes, Eye, Brain, DoorOpen, Server, MonitorPlay, ListChecks, ArrowDownWideNarrow, Box } from 'lucide-react'
 import { SiKotlin, SiPython, SiTypescript } from '@icons-pack/react-simple-icons'
 
 ## Why QVAC?
@@ -90,6 +90,9 @@ QVAC is Tether's answer to centralized AI by ensuring AI is not tied to massive 
   </Card>
   <Card href="/sdk/ai-capabilities/instance-segmentation" title={<span className="inline-flex items-center gap-2"><Group className="size-4 text-[var(--color-fd-primary)]" />Instance segmentation</span>}>
     Detect each object in an image and return its class, bounding box, and pixel mask for object-level image understanding via RTMDet-Ins-m on GGML.
+  </Card>
+  <Card href="/sdk/ai-capabilities/grounding-3d" title={<span className="inline-flex items-center gap-2"><Box className="size-4 text-[var(--color-fd-primary)]" />3D grounding</span>}>
+    Locate objects in a photo and estimate their size and position in metres with WorldGround3D-2B.
   </Card>
   */}
 </Cards>
