@@ -188,7 +188,7 @@ test('whisper validates and sniffs config.path, the file the driver actually ope
 
 test('addon exposes the native interface, as both pre-merge packages did', async (t) => {
   // The SDK's model-wide hard cancel reads model.addon and calls
-  // addon.cancel() to stop the decode WITHOUT failing the job.
+  // addon.cancel() to stop the decode.
   for (const create of [createWhisperModel, createParakeetModel]) {
     const { model } = create()
     t.is(model.addon, undefined, 'undefined before load()')

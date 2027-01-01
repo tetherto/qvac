@@ -88,10 +88,10 @@ export interface WhisperBinding {
     configurationParams: WhisperConfigurationParams,
   ): Promise<void> | void;
   loadWeights(handle: NativeHandle, weightsData: unknown): void;
-  activate(handle: NativeHandle): void;
+  activate(handle: NativeHandle): Promise<void> | void;
   cancel(handle: NativeHandle): Promise<void> | void;
   runJob(handle: NativeHandle, data: AudioData): boolean;
-  destroyInstance(handle: NativeHandle): void;
+  destroyInstance(handle: NativeHandle): Promise<void> | void;
   startStreaming(handle: NativeHandle, config: StreamingConfig): void;
   appendStreamingAudio(handle: NativeHandle, data: AudioData): boolean;
   endStreaming(handle: NativeHandle): StreamingTeardown | undefined;
@@ -376,7 +376,7 @@ export class WhisperInterface {
 
   async activate(): Promise<void> {
     try {
-      this._binding.activate(this._requiredHandle());
+      await this._binding.activate(this._requiredHandle());
       this._setState(state.LISTENING);
     } catch (err) {
       throw new QvacErrorAddonASRGgml({
@@ -531,7 +531,7 @@ export class WhisperInterface {
           await this._binding.cancel(this._handle);
         }
       } catch {}
-      this._binding.destroyInstance(this._handle);
+      await this._binding.destroyInstance(this._handle);
       this._handle = null;
       this._bufferedAudio = [];
       this._bufferedBytes = 0;

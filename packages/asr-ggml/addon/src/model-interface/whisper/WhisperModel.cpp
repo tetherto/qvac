@@ -46,10 +46,19 @@ constexpr float K_S16_NORMALIZATION_DIVISOR = 32768.0F;
 constexpr std::chrono::milliseconds K_SEGMENT_EMIT_YIELD{1};
 } // namespace
 
-static bool shouldAbortWhisper(void* userData) {
-  const auto* cancelRequested = static_cast<const std::atomic_bool*>(userData);
-  return cancelRequested != nullptr &&
-         cancelRequested->load(std::memory_order_relaxed);
+bool WhisperModel::shouldAbort(void* userData) {
+  auto* model = static_cast<WhisperModel*>(userData);
+  if (model == nullptr) {
+    return false;
+  }
+  if (model->cancelRequested_.load(std::memory_order_relaxed)) {
+    return true;
+  }
+  if (model->externalCancelRequested_ && model->externalCancelRequested_()) {
+    model->cancelRequested_.store(true, std::memory_order_relaxed);
+    return true;
+  }
+  return false;
 }
 
 WhisperModel::WhisperModel(WhisperConfig config) : cfg_(std::move(config)) {}
@@ -616,8 +625,8 @@ void WhisperModel::process(const Input& input) {
 
   params.new_segment_callback = onNewSegment;
   params.new_segment_callback_user_data = this;
-  params.abort_callback = shouldAbortWhisper;
-  params.abort_callback_user_data = &cancelRequested_;
+  params.abort_callback = shouldAbort;
+  params.abort_callback_user_data = this;
 
   int result = whisper_full(
       ctx_.get(), params, input.data(), static_cast<int>(input.size()));
@@ -657,11 +666,17 @@ void WhisperModel::process(const Input& input) {
 }
 
 std::any WhisperModel::process(const std::any& input) {
-  AnyInput modelInput;
+  // The samples are read in place: a whole recording is large, so it is not
+  // copied out of the std::any. Only the callbacks are copied.
+  const Input* samples = nullptr;
+  decltype(AnyInput::outputCallback) outputCallback;
+  decltype(AnyInput::cancelRequested) cancelRequested;
   if (const auto* anyInput = std::any_cast<AnyInput>(&input)) {
-    modelInput = *anyInput;
+    samples = &anyInput->input;
+    outputCallback = anyInput->outputCallback;
+    cancelRequested = anyInput->cancelRequested;
   } else if (const auto* inputVector = std::any_cast<Input>(&input)) {
-    modelInput.input = *inputVector;
+    samples = inputVector;
   } else {
     throw qvac_errors::StatusError(
         qvac_errors::general_error::InvalidArgument,
@@ -670,22 +685,24 @@ std::any WhisperModel::process(const std::any& input) {
   }
 
   const auto previousOutputCallback = on_segment_;
-  const bool shouldOverrideCallback =
-      static_cast<bool>(modelInput.outputCallback);
+  const bool shouldOverrideCallback = static_cast<bool>(outputCallback);
   if (shouldOverrideCallback) {
-    on_segment_ = modelInput.outputCallback;
+    on_segment_ = std::move(outputCallback);
   }
 
   reset();
   cancelRequested_.store(false, std::memory_order_relaxed);
+  externalCancelRequested_ = std::move(cancelRequested);
   try {
-    process(modelInput.input);
+    process(*samples);
   } catch (...) {
+    externalCancelRequested_ = nullptr;
     if (shouldOverrideCallback) {
       on_segment_ = previousOutputCallback;
     }
     throw;
   }
+  externalCancelRequested_ = nullptr;
 
   if (shouldOverrideCallback) {
     on_segment_ = previousOutputCallback;

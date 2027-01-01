@@ -20,58 +20,55 @@ test('changing the executing workflow invalidates a prebuild for the same source
   )
 })
 
-const inputs = [
-  'packages/llm-llamacpp/scripts/build-web.mjs',
-  'packages/llm-llamacpp/scripts/validate-web-prebuild.mjs',
-  'packages/llm-llamacpp/scripts/npm-command.cjs',
-  'packages/llm-llamacpp/web/source-lock.json',
-  'packages/llm-llamacpp/web/CMakeLists.txt',
-  'packages/llm-llamacpp/web/include/qvac-fabric.h',
-  'packages/llm-llamacpp/addon/src/js-interface/web/binding.cpp'
-]
+const webInputs = {
+  'llm-llamacpp': [
+    'packages/llm-llamacpp/scripts/build-web.mjs',
+    'packages/llm-llamacpp/scripts/validate-web-prebuild.mjs',
+    'packages/llm-llamacpp/scripts/npm-command.cjs',
+    'packages/llm-llamacpp/web/source-lock.json',
+    'packages/llm-llamacpp/web/CMakeLists.txt',
+    'packages/llm-llamacpp/web/include/qvac-fabric.h',
+    'packages/llm-llamacpp/addon/src/js-interface/web/binding.cpp'
+  ],
+  'asr-ggml': [
+    'packages/asr-ggml/scripts/build-web.mjs',
+    'packages/asr-ggml/scripts/validate-web-prebuild.mjs',
+    'packages/asr-ggml/scripts/npm-cli.js',
+    'packages/asr-ggml/web/source-lock.json',
+    'packages/asr-ggml/web/CMakeLists.txt',
+    'packages/asr-ggml/web/include/qvac-fabric.h',
+    'packages/asr-ggml/addon/src/js-interface/web/binding.cpp'
+  ]
+}
 
-test('browser engine inputs participate in native prebuild reuse keys', () => {
-  for (const input of inputs) assert.match(input, WEB)
-
-  const tree = (paths) => {
-    if (paths.includes('packages/llm-llamacpp')) {
-      return inputs.map((path) => `base\t${path}`).join('\n')
+function webTrees(addonRow, inputs, changed) {
+  return (paths) => {
+    if (paths.includes(addonRow.dir)) {
+      return inputs.map((path) => `${path === changed ? 'changed' : 'base'}\t${path}`).join('\n')
     }
     return 'shared\tpnpm-lock.yaml'
   }
-  const baseline = legKey(row, tree)
+}
 
-  for (const changed of inputs) {
-    const changedTree = (paths) => {
-      if (paths.includes('packages/llm-llamacpp')) {
-        return inputs.map((path) => `${path === changed ? 'changed' : 'base'}\t${path}`).join('\n')
-      }
-      return 'shared\tpnpm-lock.yaml'
-    }
-    assert.notEqual(legKey(row, changedTree), baseline, changed)
-  }
-})
+for (const [slug, inputs] of Object.entries(webInputs)) {
+  const addonRow = { ...row, slug, dir: `packages/${slug}` }
 
-test('browser engine inputs do not invalidate native-only prebuilds', () => {
-  const nativeOnlyRow = { ...row, config: 'darwin-arm64' }
-  const tree = (paths) => {
-    if (paths.includes('packages/llm-llamacpp')) {
-      return inputs.map((path) => `base\t${path}`).join('\n')
+  test(`${slug} browser engine inputs participate in its linux-x64 prebuild reuse key`, () => {
+    for (const input of inputs) assert.match(input, WEB)
+    const baseline = legKey(addonRow, webTrees(addonRow, inputs))
+    for (const changed of inputs) {
+      assert.notEqual(legKey(addonRow, webTrees(addonRow, inputs, changed)), baseline, changed)
     }
-    return 'shared\tpnpm-lock.yaml'
-  }
-  const baseline = legKey(nativeOnlyRow, tree)
+  })
 
-  for (const changed of inputs) {
-    const changedTree = (paths) => {
-      if (paths.includes('packages/llm-llamacpp')) {
-        return inputs.map((path) => `${path === changed ? 'changed' : 'base'}\t${path}`).join('\n')
-      }
-      return 'shared\tpnpm-lock.yaml'
+  test(`${slug} browser engine inputs do not invalidate its native-only prebuilds`, () => {
+    const nativeOnlyRow = { ...addonRow, config: 'darwin-arm64' }
+    const baseline = legKey(nativeOnlyRow, webTrees(nativeOnlyRow, inputs))
+    for (const changed of inputs) {
+      assert.equal(legKey(nativeOnlyRow, webTrees(nativeOnlyRow, inputs, changed)), baseline, changed)
     }
-    assert.equal(legKey(nativeOnlyRow, changedTree), baseline, changed)
-  }
-})
+  })
+}
 
 test("another addon's web CMake file remains a native prebuild input", () => {
   const otherRow = {

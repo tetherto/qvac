@@ -41,6 +41,13 @@ const requiredFiles = [
   'lib/fit.d.ts',
   'lib/types.d.ts',
   'binding.js',
+  'binding.browser.js',
+  'browser/create-engine.js',
+  'browser/fatal-error.js',
+  'browser/fs.js',
+  'browser/infer-base.js',
+  'browser/model-files.js',
+  'browser/retryable-module.js',
   'addonLogging.js',
   'addonLogging.d.ts',
   'test-support.js',
@@ -117,7 +124,17 @@ function assertExportTargetsExist(packageJson, packedFiles) {
   const targets = Object.values(packageJson.exports).flatMap((entry) =>
     typeof entry === 'string' ? [entry] : Object.values(entry)
   )
-  targets.forEach((target) => assert.ok(packedFiles.has(target.replace(/^\.\//, '')), target))
+  targets.forEach((target) => {
+    const path = target.replace(/^\.\//, '')
+    // A pattern export (the browser engine in prebuilds/web) is built by
+    // build:web; check only that the package publishes its directory.
+    if (path.includes('*')) {
+      const directory = path.slice(0, path.indexOf('/'))
+      assert.ok(packageJson.files.includes(directory), target)
+      return
+    }
+    assert.ok(packedFiles.has(path), target)
+  })
 }
 
 function assertExampleTargetsExist(packageJson, packedFiles) {

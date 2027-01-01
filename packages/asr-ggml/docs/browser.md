@@ -1,0 +1,129 @@
+# Browser (WebAssembly + WebGPU)
+
+`@qvac/asr-ggml` ships a browser engine next to the native prebuilds for
+one-shot Whisper transcription. The Whisper engine sources the Bare addon uses
+are compiled with Emscripten, with Whisper from the same speech engine pin, and
+linked against Fabric's WebGPU backend. The engine is exposed through the same
+`ASRGgml` class.
+
+## How it is selected
+
+The package's `browser` field swaps these modules when a bundler targets the
+browser:
+
+| Module                    | Browser replacement                                                |
+| ------------------------- | ------------------------------------------------------------------ |
+| `binding.js` (Bare addon) | `binding.browser.js` (WebAssembly build)                           |
+| `@qvac/infer-base`        | `browser/infer-base.js` (browser-safe inference helpers)           |
+| `bare-fs`                 | `browser/fs.js` (model paths are checked when the model is loaded) |
+
+The engine is `prebuilds/web/asr-ggml.mjs` with `asr-ggml.wasm` next to it.
+Vite keeps that layout automatically. Plain esbuild emits the loader chunk but
+does not copy files referenced through `new URL()`, so after an esbuild bundle
+copy the binary into the directory containing the emitted loader chunk:
+
+```sh
+cp node_modules/@qvac/asr-ggml/prebuilds/web/asr-ggml.wasm dist/
+```
+
+## Requirements
+
+- Run it in a **Dedicated Worker**. Between GPU waits the engine runs on the
+  calling thread.
+- Set `contextParams.use_gpu: true` for WebGPU. As on native, Whisper runs on
+  the CPU unless the GPU is requested. WebGPU with `shader-f16` is required
+  for the GPU path; without a compatible adapter the engine runs on the CPU.
+  Check `getBackendInfo().backendName === 'WebGPU'` (`backendId` 5) after
+  `load()` when GPU execution is required.
+- The engine is single-threaded: `n_threads` runs as 1, and a negative or
+  non-numeric value is rejected at `load()` as natively. CPU transcription is
+  therefore much slower than native; use WebGPU.
+- Models loaded in the same worker share one engine and run one call at a
+  time; native instances run concurrently.
+- No cross-origin isolation is needed. The build uses no threads or
+  `SharedArrayBuffer`.
+- The engine has a 4 GiB linear-memory ceiling. The model file is not copied
+  whole into that memory.
+
+## Model files
+
+Pass `engine: 'whisper'` explicitly: the browser build cannot read the model's
+magic bytes before loading it.
+
+The model path is an absolute path in the origin private file system (OPFS).
+`/models/ggml-base.en.bin` refers to `models/ggml-base.en.bin` under
+`navigator.storage.getDirectory()`. A `File` can also be handed over by path
+through `globalThis[Symbol.for('qvac.browser.mountedFiles')]`, a `Map` from
+path to `File`. The file is mounted read-only into the engine and read on
+demand. Whether it exists is checked at `load()`, so a missing model fails
+there with `FAILED_TO_ACTIVATE`.
+
+## Audio input
+
+Pass 16 kHz mono PCM, as on native: a `Float32Array`, an `Int16Array`, or
+`Uint8Array` bytes in the configured `audio_format` (`s16le` or `f32le`). The
+addon does not decode or resample. The audio is read when the engine starts the
+job, which can be after another model's call in the same worker, where native
+copies it at once: do not change or transfer the buffer until the run ends. In a
+page, decode a file with Web Audio and resample it to 16 kHz mono before sending
+it to the worker:
+
+```js
+const encoded = await file.arrayBuffer()
+const decoded = await new AudioContext().decodeAudioData(encoded)
+const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000)
+const source = offline.createBufferSource()
+source.buffer = decoded
+source.connect(offline.destination)
+source.start()
+const pcm = (await offline.startRendering()).getChannelData(0) // Float32Array
+```
+
+```js
+import ASRGgml from '@qvac/asr-ggml'
+
+const model = new ASRGgml({
+  files: { model: '/models/ggml-base.en.bin' },
+  config: {
+    engine: 'whisper',
+    contextParams: { use_gpu: true },
+    whisperConfig: { language: 'en' }
+  }
+})
+await model.load()
+const response = await model.run(pcm)
+for await (const segments of response.iterate()) console.log(segments)
+console.log(response.stats)
+await model.unload()
+```
+
+## Current browser binding scope
+
+Supported, with the same behaviour as native:
+
+- The Whisper engine with GGML `.bin` models
+- `run()` on whole recordings, with per-segment output and runtime stats
+- `cancel()` and the model-wide `addon.cancel()`. A job cancelled while it runs
+  fails with `Job cancelled` before `cancel()` resolves, as natively. A job
+  still waiting for another model's call in the same worker ends at once.
+- Config types and audio are checked where the Bare binding checks them: an
+  invalid config value rejects `load()` with the native error, and audio that
+  is misaligned, non-finite or in an unknown `audio_format` fails the run with
+  `FAILED_TO_APPEND`.
+- `reload()`, including `initial_prompt`. Only a change to a context key
+  (model, GPU or flash attention) reloads the weights.
+- `getBackendInfo()`, `load()`, `unload()` and `destroy()`
+- `assessFit()` for `engine: 'whisper'` returns `unknown` with reason
+  `backend-memory-unavailable`. WebGPU does not expose current device memory,
+  so the browser cannot produce a native-style verdict. It checks the engine
+  and the model path only: the numeric and boolean request fields that native
+  validates are not checked yet.
+
+| Outside the current binding scope        | Behaviour                                   |
+| ---------------------------------------- | ------------------------------------------- |
+| Parakeet and MOSS-Transcribe-Diarize     | Rejected at load and by `assessFit()`       |
+| `runStreaming()` and streaming sessions  | Rejected                                    |
+| Voice activity detection (VAD)           | Rejected at load                            |
+| `n_threads` above 1                      | Runs with 1 thread                          |
+| `NaN` or `Infinity` config values        | Rejected at load (JSON cannot carry them)   |
+| Core ML encoder sidecars                 | Not available (no Core ML in the browser)   |

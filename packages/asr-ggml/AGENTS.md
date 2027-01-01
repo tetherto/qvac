@@ -1,0 +1,30 @@
+# ASR addon guidance
+
+The addon ships two runtimes from one package: the native Bare addon and the
+browser build (WebAssembly + WebGPU) for one-shot Whisper transcription. Both
+compile the same Whisper engine C++ (`cmake/engine-sources.cmake`) and the
+same Whisper from `cmake/qvac-addon/speech-source.json`, so engine changes
+reach the browser without browser changes. Read `docs/browser.md` before
+touching the browser path.
+
+What still needs browser work, and how to check it:
+
+- New or changed Whisper addon methods: update the native binding
+  (`addon/src/js-interface/binding.cpp`, `addon/src/addon/AddonJs.hpp`, `src/`)
+  and the browser binding (`binding.browser.js`,
+  `addon/src/js-interface/web/binding.cpp`) together. A new `qvac_web_*`
+  export also goes in the exported functions list in `web/CMakeLists.txt`, or
+  the browser engine cannot call it.
+- Whisper output, config or backend-info fields: the browser binding mirrors
+  `whisperTranscriptToJsObject`, `JSAdapter::buildWhisperConfig` and the
+  Whisper arm of `getBackendInfo`, so mirror the change there.
+- `@qvac/fabric` bumps: point the Fabric entry in `web/source-lock.json` at
+  the Fabric release the newly installed `@qvac/fabric` is built from, and run
+  the web build script. `scripts/__tests__/web-fabric-pin.test.js` checks it.
+- `browser/fatal-error.js`, `browser/infer-base.js`, `browser/model-files.js`
+  and `browser/retryable-module.js` are the LLM addon's files: change both
+  copies together.
+- Browser behaviour changes: cover them in `test/unit/browser-binding.test.js`
+  and update `docs/browser.md` in place.
+- Run the lint and unit-test scripts in `package.json`. For browser C++
+  changes, also run the web build script.
