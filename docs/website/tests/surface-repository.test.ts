@@ -98,7 +98,11 @@ describe.runIf(root)('the SDK', () => {
     expect(differences).toEqual([])
   })
 
-  it.each([['python', 'python/fn:load_model', 'python/fn:ocr_stream']])('has loadModel and OCR of %s linked, with no parameter open', (entry, load, ocr) => {
+  it.each([
+    ['python', 'python/fn:load_model', 'python/fn:ocr_stream'],
+    ['kotlin', 'kotlin/class:QvacModels.load', 'kotlin/class:QvacVision.ocr'],
+    ['swift', 'swift/class:QvacModels.load', 'swift/class:QvacVision.ocr'],
+  ])('has loadModel and OCR of %s linked, with no parameter open', (entry, load, ocr) => {
     const { index } = sdk.surfaces[`sdk/${entry}`]
     for (const [id, same] of [[load, 'fn:loadModel'], [ocr, 'fn:ocr']]) {
       const symbol = index.get(id) as SurfaceSymbol

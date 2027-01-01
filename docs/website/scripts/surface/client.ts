@@ -85,9 +85,9 @@ export class Client {
   }
 
   private named(name: string, args?: TypeNode[]): TypeNode {
+    if (this.language.open.has(name)) return opaque(name, 'the source accepts any value')
     const id = this.declared.get(name)
     if (id) return { kind: 'ref', id }
-    if (this.language.open.has(name)) return opaque(name, 'the source accepts any value')
     return this.generated(name) ?? { kind: 'external', name, ...(args && { args }) }
   }
 

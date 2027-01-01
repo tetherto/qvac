@@ -52,7 +52,7 @@ export function link(client: readonly SurfaceSymbol[], main: readonly SurfaceSym
     const methods = sending.filter((id) => reach.get(id) === least)
     // The object that holds a function can complete its name: `client.models.load`.
     const path = (symbol.call ?? symbol.name).split('.').slice(1).join('.')
-    const names = byName.get(words(symbol.name)) ?? byName.get(words(path)) ?? []
+    const names = byName.get(words(path)) ?? byName.get(words(symbol.name)) ?? []
     const both = names.filter((id) => methods.includes(id))
     const agreed = both.length > 0 ? both : methods.length === 0 ? names : names.length === 0 ? methods : []
     if (agreed.length === 1) symbol.same = agreed[0]

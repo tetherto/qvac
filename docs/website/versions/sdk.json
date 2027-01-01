@@ -49,6 +49,38 @@
         "packages/sdk",
         "packages/inference"
       ]
+    },
+    {
+      "id": "kotlin",
+      "adapter": "kotlin",
+      "interface": "api",
+      "client": "kotlin",
+      "entry": "packages/sdk-kotlin#QvacClient",
+      "links": {
+        "kotlin/class:QvacVla.run": "fn:vla"
+      },
+      "sources": [
+        "packages/sdk-kotlin",
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "swift",
+      "adapter": "swift",
+      "interface": "api",
+      "client": "swift",
+      "entry": "packages/sdk-swift/Sources#QvacClient",
+      "links": {
+        "swift/class:QvacLogs.stream": "fn:loggingStream",
+        "swift/class:QvacTraining.state": "fn:finetune",
+        "swift/class:QvacVla.run": "fn:vla"
+      },
+      "sources": [
+        "packages/sdk-swift/Sources",
+        "packages/sdk",
+        "packages/inference"
+      ]
     }
   ],
   "path": "/sdk",

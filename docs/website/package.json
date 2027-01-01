@@ -61,6 +61,9 @@
     "vite": "^7.3.3"
   },
   "devDependencies": {
+    "@ast-grep/lang-kotlin": "^0.0.8",
+    "@ast-grep/lang-swift": "^0.0.9",
+    "@ast-grep/napi": "^0.51.4",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/mdx": "^2.0.13",
     "@types/node": "24.3.3",
