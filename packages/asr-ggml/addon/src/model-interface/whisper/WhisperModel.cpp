@@ -592,7 +592,7 @@ void WhisperModel::process(const Input& input) {
     throw std::runtime_error("Whisper context is not initialized");
   }
 
-  if (cancelRequested_.load(std::memory_order_relaxed)) {
+  if (shouldAbort(this)) {
     throw std::runtime_error("Job cancelled");
   }
 

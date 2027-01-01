@@ -71,6 +71,7 @@ export declare class WhisperDriver implements AsrDriver {
     private readonly _config;
     private _byteFormat;
     private _pendingJobId;
+    private _cancelling;
     constructor(ctx: DriverContext, files: ASRGgmlFiles, config: WhisperEngineConfig);
     validateConfig(): void;
     normalizeAudio(input: AudioInput): NormalizedAudioStream;

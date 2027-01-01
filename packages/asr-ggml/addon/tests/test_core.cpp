@@ -1,7 +1,12 @@
 // Test file to verify whisper-core compiles without JavaScript dependencies
+#include <algorithm>
 #include <any>
+#include <atomic>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -246,6 +251,188 @@ TEST_F(StreamingProcessorTest, EmitsVadStateUpdatesAlongsideTranscriptOutput) {
   EXPECT_TRUE(hasVadState);
   EXPECT_TRUE(hasTranscriptOutput);
   EXPECT_GT(callback.notifyCount, 0);
+}
+
+// A threadless session (the browser build) runs the same segmentation as the
+// worker thread, stepped by its caller.
+class ThreadlessStreamingTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    if (!hasValidModelPath() || !hasValidVadModelPath() ||
+        !std::filesystem::exists(JFK_WAV)) {
+      GTEST_SKIP() << "Stage ggml-tiny.bin, ggml-silero-v5.1.2.bin and jfk.wav";
+    }
+    whisperConfig_.whisperContextCfg["model"] = getValidModelPath();
+    whisperConfig_.whisperMainCfg["language"] = std::string("en");
+    whisperConfig_.whisperMainCfg["temperature"] = 0.0F;
+    whisperConfig_.miscConfig["caption_enabled"] = false;
+    model_ = std::make_unique<WhisperModel>(whisperConfig_);
+    model_->load();
+    queue_ = std::make_shared<qvac_lib_inference_addon_cpp::OutputQueue>(
+        callback_, *model_);
+    jfk_ = readJfk();
+  }
+
+  static std::vector<float> readJfk() {
+    std::ifstream file(JFK_WAV, std::ios::binary);
+    std::vector<uint8_t> bytes(
+        (std::istreambuf_iterator<char>(file)),
+        std::istreambuf_iterator<char>());
+    std::size_t offset = 12;
+    while (offset + 8 <= bytes.size()) {
+      uint32_t size = 0;
+      std::memcpy(&size, &bytes[offset + 4], sizeof(size));
+      if (std::memcmp(&bytes[offset], "data", 4) == 0) {
+        std::vector<uint8_t> pcm(
+            bytes.begin() + static_cast<std::ptrdiff_t>(offset + 8),
+            bytes.begin() + static_cast<std::ptrdiff_t>(
+                                std::min(bytes.size(), offset + 8 + size)));
+        return WhisperModel::preprocessAudioData(pcm, "s16le");
+      }
+      offset += 8 + size;
+    }
+    return {};
+  }
+
+  StreamingProcessor::Config config() const {
+    StreamingProcessor::Config config;
+    config.vadModelPath = getValidVadModelPath();
+    config.threadless = true;
+    config.cancelRequested = [this] { return cancelled_.load(); };
+    return config;
+  }
+
+  // Appends `audio` in 100 ms chunks, stepping after each, then ends.
+  void stream(StreamingProcessor& processor, const std::vector<float>& audio) {
+    constexpr std::size_t K_CHUNK = 1600;
+    for (std::size_t i = 0; i < audio.size(); i += K_CHUNK) {
+      processor.appendAudio(
+          std::vector<float>(
+              audio.begin() + static_cast<std::ptrdiff_t>(i),
+              audio.begin() + static_cast<std::ptrdiff_t>(
+                                  std::min(audio.size(), i + K_CHUNK))));
+      EXPECT_FALSE(processor.step());
+    }
+    processor.end();
+    EXPECT_TRUE(processor.step());
+    processor.finish();
+  }
+
+  std::vector<Transcript> transcripts(
+      const std::vector<
+          std::pair<qvac_lib_inference_addon_cpp::JobId, std::any>>& outputs)
+      const {
+    std::vector<Transcript> all;
+    for (const auto& output : outputs) {
+      if (const auto* batch =
+              std::any_cast<std::vector<Transcript>>(&output.second)) {
+        all.insert(all.end(), batch->begin(), batch->end());
+      }
+    }
+    return all;
+  }
+
+  static std::string text(const std::vector<Transcript>& transcripts) {
+    std::string text;
+    for (const auto& transcript : transcripts) {
+      text += transcript.text;
+    }
+    return text;
+  }
+
+  inline static const std::filesystem::path JFK_WAV =
+      "../../../examples/parakeet-samples/jfk.wav";
+  WhisperConfig whisperConfig_;
+  std::unique_ptr<WhisperModel> model_;
+  TestOutputCallback callback_;
+  std::shared_ptr<qvac_lib_inference_addon_cpp::OutputQueue> queue_;
+  std::vector<float> jfk_;
+  std::atomic<bool> cancelled_{false};
+};
+
+TEST_F(ThreadlessStreamingTest, SteppedSessionTranscribesAndEndsWithStats) {
+  {
+    StreamingProcessor processor(*model_, queue_, config());
+    stream(processor, jfk_);
+  }
+  const auto outputs = queue_->clear();
+  ASSERT_FALSE(outputs.empty());
+  EXPECT_THAT(text(transcripts(outputs)), ::testing::HasSubstr("country"));
+  EXPECT_NE(
+      std::any_cast<qvac_lib_inference_addon_cpp::RuntimeStats>(
+          &outputs.back().second),
+      nullptr)
+      << "the session ends with its stats (JobEnded)";
+}
+
+TEST_F(ThreadlessStreamingTest, DroppedSamplesStayOnTheSessionClock) {
+  constexpr std::int64_t K_DROPPED = 5 * 16000;
+  {
+    StreamingProcessor processor(*model_, queue_, config());
+    processor.appendAudio(std::vector<float>(jfk_), K_DROPPED);
+    processor.end();
+    EXPECT_TRUE(processor.step());
+    processor.finish();
+    EXPECT_DOUBLE_EQ(
+        processor.audioSeconds(),
+        static_cast<double>(
+            K_DROPPED + static_cast<std::int64_t>(jfk_.size())) /
+            16000.0);
+  }
+  const auto all = transcripts(queue_->clear());
+  ASSERT_FALSE(all.empty());
+  EXPECT_GE(all.front().start, 5.0F);
+}
+
+TEST_F(ThreadlessStreamingTest, CancelHookAbortsTheDecodeAndEndsCancelled) {
+  {
+    StreamingProcessor processor(*model_, queue_, config());
+    processor.appendAudio(std::vector<float>(jfk_));
+    processor.end();
+    cancelled_ = true;
+    processor.step();
+    processor.cancel();
+    processor.finish();
+  }
+  const auto outputs = queue_->clear();
+  EXPECT_TRUE(transcripts(outputs).empty()) << "every decode was aborted";
+  ASSERT_FALSE(outputs.empty());
+  const auto* error =
+      std::any_cast<qvac_lib_inference_addon_cpp::Output::Error>(
+          &outputs.back().second);
+  ASSERT_NE(error, nullptr);
+  EXPECT_EQ(std::string(*error), "Job cancelled");
+
+  // The session's hook goes with it: with the flag still set, a threaded
+  // session, which installs no hook, transcribes normally.
+  StreamingProcessor::Config threaded;
+  threaded.vadModelPath = getValidVadModelPath();
+  {
+    StreamingProcessor processor(*model_, queue_, threaded);
+    processor.appendAudio(std::vector<float>(jfk_));
+    processor.end();
+  }
+  EXPECT_THAT(
+      text(transcripts(queue_->clear())), ::testing::HasSubstr("country"));
+}
+
+TEST_F(ThreadlessStreamingTest, CancelDuringTheFinalFlushEndsCancelled) {
+  {
+    StreamingProcessor processor(*model_, queue_, config());
+    processor.appendAudio(std::vector<float>(jfk_));
+    processor.end();
+    processor.step();
+    // As when cancel() lands while finish() decodes the rest.
+    cancelled_ = true;
+    processor.finish();
+  }
+  const auto outputs = queue_->clear();
+  ASSERT_FALSE(outputs.empty());
+  const auto* error =
+      std::any_cast<qvac_lib_inference_addon_cpp::Output::Error>(
+          &outputs.back().second);
+  ASSERT_NE(error, nullptr);
+  EXPECT_EQ(std::string(*error), "Job cancelled");
 }
 
 // ============================================================================
