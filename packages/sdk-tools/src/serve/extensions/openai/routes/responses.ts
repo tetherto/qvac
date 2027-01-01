@@ -5,6 +5,7 @@ import type { Tool } from '@qvac/sdk'
 import { HttpError, errorType } from '@/serve/lib/http-error'
 import { InvalidKvCacheKeyError, withNamedKvCache } from '@/serve/lib/named-kv-cache'
 import { endSSE, initSSE, sendSSE } from '@/serve/lib/sse'
+import { removePrivateTempFile } from '@/serve/lib/temp-file'
 import { sdkErrorAsHttp } from '@/serve/core/plugins/error-handler'
 import { requireModel } from '@/serve/core/plugins/require-model'
 import { logUnsupported } from '@/serve/core/plugins/log-unsupported'
@@ -21,9 +22,11 @@ import {
   toSdkResponsesArgs,
   type ResponsesHistoryItem
 } from '@/serve/extensions/openai/schemas/responses'
+import { writeChatImages } from '@/serve/extensions/openai/schemas/chat'
 import {
   InvalidResponseFormatError,
   InvalidToolChoiceError,
+  UnsupportedImageContentError,
   hoistInstructions,
   nameToolResults,
   type GenerationParams,
@@ -96,6 +99,8 @@ response); this is not a per-request count of reused tokens.
 - structured output (\`json_object\`/\`json_schema\`) combined with non-empty \`tools\` → \`400 invalid_response_format\`
 - \`tools\` on a model loaded without \`config.tools: true\` → \`400 tools_not_enabled\`
 - \`tool_choice\` demanding a tool with no matching \`tools\` entry → \`400 invalid_tool_choice\`
+- \`input_image\` that is not a PNG or JPEG data URL on a user message → \`400 unsupported_image_content\`
+- \`input_image\` on a model that cannot read images → \`400 unsupported_input\`
 
 **Tools**: \`function\` tools, and the functions inside a \`namespace\` tool (the
 model sees them as \`<namespace>__<name>\`; calls come back with \`name\` and
@@ -215,6 +220,9 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         if (err instanceof InvalidToolChoiceError) {
           throw new HttpError(400, 'invalid_tool_choice', err.message)
         }
+        if (err instanceof UnsupportedImageContentError) {
+          throw new HttpError(400, 'unsupported_image_content', err.message)
+        }
         throw err
       }
 
@@ -276,10 +284,11 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
           `${params.previousResponseId ? ` prev=${params.previousResponseId}` : ''}`
       )
 
+      const { history: sdkHistory, tmpPaths } = await writeChatImages(params.history)
       const writerParams: ResponsesHandlerParams = {
         ctx: { logger: ctx.logger, responsesStore: openai.responsesStore },
         sdkModelId: params.sdkModelId,
-        history: params.history,
+        history: sdkHistory,
         ...(params.tools !== undefined ? { tools: params.tools } : {}),
         toolNamespaces: sdk.toolNamespaces,
         ...(params.generationParams !== undefined
@@ -325,21 +334,25 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
-      await withNamedKvCache(sdk.kvCache, reply.raw, ctx.logger, async () => {
-        if (streaming) {
-          initSSE(reply, { [VOLATILE_HEADER]: RESPONSES_VOLATILE_STUB })
-          try {
-            await writeStreamingResponse(reply.raw, writerParams, runTurn(true))
-          } catch (err) {
-            if (reply.raw.destroyed || reply.raw.writableEnded) throw err
-            sendResponseFailed(reply, params, err, ctx.logger)
+      try {
+        await withNamedKvCache(sdk.kvCache, reply.raw, ctx.logger, async () => {
+          if (streaming) {
+            initSSE(reply, { [VOLATILE_HEADER]: RESPONSES_VOLATILE_STUB })
+            try {
+              await writeStreamingResponse(reply.raw, writerParams, runTurn(true))
+            } catch (err) {
+              if (reply.raw.destroyed || reply.raw.writableEnded) throw err
+              sendResponseFailed(reply, params, err, ctx.logger)
+            }
+          } else {
+            // The writer ends the raw response on success. Keep the reply managed
+            // until then so inference errors before headers can produce HTTP errors.
+            await writeBlockingResponse(reply.raw, writerParams, runTurn(false))
           }
-        } else {
-          // The writer ends the raw response on success. Keep the reply managed
-          // until then so inference errors before headers can produce HTTP errors.
-          await writeBlockingResponse(reply.raw, writerParams, runTurn(false))
-        }
-      })
+        })
+      } finally {
+        await Promise.all(tmpPaths.map(removePrivateTempFile))
+      }
     }
   )
 

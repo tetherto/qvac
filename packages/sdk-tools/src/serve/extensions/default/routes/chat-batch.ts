@@ -87,6 +87,7 @@ const plugin: FastifyPluginAsyncZod = async (app) => {
               invalid_tool_choice: "A prompt's `tool_choice` names no declared tool",
               unsupported_image_content:
                 'An image is not a PNG or JPEG data URL, or is on a non-user message',
+              unsupported_input: 'A prompt has an image and the model cannot read images',
               context_length_exceeded: 'The batch does not fit the context window'
             },
             404: { model_not_found: 'Unknown alias' },

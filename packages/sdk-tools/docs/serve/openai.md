@@ -382,6 +382,13 @@ up with the same name, returns `400 invalid_tools`). Built-in tools (`web_search
 A streamed response that fails after it starts ends with `response.failed`,
 whose `response.error` carries the code (e.g. `context_length_exceeded`).
 
+User messages can carry `input_image` parts with a base64 data URL of a PNG or
+JPEG in `image_url`. The model sees each image where the client put it, and a
+`previous_response_id` follow-up sends it again. A remote URL, a `file_id`,
+another format or an image on another role returns
+`400 unsupported_image_content`. A model loaded without `projectionModelSrc`
+returns `400 unsupported_input`, on chat completions too.
+
 `instructions` and every `system` or `developer` input item are merged, in
 order, into one leading system message, so chat templates that reject a
 `developer` role or a late system turn still render the tools. Chat
