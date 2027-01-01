@@ -14,24 +14,24 @@ import {
 } from './openai-compatible-proxy.js'
 import type { ImageInput } from './shim.js'
 
-// The subset of `ManagedQvacProvider` the host needs. `apiKey` and `baseURL` are
-// live getters on the real provider, so they are read per request rather than
-// snapshotted.
+// The subset of `ManagedQvacProvider` the host needs. `fetch` is the only way to
+// the serve: it verifies the listener before sending the key or a prompt, and
+// recovers from a crash. `baseURL` is a live getter on the real provider.
 export interface ManagedServeHandle {
-  readonly apiKey: string
+  readonly fetch: typeof fetch
   readonly baseURL: string
   readonly port: number
   readonly pid: number
   close: () => Promise<void>
 }
 
-// What the resolved `@qvac/ai-sdk-provider` may actually hand back. `apiKey` is
+// What the resolved `@qvac/ai-sdk-provider` may actually hand back. `fetch` is
 // deliberately untyped here because an install can predate
-// `ManagedQvacProvider.apiKey`; `assertCompatibleHandle` is the single gate that
-// narrows this to `ManagedServeHandle`. Requiring the key at compile time would
-// only move that failure to whichever machine installed the older provider.
+// `ManagedQvacProvider.fetch`; `assertCompatibleHandle` is the single gate that
+// narrows this to `ManagedServeHandle`. Requiring it at compile time would only
+// move that failure to whichever machine installed the older provider.
 export interface PossiblyIncompatibleHandle {
-  readonly apiKey?: unknown
+  readonly fetch?: unknown
   readonly baseURL: string
   readonly port: number
   readonly pid: number
@@ -82,20 +82,15 @@ function deferred(): Deferred {
   return { promise, resolve, reject }
 }
 
-// The runtime gate for a provider that may predate `ManagedQvacProvider.apiKey`.
-// Never put the credential itself in the failure.
+// The runtime gate for a provider that may predate `ManagedQvacProvider.fetch`.
 function assertCompatibleHandle(
   handle: PossiblyIncompatibleHandle
 ): asserts handle is ManagedServeHandle {
-  const apiKey: unknown = handle.apiKey
-  if (typeof apiKey !== 'string') {
+  if (typeof handle.fetch !== 'function') {
     throw new IncompatibleProviderError(
-      'apiKey',
-      `is ${apiKey === undefined ? 'missing' : 'not a string'}`
+      'fetch',
+      `is ${handle.fetch === undefined ? 'missing' : 'not a function'}`
     )
-  }
-  if (apiKey.trim().length === 0) {
-    throw new IncompatibleProviderError('apiKey', 'is empty')
   }
   let upstream: Upstream
   try {
@@ -119,11 +114,13 @@ async function modelLoadError(
   modelId: string
 ): Promise<string | undefined> {
   try {
-    const res = await fetch(`${managed.baseURL}/models/${encodeURIComponent(modelId)}`, {
-      headers: { authorization: `Bearer ${managed.apiKey}` },
+    const res = await managed.fetch(`${managed.baseURL}/models/${encodeURIComponent(modelId)}`, {
       signal: AbortSignal.timeout(MODEL_STATE_TIMEOUT_MS)
     })
-    if (!res.ok) return undefined
+    if (!res.ok) {
+      await res.body?.cancel()
+      return undefined
+    }
     const model = (await res.json()) as { state?: unknown } | null
     return model?.state === 'error' ? 'serve reports the model in the error state' : undefined
   } catch {
@@ -147,20 +144,20 @@ export async function startManagedServeHost(
 
   // `baseURL` is a live getter: a crash-recovery respawn can move the serve, so
   // re-check the destination on every read rather than trusting the startup one.
-  function currentUpstream(): Upstream | undefined {
-    if (live.managed === undefined) return undefined
+  function currentUpstreamFetch(): typeof fetch | undefined {
+    const managed = live.managed
+    if (managed === undefined) return undefined
     try {
-      const upstream = originOf(live.managed.baseURL)
-      return isLoopbackUpstream(upstream) ? upstream : undefined
+      if (!isLoopbackUpstream(originOf(managed.baseURL))) return undefined
     } catch {
       return undefined
     }
+    return (input, init) => managed.fetch(input, init)
   }
 
   const proxy = await startOpenAICompatibleProxy({
     proxyToken,
-    getUpstream: currentUpstream,
-    getApiKey: () => live.managed?.apiKey,
+    getUpstreamFetch: currentUpstreamFetch,
     whenUpstream: upstreamReady.promise,
     openAICompatTransforms: config.openAICompatTransforms,
     getImageInput: () => imageInput,

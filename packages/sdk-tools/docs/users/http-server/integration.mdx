@@ -83,13 +83,13 @@ for await (const chunk of textStream) process.stdout.write(chunk)
 
 The spawned server is **shared and reused** across processes that request the same model set, and shuts down automatically once no consumer remains for `serveIdleTimeout` (default 5 minutes). `provider.baseURL` / `provider.port` / `provider.pid` expose the live server coordinates. Managed mode requires the optional `@qvac/sdk-tools` peer dependency. It runs the server as the app `@qvac/cli` unless `QVAC_APP_NAME` is set, so it keeps the model links and KV caches that earlier releases saved.
 
-A managed server is started with a generated API key, so requests you make yourself must be authenticated. `provider.apiKey` returns the key of the server currently in use:
+A managed server is started with a generated API key, so requests you make yourself must be authenticated. `provider.fetch` does that for you: it verifies the server before sending anything, adds the key, and recovers from a crash:
 
 ```ts
-const res = await fetch(`${qvac.baseURL}/models`, {
-  headers: { authorization: `Bearer ${qvac.apiKey}` }
-})
+const res = await qvac.fetch(`${qvac.baseURL}/models`)
 ```
+
+`provider.apiKey` returns the key of the server currently in use, for clients that cannot use `provider.fetch`. Such a client skips the verification, so if the server dies, another local process that takes its port can receive the key and the requests.
 
 <Callout type="warn">
 `provider.apiKey` is secret material. Read it fresh per request — crash recovery respawns the server with a new key — and never log it or pass it to a process you do not trust. The property is non-enumerable so spreads and object dumps of the provider do not carry it.

@@ -1,10 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
-import {
-  createServer,
-  request as httpRequest,
-  type IncomingMessage,
-  type ServerResponse
-} from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { addAbortSignal, Readable } from 'node:stream'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 
 import type { HostLogger } from './host-logger.js'
 import {
@@ -26,10 +23,10 @@ export interface Upstream {
 export interface ProxyOptions {
   // Credential the proxy demands from OpenCode. It is not the managed serve key.
   readonly proxyToken: string
-  readonly getUpstream: () => Upstream | undefined
-  // The managed serve's current key, read per request so a recovered serve is
-  // never sent a stale credential. Undefined until managed serve is ready.
-  readonly getApiKey: () => string | undefined
+  // The provider's own `fetch`: it verifies the serve before sending anything,
+  // adds the serve key, and recovers from a crash. Undefined until managed serve
+  // is ready.
+  readonly getUpstreamFetch: () => typeof fetch | undefined
   readonly whenUpstream: Promise<void>
   readonly openAICompatTransforms: boolean
   // Read per request: a projection model that fails to load turns images off
@@ -78,11 +75,10 @@ const HOP_BY_HOP_HEADERS = new Set([
   'upgrade'
 ])
 
-function buildForwardHeaders(
-  req: IncomingMessage,
-  bodyLength: number,
-  apiKey: string
-): Record<string, string> {
+// The provider's fetch picks the serve to dial; only the path is ours to name.
+const UPSTREAM_ORIGIN = 'http://127.0.0.1'
+
+function buildForwardHeaders(req: IncomingMessage): Record<string, string> {
   const headers: Record<string, string> = {}
   for (const [key, value] of Object.entries(req.headers)) {
     if (value === undefined || HOP_BY_HOP_HEADERS.has(key)) continue
@@ -90,11 +86,10 @@ function buildForwardHeaders(
   }
   delete headers['host']
   delete headers['accept-encoding']
-  // Always stated, never inherited: the transforms below can resize the body, and
-  // an explicit length is the only framing the upstream request should carry.
-  headers['content-length'] = String(bodyLength)
+  // The transforms below can resize the body, so its length is restated upstream.
+  delete headers['content-length']
   // The caller's proxy token never reaches serve; serve only sees its own key.
-  headers['authorization'] = `Bearer ${apiKey}`
+  delete headers['authorization']
   return headers
 }
 
@@ -164,19 +159,20 @@ function emitSSELine(line: string, split: ThinkSplitter, res: ServerResponse): v
 }
 
 function pipeResponse(
-  upstreamRes: IncomingMessage,
+  upstream: Response,
+  upstreamRes: Readable,
   res: ServerResponse,
   reqStart: number,
   options: Pick<ProxyOptions, 'openAICompatTransforms' | 'logger'>
 ): void {
   upstreamRes.on('error', () => res.destroy())
-  const outHeaders: Record<string, string | string[]> = {}
-  for (const [key, value] of Object.entries(upstreamRes.headers)) {
-    if (value !== undefined && key !== 'content-encoding') outHeaders[key] = value
+  const outHeaders: Record<string, string> = {}
+  for (const [key, value] of upstream.headers) {
+    if (key !== 'content-encoding' && !HOP_BY_HOP_HEADERS.has(key)) outHeaders[key] = value
   }
-  const isSSE = (upstreamRes.headers['content-type'] ?? '').includes('text/event-stream')
+  const isSSE = (upstream.headers.get('content-type') ?? '').includes('text/event-stream')
   if (options.openAICompatTransforms && isSSE) delete outHeaders['content-length']
-  res.writeHead(upstreamRes.statusCode ?? 502, outHeaders)
+  res.writeHead(upstream.status, outHeaders)
 
   if (!options.openAICompatTransforms || !isSSE) {
     upstreamRes.on('end', () =>
@@ -246,56 +242,59 @@ async function forwardToUpstream(
   res: ServerResponse,
   body: Buffer,
   reqStart: number,
-  upstream: Upstream,
-  apiKey: string,
+  upstreamFetch: typeof fetch,
   options: ProxyOptions
 ): Promise<void> {
   // A caller that gave up while queued must not start work: its `close` already
   // fired, so nothing below would cancel the upstream request.
   if (res.destroyed) return
-  await new Promise<void>((resolve) => {
-    let settled = false
-    const finish = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve()
-    }
-    const proxyReq = httpRequest(
-      {
-        hostname: upstream.hostname,
-        port: upstream.port,
-        path: req.url,
-        method: req.method,
-        headers: buildForwardHeaders(req, body.length, apiKey)
-      },
-      (proxyRes) => {
-        options.logger.trace(
-          `<- ${proxyRes.statusCode ?? '?'} headers=${((Date.now() - reqStart) / 1000).toFixed(1)}s`
-        )
-        proxyRes.on('end', finish)
-        proxyRes.on('close', finish)
-        proxyRes.on('error', finish)
-        pipeResponse(proxyRes, res, reqStart, options)
-      }
+  const abort = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    abort.abort()
+  }, options.upstreamTimeoutMs)
+  timer.unref()
+  function onCallerGone(): void {
+    abort.abort()
+  }
+  res.on('close', onCallerGone)
+  try {
+    const method = req.method ?? 'GET'
+    const upstream = await upstreamFetch(`${UPSTREAM_ORIGIN}${req.url ?? '/'}`, {
+      method,
+      headers: buildForwardHeaders(req),
+      signal: abort.signal,
+      ...(body.length > 0 && method !== 'GET' && method !== 'HEAD' ? { body } : {})
+    })
+    options.logger.trace(
+      `<- ${upstream.status} headers=${((Date.now() - reqStart) / 1000).toFixed(1)}s`
     )
-    const timer = setTimeout(() => {
-      proxyReq.destroy()
+    const upstreamRes =
+      upstream.body === null
+        ? Readable.from([])
+        : Readable.fromWeb(upstream.body as unknown as NodeReadableStream<Uint8Array>)
+    // A paused stream does not notice the upstream going away, and a stuck one
+    // would hold the inference queue.
+    addAbortSignal(abort.signal, upstreamRes)
+    const finished = new Promise<void>((resolve) => upstreamRes.once('close', resolve))
+    pipeResponse(upstream, upstreamRes, res, reqStart, options)
+    await finished
+  } catch (err) {
+    if (timedOut) {
       writeProxyError(res, 504, `qvac serve proxy timeout after ${options.upstreamTimeoutMs}ms`)
-      finish()
-    }, options.upstreamTimeoutMs)
-    timer.unref()
-    proxyReq.on('error', (err) => {
-      writeProxyError(res, 502, `qvac serve proxy error: ${String(err)}`)
-      finish()
-    })
-    res.on('close', () => {
-      proxyReq.destroy()
-      finish()
-    })
-    if (body.length > 0) proxyReq.write(body)
-    proxyReq.end()
-  })
+    } else {
+      const reason = err instanceof TypeError && err.cause !== undefined ? err.cause : err
+      writeProxyError(
+        res,
+        502,
+        `qvac serve proxy error: ${reason instanceof Error ? reason.message : String(reason)}`
+      )
+    }
+  } finally {
+    clearTimeout(timer)
+    res.off('close', onCallerGone)
+  }
 }
 
 async function handleRequest(
@@ -345,19 +344,18 @@ async function handleRequest(
     }
   }
 
-  const upstream = options.getUpstream()
-  const apiKey = options.getApiKey()
-  if (upstream === undefined || apiKey === undefined) {
+  const upstreamFetch = options.getUpstreamFetch()
+  if (upstreamFetch === undefined) {
     writeProxyError(res, 503, 'qvac serve is not available')
     return
   }
 
   if (isInferenceRequest(req)) {
-    await runInference(() => forwardToUpstream(req, res, body, reqStart, upstream, apiKey, options))
+    await runInference(() => forwardToUpstream(req, res, body, reqStart, upstreamFetch, options))
     return
   }
 
-  await forwardToUpstream(req, res, body, reqStart, upstream, apiKey, options)
+  await forwardToUpstream(req, res, body, reqStart, upstreamFetch, options)
 }
 
 export function startOpenAICompatibleProxy(

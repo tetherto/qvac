@@ -13,6 +13,9 @@ export type QvacManagedErrorCode =
   | 'SERVE_EXITED'
   | 'PORT_ALLOCATION_FAILED'
   | 'CLI_UPGRADE_REQUIRED'
+  | 'SERVE_UNVERIFIED'
+  | 'SERVE_CONNECTION_LOST'
+  | 'SERVE_RESPONSE_TIMEOUT'
 
 export class QvacManagedModeError extends Error {
   readonly code: QvacManagedErrorCode
@@ -123,6 +126,50 @@ export class ServeExitedError extends QvacManagedModeError {
     this.name = 'ServeExitedError'
     this.exitCode = exitCode
     this.signal = signal
+  }
+}
+
+export type ServeUnverifiedReason = 'unreachable' | 'rejected' | 'timeout'
+
+const UNVERIFIED_DETAIL: Record<ServeUnverifiedReason, string> = {
+  unreachable: 'the connection failed',
+  rejected: 'the listener does not hold its key',
+  timeout: 'the listener did not answer the identity check in time'
+}
+
+// Thrown before the key or any request content is sent.
+export class ServeUnverifiedError extends QvacManagedModeError {
+  readonly reason: ServeUnverifiedReason
+
+  constructor(reason: ServeUnverifiedReason, baseURL: string, cause?: unknown) {
+    super(
+      'SERVE_UNVERIFIED',
+      `Could not verify the managed serve at ${baseURL}: ${UNVERIFIED_DETAIL[reason]}. Nothing was sent to it.`,
+      cause === undefined ? undefined : { cause }
+    )
+    this.name = 'ServeUnverifiedError'
+    this.reason = reason
+  }
+}
+
+export class ServeConnectionLostError extends QvacManagedModeError {
+  constructor(baseURL: string, cause?: unknown) {
+    super(
+      'SERVE_CONNECTION_LOST',
+      `The managed serve at ${baseURL} closed the connection.`,
+      cause === undefined ? undefined : { cause }
+    )
+    this.name = 'ServeConnectionLostError'
+  }
+}
+
+export class ServeResponseTimeoutError extends QvacManagedModeError {
+  constructor(timeoutMs: number, baseURL: string) {
+    super(
+      'SERVE_RESPONSE_TIMEOUT',
+      `The managed serve at ${baseURL} sent nothing for ${timeoutMs}ms. Pass an abort signal to choose how long to wait.`
+    )
+    this.name = 'ServeResponseTimeoutError'
   }
 }
 

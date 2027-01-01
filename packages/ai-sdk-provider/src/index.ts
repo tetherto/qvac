@@ -19,12 +19,15 @@ export {
   MultipleDefaultManagedModelsError,
   PortAllocationFailedError,
   QvacManagedModeError,
+  ServeConnectionLostError,
   ServeExitedError,
+  ServeResponseTimeoutError,
   ServeSpawnFailedError,
   ServeStartTimeoutError,
+  ServeUnverifiedError,
   UnknownManagedModelError
 } from './managed/errors.js'
-export type { QvacManagedErrorCode } from './managed/errors.js'
+export type { QvacManagedErrorCode, ServeUnverifiedReason } from './managed/errors.js'
 
 export type { EndpointCategory, ModelConstant } from './models/types.js'
 export { allModels } from './models/constants.js'

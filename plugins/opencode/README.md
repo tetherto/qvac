@@ -55,9 +55,13 @@ otherwise drive your local model.
   plugin over a dedicated handshake pipe, never over its log stream. OpenCode
   authenticates with that token; a missing or wrong one gets the same
   `401 invalid_api_key` response serve returns.
-- The managed serve's own key stays inside the host process. The proxy replaces
-  the inbound `Authorization` header with that key, read fresh per request so a
-  serve that was respawned after a crash is never sent a stale credential.
+- The managed serve's own key stays inside the host process. The proxy drops the
+  inbound `Authorization` header and forwards through the provider's `fetch`,
+  which checks that the listener is its serve before sending the key or a prompt.
+- If the serve crashes, the next request starts a new one and waits for the model
+  to load again, up to `QVAC_UPSTREAM_TIMEOUT_MS`
+  (5 minutes by default). A request the serve was already
+  processing fails instead of being replayed.
 - Neither secret is written to stdout, `QVAC_HOST_LOG`, or debug traces.
 - With `serveBinPath` set to anything but `qvac`, the serve key goes on the command line
   (`--api-key`), since a custom executable may not support `--api-key-file`.
@@ -229,7 +233,7 @@ nothing is torn down when OpenCode exits.
   not load in OpenCode 1.x.
 - [`@qvac/ai-sdk-provider@^0.16.0`](https://www.npmjs.com/package/@qvac/ai-sdk-provider)
   for managed mode (AI SDK 7). The host proxies on behalf of the managed serve,
-  so it needs the provider's `ManagedQvacProvider.apiKey` getter — see
+  so it needs the provider's `ManagedQvacProvider.fetch` — see
   [Provider compatibility](#provider-compatibility).
 - [`@qvac/sdk-tools@^0.24.0`](https://www.npmjs.com/package/@qvac/sdk-tools)
   available so the host can run `qvac-sdk serve` (SDK 0.28 runtime). It runs as
@@ -239,13 +243,12 @@ nothing is torn down when OpenCode exits.
 
 ### Provider compatibility
 
-The managed serve requires bearer authentication, and the proxy reads the
-serve's key from the resolved `ManagedQvacProvider`. A provider release that
-predates that getter cannot supply one, so the host checks for it as soon as the
-managed provider is created and fails startup with an
-`IncompatibleProviderError` (code `INCOMPATIBLE_PROVIDER`) naming the required
-upgrade, rather than answering every proxied request with an opaque `503`. The
-credential itself is never part of that error or of any log line.
+The proxy reaches the managed serve only through `ManagedQvacProvider.fetch`,
+which verifies the serve, adds its key, and recovers from a crash. A provider
+release that predates it offers no safe way to forward a request, so the host
+checks for it as soon as the managed provider is created and fails startup with
+an `IncompatibleProviderError` (code `INCOMPATIBLE_PROVIDER`) naming the required
+upgrade.
 
 The `@qvac/ai-sdk-provider` dependency floor in this package is raised as part of
 the ordered agent-stack release cascade — the provider is published first, then

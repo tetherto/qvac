@@ -181,7 +181,8 @@ Key decisions:
 - It tracks liveness by consumer processes, not HTTP traffic. A tool that only receives `baseURL` does not keep the serve alive unless the process that called `createQvac` stays alive.
 - `close()` / `AsyncDisposable` detach the current consumer; they do not necessarily kill a shared serve.
 - It keeps shared serve records under `~/.qvac/managed-serves/` and sweeps dead records to avoid orphaned state.
-- It only retries connection-refused requests. It must not blindly replay completions that may already have begun.
+- It checks the serve's identity on every connection before sending the key or a request, so a process that takes over a dead serve's port receives neither.
+- It recovers from a dead serve and retries only requests that were never sent. It must not blindly replay completions that may already have begun.
 
 ## OpenCode plugin design decisions
 
@@ -192,12 +193,12 @@ OpenCode-specific constraints shaped the plugin:
 - The host emits `QVAC_LISTENING` as soon as the local proxy is listening, before model download/preload completes. The plugin can then inject the provider and return within OpenCode's startup budget (`listenTimeoutMs`), and requests that arrive early queue on the proxy's readiness promise.
 - The first user turn may be slow on a cold model because the proxy waits for the upstream serve/model to become ready.
 - The handshake travels on a dedicated pipe (fd 3), not the host's log stdout, so the credential it carries can never be mirrored into OpenCode's stderr or `QVAC_HOST_LOG`.
-- Two distinct credentials exist. The host mints a random proxy token before readiness and requires it (timing-safe) on every inbound proxy request, answering with serve's own `401 invalid_api_key` envelope otherwise; the real managed serve key never leaves the host and is substituted on the upstream hop, read per request from the provider's live getter so a recovered serve is not sent a stale key.
+- Two distinct credentials exist. The host mints a random proxy token before readiness and requires it (timing-safe) on every inbound proxy request, answering with serve's own `401 invalid_api_key` envelope otherwise; the real managed serve key never leaves the host and is added on the upstream hop by `provider.fetch`.
 - A missing, malformed, or late handshake fails startup closed: the plugin closes its readers, terminates the host, and injects no provider, so no unauthenticated gateway or orphaned serve is left behind.
 - Host logs are quiet by default so they do not corrupt OpenCode's TUI. `debug` / `QVAC_DEBUG=1` mirrors milestones and request traces to stderr.
 - Multiple OpenCode windows share a matching serve through provider managed-mode reuse.
 
-Known limitation: the host proxy is a raw `node:http` forwarder, so a failed upstream request surfaces as a proxy error and does not itself trigger `@qvac/ai-sdk-provider`'s recovery path, which only runs inside the provider's wrapped `fetch`. Reading the provider's live coordinates per request means recovery driven by another provider request is picked up immediately; making the proxy itself initiate recovery would require rebuilding it on `fetch`/`Response` streams.
+The host proxy forwards every request through `provider.fetch`, so it shares the provider's identity check and crash recovery. It must not dial the serve itself with `provider.apiKey`, which would skip both.
 
 Current plugin shims:
 

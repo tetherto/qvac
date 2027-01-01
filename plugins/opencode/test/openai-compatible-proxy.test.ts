@@ -8,11 +8,7 @@ import {
 import { test } from 'node:test'
 
 import type { HostLogger } from '../src/host-logger.ts'
-import {
-  startOpenAICompatibleProxy,
-  type ProxyOptions,
-  type Upstream
-} from '../src/openai-compatible-proxy.ts'
+import { startOpenAICompatibleProxy, type ProxyOptions } from '../src/openai-compatible-proxy.ts'
 
 const logger: HostLogger = {
   log: () => {},
@@ -65,15 +61,27 @@ function startServer(
   })
 }
 
+// Stands in for the managed provider's fetch: dials the live serve whatever origin
+// it is asked for, and sets the serve's own key.
+function serveFetch(port: number, key = SERVE_KEY): typeof fetch {
+  return (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    url.port = String(port)
+    const headers = new Headers(init?.headers)
+    assert.equal(headers.get('authorization'), null, 'the proxy token must not leave the proxy')
+    headers.set('authorization', `Bearer ${key}`)
+    return fetch(url, { ...init, headers })
+  }
+}
+
 // Every proxy in these tests is authenticated: `proxyToken` guards the inbound
-// hop and `getApiKey` supplies the upstream credential.
+// hop and the upstream fetch supplies the serve credential.
 function startProxy(
   overrides: Partial<ProxyOptions>
 ): ReturnType<typeof startOpenAICompatibleProxy> {
   return startOpenAICompatibleProxy({
     proxyToken: PROXY_TOKEN,
-    getUpstream: () => undefined,
-    getApiKey: () => SERVE_KEY,
+    getUpstreamFetch: () => undefined,
     whenUpstream: Promise.resolve(),
     openAICompatTransforms: true,
     getImageInput: () => 'off',
@@ -195,7 +203,7 @@ test('proxy rejects a request with no authorization before touching the upstream
     res.end(JSON.stringify({ ok: true }))
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/models', {}, null)
@@ -222,7 +230,7 @@ test('proxy rejects a wrong proxy token without reaching the upstream', async ()
     res.end(JSON.stringify({ ok: true }))
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     for (const authorization of [
@@ -278,7 +286,7 @@ test(
       res.end()
     })
     const proxy = await startProxy({
-      getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+      getUpstreamFetch: () => serveFetch(upstreamServer.port)
     })
     try {
       const res = await postUnfinishedBody(proxy.port, '/v1/chat/completions', 'Bearer nope')
@@ -301,8 +309,7 @@ test('proxy swaps the caller token for the live managed serve key upstream', asy
   })
   let serveKey = SERVE_KEY
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
-    getApiKey: () => serveKey
+    getUpstreamFetch: () => serveFetch(upstreamServer.port, serveKey)
   })
   try {
     const res = await postJson(proxy.port, '/v1/models', {})
@@ -319,27 +326,6 @@ test('proxy swaps the caller token for the live managed serve key upstream', asy
   }
 })
 
-test('proxy fails closed when no managed serve key is available', async () => {
-  let upstreamHits = 0
-  const upstreamServer = await startServer((_req, res) => {
-    upstreamHits += 1
-    res.writeHead(200)
-    res.end()
-  })
-  const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
-    getApiKey: () => undefined
-  })
-  try {
-    const res = await postJson(proxy.port, '/v1/models', {})
-    assert.equal(res.statusCode, 503)
-    assert.equal(upstreamHits, 0)
-  } finally {
-    await proxy.close()
-    await upstreamServer.close()
-  }
-})
-
 test('proxy flattens OpenCode array message content before forwarding', async () => {
   let forwarded: unknown
   const upstreamServer = await startServer((req, res) => {
@@ -349,8 +335,7 @@ test('proxy flattens OpenCode array message content before forwarding', async ()
       res.end(JSON.stringify({ ok: true }))
     })
   })
-  let upstream: Upstream | undefined = { hostname: '127.0.0.1', port: String(upstreamServer.port) }
-  const proxy = await startProxy({ getUpstream: () => upstream })
+  const proxy = await startProxy({ getUpstreamFetch: () => serveFetch(upstreamServer.port) })
   try {
     const res = await postJson(proxy.port, '/v1/chat/completions', {
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }]
@@ -358,7 +343,6 @@ test('proxy flattens OpenCode array message content before forwarding', async ()
     assert.equal(res.statusCode, 200)
     assert.deepEqual(forwarded, { messages: [{ role: 'user', content: 'hi' }] })
   } finally {
-    upstream = undefined
     await proxy.close()
     await upstreamServer.close()
   }
@@ -373,11 +357,11 @@ test('proxy forwards a user image as parts only when the model reads images', as
       res.end(JSON.stringify({ ok: true }))
     })
   })
-  const upstream = { hostname: '127.0.0.1', port: String(upstreamServer.port) }
+  const getUpstreamFetch = () => serveFetch(upstreamServer.port)
   const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }
   const content = [{ type: 'text', text: 'what is this?' }, image]
-  const textOnly = await startProxy({ getUpstream: () => upstream })
-  const vision = await startProxy({ getUpstream: () => upstream, getImageInput: () => 'on' })
+  const textOnly = await startProxy({ getUpstreamFetch })
+  const vision = await startProxy({ getUpstreamFetch, getImageInput: () => 'on' })
   try {
     await postJson(textOnly.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
     await postJson(vision.port, '/v1/chat/completions', { messages: [{ role: 'user', content }] })
@@ -398,7 +382,7 @@ test('proxy passes through non-SSE upstream responses', async () => {
     res.end(JSON.stringify({ value: '<think>not streamed</think>' }))
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/models', {})
@@ -418,7 +402,7 @@ test('proxy passes SSE through unchanged when compatibility transforms are disab
     res.end(payload)
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
+    getUpstreamFetch: () => serveFetch(upstreamServer.port),
     openAICompatTransforms: false
   })
   try {
@@ -439,7 +423,7 @@ test('proxy splits reasoning from SSE content when compatibility transforms are 
     )
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
@@ -462,7 +446,7 @@ test('proxy handles think tags split across SSE chunks end to end', async () => 
     res.end('data: [DONE]\n\n')
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
@@ -478,7 +462,7 @@ test('proxy handles think tags split across SSE chunks end to end', async () => 
 })
 
 test('proxy returns 503 when the upstream is not available after startup', async () => {
-  const proxy = await startProxy({ getUpstream: () => undefined })
+  const proxy = await startProxy({ getUpstreamFetch: () => undefined })
   try {
     const res = await postJson(proxy.port, '/v1/models', {})
     assert.equal(res.statusCode, 503)
@@ -495,7 +479,7 @@ test('proxy returns 502 when the upstream connection fails', async () => {
   const port = upstreamServer.port
   await upstreamServer.close()
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(port) })
+    getUpstreamFetch: () => serveFetch(port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/models', {})
@@ -508,7 +492,7 @@ test('proxy returns 502 when the upstream connection fails', async () => {
 test('proxy times out wedged upstream requests', async () => {
   const upstreamServer = await startServer(() => {})
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
+    getUpstreamFetch: () => serveFetch(upstreamServer.port),
     upstreamTimeoutMs: 20
   })
   try {
@@ -532,7 +516,7 @@ test('proxy does not forward a request whose caller left while it was queued', a
     ready = resolve
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) }),
+    getUpstreamFetch: () => serveFetch(upstreamServer.port),
     whenUpstream
   })
   try {
@@ -558,6 +542,56 @@ test('proxy does not forward a request whose caller left while it was queued', a
   }
 })
 
+test(
+  'a caller that leaves mid-response does not block later completions',
+  { timeout: 10_000 },
+  async () => {
+    // Sizes around what the sockets buffer: the upstream is done, the tail is not.
+    for (const size of [400_000, 700_000, 1_000_000, 3_000_000]) {
+      let first = true
+      const proxy = await startProxy({
+        getUpstreamFetch: () => () => {
+          const body = first ? 'x'.repeat(size) : '{}'
+          first = false
+          return Promise.resolve(new Response(body))
+        },
+        upstreamTimeoutMs: 5_000
+      })
+      try {
+        await new Promise<void>((resolve) => {
+          const req = httpRequest(
+            {
+              hostname: '127.0.0.1',
+              port: proxy.port,
+              path: '/v1/chat/completions',
+              method: 'POST',
+              headers: { authorization: `Bearer ${PROXY_TOKEN}` }
+            },
+            (res) => {
+              // Never read, so the proxy's side backs up.
+              setTimeout(() => {
+                res.destroy()
+                resolve()
+              }, 100)
+            }
+          )
+          req.on('error', () => {})
+          req.end()
+        })
+        const next = await Promise.race([
+          postJson(proxy.port, '/v1/chat/completions', { messages: [] }),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => reject(new Error(`blocked after ${size} bytes`)), 1_000).unref()
+          })
+        ])
+        assert.equal(next.statusCode, 200)
+      } finally {
+        await proxy.close()
+      }
+    }
+  }
+)
+
 test('proxy forwards malformed JSON bodies unchanged', async () => {
   let forwarded = ''
   const upstreamServer = await startServer((req, res) => {
@@ -568,7 +602,7 @@ test('proxy forwards malformed JSON bodies unchanged', async () => {
     })
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postRaw(proxy.port, '/v1/chat/completions', '{ not-json')
@@ -595,7 +629,7 @@ test('proxy serializes chat completion requests', async () => {
     })
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const [a, b] = await Promise.all([
@@ -618,7 +652,7 @@ test('proxy flushes final partial think-tag text before SSE done', async () => {
     res.end('data: [DONE]\n\n')
   })
   const proxy = await startProxy({
-    getUpstream: () => ({ hostname: '127.0.0.1', port: String(upstreamServer.port) })
+    getUpstreamFetch: () => serveFetch(upstreamServer.port)
   })
   try {
     const res = await postJson(proxy.port, '/v1/chat/completions', { messages: [] })
