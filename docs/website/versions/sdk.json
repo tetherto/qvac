@@ -31,6 +31,7 @@
       "adapter": "json-schema",
       "entry": "packages/sdk/contract/manifest.json",
       "prepare": [
+        "@qvac/inference:build",
         "@qvac/sdk:contract:export"
       ],
       "sources": [
