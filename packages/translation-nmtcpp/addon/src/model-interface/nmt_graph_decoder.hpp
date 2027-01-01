@@ -19,6 +19,12 @@ struct ggml_cgraph* nmtBuildGraphDecoder(
 bool nmtDecodeGraph(nmt_context& ctx, nmt_batch& batch, nmt_state& state);
 bool nmtDecodeInternal(nmt_context& ctx, nmt_batch& batch, nmt_state& state);
 
+#ifdef QVAC_TRANSLATION_NMTCPP_TESTING
+// While set, every nmtDecodeGraph call (and so every nmtDecodeInternal call)
+// fails, to test decoder error paths.
+void nmtSetDecodeFailureForTesting(bool fail);
+#endif
+
 void indictransComputeSinusoidalPositionalEmbeddingsToBuffer(
     float* data, int dModel, int maxLen);
 

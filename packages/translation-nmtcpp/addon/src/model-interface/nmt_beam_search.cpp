@@ -216,10 +216,14 @@ int nmtDecodeBeamSearch(
     }
 
     if (!nmtDecodeGraph(*ctx, batch, state)) {
+      // The step decodes every live beam in one batch, so no candidate
+      // survives it. Keeping the beams so far would return a cut-short or
+      // empty translation as success; report the failure instead. The beam
+      // KV cache is freed by beam_cache_swap.
       QLOG(
           qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
-          "Beam search decode step failed; keeping the beams so far");
-      break;
+          "Beam search decode step failed");
+      return -1;
     }
 
     all_logits.resize(static_cast<size_t>(batch.n_tokens) * vocab_size);
@@ -435,12 +439,21 @@ int nmtDecodeBeamSearch(
         return a.score < b.score;
       });
 
-  if (best_beam != beams.end()) {
-    ctx->state->decoder_inputs = best_beam->tokens;
-    // Count actual output tokens (excluding BOS) for consistent metrics
-    ctx->state->n_decode =
-        static_cast<int32_t>(best_beam->tokens.size()) - 1; // -1 for BOS
+  if (best_beam == beams.end()) {
+    QLOG(
+        qvac_lib_inference_addon_cpp::logger::Priority::ERROR,
+        "Beam search failed: no candidate survived");
+    return -1;
   }
+
+  ctx->state->decoder_inputs = best_beam->tokens;
+  // Count actual output tokens (excluding BOS) for consistent metrics.
+  // Add rather than assign: like greedy decoding and the timers, the count
+  // covers every pass since the last nmtResetRuntimeStats, and one request
+  // can run several passes when a long input is translated sentence by
+  // sentence.
+  ctx->state->n_decode +=
+      static_cast<int32_t>(best_beam->tokens.size()) - 1; // -1 for BOS
 
   return 0;
 }
