@@ -55,7 +55,7 @@ async function run(): Promise<void> {
           }
           fs.writeSync(fd, MODEL_CONTENT.subarray(half))
           fs.closeSync(fd)
-          return { path: options.outputFile }
+          return { artifact: { path: options.outputFile } }
         }
       }
     )
