@@ -1,7 +1,6 @@
 'use strict'
 
 const { QvacErrorRegistryClient, ERR_CODES } = require('../utils/error')
-const { withRetry } = require('../utils/retry')
 const RegistryConfig = require('./config')
 const { RegistryDatabase } = require('@qvac/registry-schema')
 const ReadyResource = require('ready-resource')
@@ -9,13 +8,30 @@ const Logger = require('./logger')
 const Corestore = require('corestore')
 const Hyperblobs = require('hyperblobs')
 const { resolveSwarmOpts, createSwarm, liftPeerCap, forgetSuspendedQueue } = require('./swarm')
+const { Seeding, blobSeededError, seedOverlapError } = require('./seeding')
+const { SeedPeers } = require('./seed-peers')
+const { UploadGate } = require('./upload-gate')
+const { fetchBlobBlocks } = require('./blob-blocks')
+const {
+  startDownload,
+  deliverBlob,
+  failDownload,
+  downloadBlobBlocks,
+  RETRIABLE_DOWNLOAD_CODES
+} = require('./blob-download')
+const { storageFullError } = require('./storage-full')
+const { decodeCoreKey, releaseId, rangesOverlap, parseBlobRange } = require('./blob-range')
+const {
+  TIMER_MAX_DELAY_MS,
+  readTimeout,
+  removeAbortListener,
+  validateSignal
+} = require('./download-options')
 const PartialFile = require('./partial-file')
 const IdEnc = require('hypercore-id-encoding')
 const path = require('#path')
 const fs = require('#fs')
 
-const DEFAULT_DOWNLOAD_MAX_RETRIES = 3
-const RETRIABLE_DOWNLOAD_CODES = ['REQUEST_TIMEOUT']
 const INFLIGHT_DRAIN_TIMEOUT_MS = 5000
 const INFLIGHT_DRAIN_POLL_MS = 10
 
@@ -27,65 +43,15 @@ const RESUME_WAIT_POLL_MS = 200
 // Right after a resume, connected peers take a moment to reattach to the blob core.
 const LIFT_GRACE_MS = 3000
 
-// Hypercore reports a block it could not store as a 'verification-error' whose
-// cause is the storage error, and leaves the block request waiting until it
-// times out. Without this check a full disk looks like a dropped connection.
-const STORAGE_FULL_CODES = ['ENOSPC', 'EDQUOT']
-// The rocksdb status text, for a storage error whose code is not the errno;
-// macOS spells it "Disc quota" and Windows reports "not enough space on the disk".
-const STORAGE_FULL_MESSAGE =
-  /No space left on device|Dis[ck] quota exceeded|not enough space on the disk/i
-
-function findStorageFullError(err, depth = 0) {
-  if (!err || depth > 8) return null
-  if (STORAGE_FULL_CODES.includes(err.code)) return err
-  if (typeof err.message === 'string' && STORAGE_FULL_MESSAGE.test(err.message)) return err
-  if (Array.isArray(err.errors)) {
-    for (const inner of err.errors) {
-      const found = findStorageFullError(inner, depth + 1)
-      if (found) return found
-    }
-  }
-  return findStorageFullError(err.cause, depth + 1)
-}
-
-function storageFullError(err) {
-  if (err && err.code === ERR_CODES.STORAGE_FULL) return err
-  const full = findStorageFullError(err)
-  if (!full) return null
-  return new QvacErrorRegistryClient({
-    code: ERR_CODES.STORAGE_FULL,
-    adds: full.message,
-    cause: err
-  })
-}
-
-// setTimeout stores its delay as a signed 32-bit integer; a longer delay, or
-// Infinity, fires after 1 ms instead. Hypercore's block requests use setTimeout,
-// so an unclamped `timeout: Infinity` read times out at once.
-const TIMER_MAX_DELAY_MS = 2 ** 31 - 1 // about 24.8 days
-
-function readTimeout(options) {
-  const timeout = options.timeout || 30000
-  return typeof timeout === 'number' ? Math.min(timeout, TIMER_MAX_DELAY_MS) : timeout
-}
-
 function noop() {}
 
-function removeAbortListener(signal, listener) {
-  signal.removeEventListener('abort', listener)
-}
-
-function validateSignal(options) {
-  const signal = options && options.signal
-  if (signal === undefined || signal === null) return
-  if (
-    typeof signal !== 'object' ||
-    typeof signal.addEventListener !== 'function' ||
-    typeof signal.removeEventListener !== 'function'
-  ) {
-    throw new Error('Invalid signal: expected an AbortSignal')
+function downloadOptions(options) {
+  if (options && typeof options !== 'object') {
+    throw new Error(`Invalid options: ${typeof options}`)
   }
+  options ??= {}
+  validateSignal(options)
+  return options
 }
 
 class QVACRegistryClient extends ReadyResource {
@@ -100,6 +66,8 @@ class QVACRegistryClient extends ReadyResource {
     this._connectionHandler = null
     this._metadataReady = null
     this._pendingReleases = new Map()
+    this._seeding = new Seeding(this)
+    this._seedPeers = new SeedPeers(this, opts)
 
     this.storage = this.registryConfig.getRegistryStorage(opts.storage)
     this._tempStorage = this.registryConfig.tempStoragePath || null
@@ -107,6 +75,9 @@ class QVACRegistryClient extends ReadyResource {
     this._swarmOpts = resolveSwarmOpts(opts.swarm)
     this._liftGraceMs = LIFT_GRACE_MS
     this.corestore = new Corestore(this.storage, opts.corestoreOpts || {})
+    this._uploadGate = new UploadGate(this.corestore)
+    // Opens while a blob is seeded.
+    this._uploadGate.close()
 
     this.logger.debug('Initializing QVAC Registry Client', {
       mode: 'read',
@@ -126,9 +97,11 @@ class QVACRegistryClient extends ReadyResource {
 
       this.logger.debug('Creating Hyperswarm for open')
       this.hyperswarm = this._createSwarm()
+      this.hyperswarm.shouldRedial = (peerInfo) => this._seedPeers.shouldRedial(peerInfo)
 
       this._connectionHandler = (conn, peerInfo) => {
         this.logger.debug('Client peer connected', { peer: IdEnc.normalize(peerInfo.publicKey) })
+        if (!this._seedPeers.admit(conn, peerInfo)) return
         this.corestore.replicate(conn)
       }
       this.hyperswarm.on('connection', this._connectionHandler)
@@ -203,11 +176,18 @@ class QVACRegistryClient extends ReadyResource {
     })
   }
 
-  _closedError() {
+  _closedError(cause) {
     return new QvacErrorRegistryClient({
       code: ERR_CODES.FAILED_TO_CONNECT,
-      adds: 'The client is closed'
+      adds: 'The client is closed',
+      cause
     })
+  }
+
+  // A store closed under a pending call fails it with whatever the closing core reports.
+  _closedOr(err) {
+    if (!this.closing || err instanceof QvacErrorRegistryClient) return err
+    return this._closedError(err)
   }
 
   async _ensureMetadata() {
@@ -311,15 +291,11 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   _decodeCoreKey(blobsCoreKey) {
-    if (Buffer.isBuffer(blobsCoreKey)) return blobsCoreKey
-    if (typeof blobsCoreKey === 'object' && blobsCoreKey.data) {
-      return Buffer.from(blobsCoreKey.data)
-    }
-    return IdEnc.decode(blobsCoreKey)
+    return decodeCoreKey(blobsCoreKey)
   }
 
   _releaseId(coreKey, blockStart) {
-    return `${IdEnc.normalize(coreKey)}:${blockStart}`
+    return releaseId(coreKey, blockStart)
   }
 
   // A caller may start the next download of a blob before the previous one's
@@ -339,16 +315,20 @@ class QVACRegistryClient extends ReadyResource {
     if (!options.linear || !options.outputFile) return null
     const { blockOffset } = pointer
     const files = (this._partialFiles ??= new Set())
-    const file = new PartialFile(core, { byteOffset: 0, ...pointer }, options.outputFile, {
-      sha256,
+    const range = { ...pointer, byteOffset: pointer.byteOffset || 0 }
+    const file = new PartialFile(core, range, options.outputFile, {
+      // Without a digest the file is never continued and no block leaves the store early.
+      sha256: options.keepBlocks ? null : sha256,
       logger: this.logger,
       stepBytes: this._saveStepBytes,
-      // Another download of the same blob still needs its blocks.
+      // A seed, or another download of the same blob, still needs its blocks.
       mayDeleteBlocks: () =>
+        !this._isSeeded(core, blockOffset, blockOffset + pointer.blockLength) &&
         ![...files].some(
           (other) =>
             other !== file && other.pointer.blockOffset === blockOffset && other.core.id === core.id
-        )
+        ),
+      deleteBlocks: (start, end) => this._trackClear(core, start, end, core.clear(start, end))
     })
     await file.open(options.signal)
     files.add(file)
@@ -406,8 +386,9 @@ class QVACRegistryClient extends ReadyResource {
 
     const start = Date.now()
     while (core.peers.length === 0) {
-      if (signal && signal.aborted) throw new Error('Download cancelled')
+      // A closed client gets no peers: without this the wait runs to its cap.
       if (this.closing) throw this._closedError()
+      if (signal && signal.aborted) throw new Error('Download cancelled')
       if (Date.now() - start > maxWaitMs) {
         if (warn) this.logger.warn('No peers after reconnect wait; retrying anyway')
         return false
@@ -511,7 +492,9 @@ class QVACRegistryClient extends ReadyResource {
    * RESUME_WAIT_MAX_MS) swarm/peer waits aborts promptly instead of blocking
    * until peers return or the cap elapses.
    */
-  async _reconnectCore(core, signal, lift = null) {
+  async _reconnectCore(core, signal, lift = null, seedLookup = null) {
+    // Before the swarm check: a client that finished closing has no swarm, and
+    // returning would send the retry against a closed core.
     if (this.closing) throw this._closedError()
     if (!core || !this.hyperswarm) return
     if (signal && signal.aborted) throw new Error('Download cancelled')
@@ -525,50 +508,48 @@ class QVACRegistryClient extends ReadyResource {
 
     const done = core.findingPeers()
     this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
+    if (seedLookup) seedLookup.refresh().catch(noop)
     try {
       await this._flushSwarm(signal, RESUME_WAIT_MAX_MS)
     } finally {
       done()
     }
-    // A timeout while suspended or offline could not lift the cap; without a lift
-    // here, _waitForPeers would wait out RESUME_WAIT_MAX_MS behind it.
+    await this._liftIfNoPeerArrives(core, signal, lift)
+    await this._waitForPeers(core, signal)
+    await this._updateCore(core, null, signal)
+  }
+
+  // A timeout while suspended or offline could not lift the cap; without a lift
+  // here, _waitForPeers would wait out RESUME_WAIT_MAX_MS behind it.
+  async _liftIfNoPeerArrives(core, signal, lift) {
     const mayLift =
       lift &&
       !lift.release &&
       Array.isArray(core.peers) &&
       core.peers.length === 0 &&
       lift.received === lift.checked
-    if (mayLift) {
-      const peerArrived = await this._waitForPeers(core, signal, {
-        maxWaitMs: this._liftGraceMs ?? LIFT_GRACE_MS,
-        warn: false
-      })
-      if (!peerArrived) {
-        lift.release = this._liftPeerCap()
-        if (lift.release) {
-          if (lift.stopCounting) lift.stopCounting()
-          this.logger.info('No connected peer has the blob core; lifting the peer cap')
-        }
-      }
-    }
-    await this._waitForPeers(core, signal)
-    await this._updateCore(core, null, signal)
+    if (!mayLift) return
+
+    const peerArrived = await this._waitForPeers(core, signal, {
+      maxWaitMs: this._liftGraceMs ?? LIFT_GRACE_MS,
+      warn: false
+    })
+    if (peerArrived) return
+    lift.release = this._liftPeerCap()
+    if (!lift.release) return
+    if (lift.stopCounting) lift.stopCounting()
+    this.logger.info('No connected peer has the blob core; lifting the peer cap')
   }
 
   async downloadModel(path, source, options = {}) {
     this._validateString(path, 'path')
     this._validateString(source, 'source')
-
-    if (options && typeof options !== 'object') {
-      throw new Error(`Invalid options: ${typeof options}`)
-    }
-    validateSignal(options)
-
-    let core, blobs, blockStart, blockEnd, rangeDownload, storage
-    let file = null
+    options = downloadOptions(options)
+    const download = {}
 
     try {
       this.logger.info('Downloading model', { path, source })
+      this._assertNotClosing()
       await this._ensureMetadata()
 
       const model = await this.getModel(path, source)
@@ -588,90 +569,8 @@ class QVACRegistryClient extends ReadyResource {
 
       this.logger.debug('Model metadata retrieved', { model })
 
-      await this._awaitPendingRelease(model.blobBinding.coreKey, model.blobBinding.blockOffset)
-      const blobsCore = await this._getBlobsCore(model.blobBinding.coreKey)
-      core = blobsCore.core
-      blobs = blobsCore.blobs
-
-      this.logger.debug('Joining swarm for blobs core', {
-        discoveryKey: IdEnc.normalize(core.discoveryKey)
-      })
-
-      if (this.closing) throw this._closedError()
-      const foundBlobPeers = core.findingPeers()
-      this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
-      this._releaseAfterFlush(foundBlobPeers)
-
-      // Before the sync, so a cancel during it still clears blocks.
-      blockStart = model.blobBinding.blockOffset
-      blockEnd = blockStart + model.blobBinding.blockLength
-
-      storage = this._watchStorageFull(core)
-      await this._updateCore(core, storage, options.signal)
-      this.logger.debug('Blobs core updated')
-
-      const totalSize = model.blobBinding.byteLength
-
-      const expected = model.blobBinding.sha256 || model.sha256
-      file = await this._openPartialFile(core, model.blobBinding, expected, options)
-      rangeDownload =
-        file ||
-        core.download({
-          start: model.blobBinding.blockOffset,
-          length: model.blobBinding.blockLength
-        })
-
-      let artifact
-      if (options.outputFile) {
-        let sha256
-        const lift = { release: null, received: 0, checked: 0, stopCounting: null }
-        try {
-          sha256 = await withRetry(
-            () =>
-              this._widenOnTimeout(core, model.blobBinding, options, lift, storage, () =>
-                this._streamBlobToFile(
-                  blobs,
-                  core,
-                  model.blobBinding,
-                  options.outputFile,
-                  options,
-                  storage,
-                  file
-                )
-              ),
-            {
-              maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
-              retryCodes: RETRIABLE_DOWNLOAD_CODES,
-              // Wait for the swarm to resume + reconnect peers before retrying,
-              // so the retry doesn't immediately time out again against a dead
-              // swarm (e.g. after the app backgrounded). The core's cached blocks
-              // are not cleared until success, so the retry re-streams cheaply.
-              beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal, lift),
-              logger: this.logger
-            }
-          )
-          storage.stop()
-        } finally {
-          if (lift.stopCounting) lift.stopCounting()
-          if (lift.release) lift.release()
-        }
-        artifact = { path: options.outputFile, totalSize, ...(sha256 && { sha256 }) }
-
-        const release = this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
-        // Compacting the store can take tens of seconds on a phone. `close()` and the next
-        // download of this blob wait for it.
-        if (!file) await release
-      } else {
-        const timeout = readTimeout(options)
-        if (options.signal?.aborted) throw new Error('Download cancelled')
-        const stream = blobs.createReadStream(model.blobBinding, { wait: true, timeout })
-        artifact = { stream, totalSize }
-
-        this._failStreamOnStorageFull(stream, storage)
-        this._widenWhenStreamStalls(stream, core, model.blobBinding, timeout)
-
-        this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
-      }
+      await startDownload(this, download, model.blobBinding, options, model.sha256)
+      const artifact = await deliverBlob(this, download, model.blobBinding, options)
 
       this.logger.info('Model downloaded successfully')
 
@@ -680,17 +579,7 @@ class QVACRegistryClient extends ReadyResource {
         artifact
       }
     } catch (err) {
-      // Opening or updating the core on a full disk fails outside the watched blocks.
-      const error = (!options.signal?.aborted && storageFullError(err)) || err
-      this.logger.error('Error downloading model', error)
-      if (storage) storage.stop()
-      const clearBlocks = this._shouldClearBlocksAfterError(options)
-      if (!file) await this._removePartialOnStorageFull(error, options, storage)
-
-      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
-      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
-
-      throw error
+      throw await failDownload(this, download, err, options, 'Error downloading model')
     }
   }
 
@@ -707,14 +596,8 @@ class QVACRegistryClient extends ReadyResource {
         'Invalid blobBinding: blockOffset, blockLength, and byteLength are required numbers'
       )
     }
-
-    if (options && typeof options !== 'object') {
-      throw new Error(`Invalid options: ${typeof options}`)
-    }
-    validateSignal(options)
-
-    let core, blobs, blockStart, blockEnd, rangeDownload, storage
-    let file = null
+    options = downloadOptions(options)
+    const download = {}
 
     try {
       this.logger.info('Downloading blob directly', {
@@ -728,28 +611,8 @@ class QVACRegistryClient extends ReadyResource {
       })
 
       await this.ready()
-      if (this.closing) throw this._closedError()
-
-      await this._awaitPendingRelease(blobBinding.coreKey, blobBinding.blockOffset)
-      const blobsCore = await this._getBlobsCore(blobBinding.coreKey)
-      core = blobsCore.core
-      blobs = blobsCore.blobs
-
-      this.logger.debug('Joining swarm for blobs core (direct)', {
-        discoveryKey: IdEnc.normalize(core.discoveryKey)
-      })
-
-      if (this.closing) throw this._closedError()
-      const foundBlobPeers = core.findingPeers()
-      this.hyperswarm.join(core.discoveryKey, { client: true, server: false })
-      this._releaseAfterFlush(foundBlobPeers)
-
-      blockStart = blobBinding.blockOffset
-      blockEnd = blockStart + blobBinding.blockLength
-
-      storage = this._watchStorageFull(core)
-      await this._updateCore(core, storage, options.signal)
-      this.logger.debug('Blobs core updated (direct)')
+      this._assertNotClosing()
+      await startDownload(this, download, blobBinding, options)
 
       const pointer = {
         blockOffset: blobBinding.blockOffset,
@@ -757,81 +620,13 @@ class QVACRegistryClient extends ReadyResource {
         byteOffset: blobBinding.byteOffset || 0,
         byteLength: blobBinding.byteLength
       }
-      const totalSize = blobBinding.byteLength
-
-      file = await this._openPartialFile(core, pointer, blobBinding.sha256, options)
-      rangeDownload =
-        file ||
-        core.download({
-          start: pointer.blockOffset,
-          length: pointer.blockLength
-        })
-
-      let artifact
-      if (options.outputFile) {
-        let sha256
-        const lift = { release: null, received: 0, checked: 0, stopCounting: null }
-        try {
-          sha256 = await withRetry(
-            () =>
-              this._widenOnTimeout(core, pointer, options, lift, storage, () =>
-                this._streamBlobToFile(
-                  blobs,
-                  core,
-                  pointer,
-                  options.outputFile,
-                  options,
-                  storage,
-                  file
-                )
-              ),
-            {
-              maxRetries: options.maxRetries ?? DEFAULT_DOWNLOAD_MAX_RETRIES,
-              retryCodes: RETRIABLE_DOWNLOAD_CODES,
-              // Wait for swarm resume + peer reconnect before retrying (see
-              // downloadModel). Cached blocks are reused; the file is re-streamed.
-              beforeRetry: () => this._reconnectBeforeRetry(core, storage, options.signal, lift),
-              logger: this.logger
-            }
-          )
-          storage.stop()
-        } finally {
-          if (lift.stopCounting) lift.stopCounting()
-          if (lift.release) lift.release()
-        }
-        artifact = { path: options.outputFile, totalSize, ...(sha256 && { sha256 }) }
-
-        const release = this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd)
-        // Compacting the store can take tens of seconds on a phone. `close()` and the next
-        // download of this blob wait for it.
-        if (!file) await release
-      } else {
-        const timeout = readTimeout(options)
-        if (options.signal?.aborted) throw new Error('Download cancelled')
-        const stream = blobs.createReadStream(pointer, { wait: true, timeout })
-        artifact = { stream, totalSize }
-
-        this._failStreamOnStorageFull(stream, storage)
-        this._widenWhenStreamStalls(stream, core, pointer, timeout)
-
-        this._releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd)
-      }
+      const artifact = await deliverBlob(this, download, pointer, options)
 
       this.logger.info('Blob download complete (direct)')
 
       return { artifact }
     } catch (err) {
-      // Opening or updating the core on a full disk fails outside the watched blocks.
-      const error = (!options.signal?.aborted && storageFullError(err)) || err
-      this.logger.error('Error downloading blob directly', error)
-      if (storage) storage.stop()
-      const clearBlocks = this._shouldClearBlocksAfterError(options)
-      if (!file) await this._removePartialOnStorageFull(error, options, storage)
-
-      await this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, { clearBlocks })
-      if (file?.owned && clearBlocks) await fs.promises.unlink(file.path).catch(noop)
-
-      throw error
+      throw await failDownload(this, download, err, options, 'Error downloading blob directly')
     }
   }
 
@@ -879,7 +674,7 @@ class QVACRegistryClient extends ReadyResource {
   // A full disk found before or during the reconnect ends it: the reconnect's
   // waits poll `aborted`, so they stop too instead of running out their cap.
   // A cancel still reports as a cancel.
-  _reconnectBeforeRetry(core, storage, signal, lift = null) {
+  _reconnectBeforeRetry(core, storage, signal, lift = null, seedLookup = null) {
     function cancelled() {
       return Boolean(signal && signal.aborted)
     }
@@ -909,7 +704,7 @@ class QVACRegistryClient extends ReadyResource {
         if (!cancelled()) reject(error)
         abort()
       }
-      this._reconnectCore(core, reconnectSignal, lift).then(resolve, (err) =>
+      this._reconnectCore(core, reconnectSignal, lift, seedLookup).then(resolve, (err) =>
         reject((!cancelled() && storage.error) || err)
       )
     }).finally(() => {
@@ -986,7 +781,7 @@ class QVACRegistryClient extends ReadyResource {
     stream.once('close', onClose)
   }
 
-  _releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd) {
+  _releaseOnStreamEnd(stream, core, blobs, rangeDownload, blockStart, blockEnd, opts) {
     let released = false
 
     // 'close' also covers a destroyed or errored stream; on 'end' alone a
@@ -994,8 +789,8 @@ class QVACRegistryClient extends ReadyResource {
     const release = () => {
       if (released) return
       released = true
-      return this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd).catch((e) =>
-        this.logger.warn('Error releasing blob resources', { error: e.message })
+      return this._releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, opts).catch(
+        (e) => this.logger.warn('Error releasing blob resources', { error: e.message })
       )
     }
 
@@ -1022,10 +817,28 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   _releaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, opts = {}) {
-    const release = this._doReleaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, opts)
-    if (!core || !core.key || blockStart === undefined) return release
+    if (!core || !core.key || blockStart === undefined) {
+      return this._doReleaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, opts)
+    }
 
-    return this._trackRelease(this._releaseId(core.key, blockStart), release)
+    // Queued behind a seed or unseed of the same blob, so the clear below acts on its outcome.
+    const id = this._releaseId(core.key, blockStart)
+    const after = this._pendingReleases?.get(id)
+    const release = this._doReleaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, {
+      ...opts,
+      after
+    })
+    return this._trackRelease(id, release)
+  }
+
+  // Runs `op` after whatever is already clearing, seeding or unseeding the blob.
+  _runBlobOp(id, op) {
+    const previous = this._pendingReleases?.get(id)
+    const run = async () => {
+      if (previous) await previous.catch(noop)
+      return op()
+    }
+    return this._trackRelease(id, run())
   }
 
   _trackRelease(id, release) {
@@ -1038,45 +851,109 @@ class QVACRegistryClient extends ReadyResource {
   }
 
   async _doReleaseDownload(core, blobs, rangeDownload, blockStart, blockEnd, opts) {
-    const { clearBlocks = true, strict = false } = opts
+    const { seedLookup = null, after = null } = opts
     let clearError = null
 
     // Hypercore can commit in-flight responses after a range is destroyed.
     if (rangeDownload) rangeDownload.destroy()
+    if (seedLookup) this._seedPeers.release(seedLookup)
     if (this._partialFiles?.delete(rangeDownload)) {
       await rangeDownload.saving
       // Only `close()` waits for it.
       const { compacting } = rangeDownload
       if (compacting) this._trackRelease(rangeDownload, compacting)
     }
+    if (after) await after.catch(noop)
 
-    if (!clearBlocks && blockStart !== undefined) {
-      this.logger.info('Keeping blob blocks for resume', { start: blockStart, end: blockEnd })
-    } else if (core && blockStart !== undefined) {
-      if (rangeDownload) await this._waitForInflightBlocks(core)
-      try {
-        await this._clearBlobBlocks(core, blockStart, blockEnd, { strict })
-      } catch (err) {
-        clearError = err
-      }
+    if (blockStart !== undefined) {
+      clearError = await this._clearReleased(core, rangeDownload, blockStart, blockEnd, opts)
     }
-    if (blobs) {
-      try {
-        await blobs.close()
-      } catch (e) {
-        this.logger.warn('Error closing blob instance', { error: e.message })
-      }
-    }
-    if (core) {
-      try {
-        await core.close()
-      } catch (e) {
-        this.logger.warn('Error closing blob core', { error: e.message })
-      }
-    }
+    await this._closeReleased(blobs, 'blob instance')
+    await this._closeReleased(core, 'blob core')
 
     this.logger.debug('Blob resources released')
     if (clearError) throw clearError
+  }
+
+  // Returns a failed clear instead of throwing it: the release still has to close the core.
+  async _clearReleased(core, rangeDownload, start, end, opts) {
+    const { clearBlocks = true, strict = false, finished = false, forgetFile = true } = opts
+    if (this._isSeeded(core, start, end)) {
+      this.logger.info('Keeping blocks of a seeded blob', { start, end })
+      const forget = !strict && forgetFile && (clearBlocks || finished)
+      if (forget) await this._forgetPartialFile(core, start)
+      // An explicit clear must not report blocks cleared that a seed now holds.
+      return strict ? blobSeededError() : null
+    }
+    if (!clearBlocks) {
+      this.logger.info('Keeping blob blocks', { start, end })
+      if (finished) await this._forgetPartialFile(core, start)
+      return null
+    }
+    if (!core) return null
+    if (rangeDownload) await this._waitForInflightBlocks(core)
+    try {
+      await this._clearUnlessSeeded(core, start, end, { strict, forgetFile })
+    } catch (err) {
+      return err
+    }
+    return null
+  }
+
+  async _closeReleased(resource, name) {
+    if (!resource) return
+    try {
+      await resource.close()
+    } catch (e) {
+      this.logger.warn(`Error closing ${name}`, { error: e.message })
+    }
+  }
+
+  // A seed of an overlapping range can register while the caller waited, and
+  // seedBlob waits for the clears listed here before it checks its blocks.
+  async _clearUnlessSeeded(core, start, end, { strict, forgetFile }) {
+    if (this._isSeeded(core, start, end)) {
+      this.logger.info('Keeping blocks of a seeded blob', { start, end })
+      if (strict) throw blobSeededError()
+      if (forgetFile) await this._forgetPartialFile(core, start)
+      return
+    }
+    const done = this._clearBlobBlocks(core, start, end, { strict, forgetFile })
+    if (!core.key) return done
+    await this._trackClear(core, start, end, done)
+  }
+
+  // Lists a running clear, so that a seed of its range waits for it.
+  async _trackClear(core, start, end, done) {
+    const clear = { prefix: `${IdEnc.normalize(core.key)}:`, start, end, done }
+    this._clears ??= new Set()
+    this._clears.add(clear)
+    try {
+      await done
+    } finally {
+      this._clears.delete(clear)
+    }
+  }
+
+  // Otherwise a later download takes a finished file of the same name for a partial one.
+  async _forgetPartialFile(core, start) {
+    try {
+      await core.setUserData(PartialFile.recordKey(start), null)
+    } catch (err) {
+      this.logger.warn('Could not forget a partial file', { error: err.message })
+    }
+  }
+
+  _overlappingClears(coreKey, start, end) {
+    if (!this._clears || this._clears.size === 0) return []
+    const prefix = `${IdEnc.normalize(coreKey)}:`
+    const overlapping = []
+    for (const clear of this._clears) {
+      if (clear.prefix === prefix && rangesOverlap(start, end, clear.start, clear.end)) {
+        overlapping.push(clear.done.catch(noop))
+      }
+    }
+    return overlapping
   }
 
   async _waitForInflightBlocks(core) {
@@ -1125,22 +1002,27 @@ class QVACRegistryClient extends ReadyResource {
   async _clearBlobNow(blobBinding, previous) {
     if (previous) await previous.catch(() => {})
     await this.ready()
-    if (this.closing) throw this._closedError()
-    const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
-    // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
-    await this._waitForInflightBlocks(core)
+    this._assertNotClosing()
+    const key = this._decodeCoreKey(blobBinding.coreKey)
     const start = blobBinding.blockOffset
-    await this._doReleaseDownload(core, blobs, null, start, start + blobBinding.blockLength, {
-      strict: true
-    })
+    const end = start + blobBinding.blockLength
+    if (this._seeding?.overlaps(key, start, end)) throw blobSeededError()
+    try {
+      const { core, blobs } = await this._getBlobsCore(blobBinding.coreKey)
+      // A cancel that kept its blocks skipped the drain; its in-flight blocks can still land.
+      await this._waitForInflightBlocks(core)
+      await this._doReleaseDownload(core, blobs, null, start, end, { strict: true })
+    } catch (err) {
+      throw this._closedOr(err)
+    }
   }
 
   // Download cleanup is best-effort; `strict` lets an explicit clearBlob report failure.
-  async _clearBlobBlocks(core, start, end, { strict = false } = {}) {
+  async _clearBlobBlocks(core, start, end, { strict = false, forgetFile = true } = {}) {
     try {
       const cleared = await core.clear(start, end, { diff: true })
       // Otherwise a later download takes a finished file of the same name for a partial one.
-      await core.setUserData(PartialFile.recordKey(start), null)
+      if (forgetFile) await core.setUserData(PartialFile.recordKey(start), null)
       await core.compact()
       this.logger.info('Cleared blob blocks from corestore', {
         start,
@@ -1150,6 +1032,129 @@ class QVACRegistryClient extends ReadyResource {
     } catch (err) {
       this.logger.warn('Failed to clear blob blocks from corestore', { error: err.message })
       if (strict) throw err
+    }
+  }
+
+  _lookupSeeders(core, blobBinding) {
+    return this._seedPeers ? this._seedPeers.lookup(core, blobBinding) : null
+  }
+
+  _isSeeded(core, blockStart, blockEnd) {
+    if (!core || !core.key || !this._seeding) return false
+    return this._seeding.overlaps(core.key, blockStart, blockEnd)
+  }
+
+  _assertOpen() {
+    if (this.closing || !this.corestore || !this.hyperswarm) throw this._closedError()
+  }
+
+  _assertNotClosing() {
+    if (this.closing) throw this._closedError()
+  }
+
+  /**
+   * Announces a blob as a server and serves its blocks to peers that ask.
+   * Every block of the blob must already be in the corestore. Resolves once
+   * the announcement has been attempted; an offline device stays registered
+   * and announces when the network returns.
+   */
+  async seedBlob(blobBinding) {
+    const range = parseBlobRange(blobBinding)
+    // Registered before the first await so a download release started right after waits for it.
+    const seed = await this._runBlobOp(range.id, () => this._seeding.seed(blobBinding, range))
+    await this._seeding.announced(seed, range)
+  }
+
+  /**
+   * Stops announcing and serving every seeded blob. The blobs stay seeded, so
+   * their blocks are kept and `resumeSeeding` needs no download.
+   */
+  async pauseSeeding() {
+    await this._seeding.switchTo(true)
+  }
+
+  /** Announces and serves the seeded blobs again after `pauseSeeding`. */
+  async resumeSeeding() {
+    await this._seeding.switchTo(false)
+  }
+
+  get seedingPaused() {
+    return this._seeding.paused
+  }
+
+  /**
+   * Stops announcing and serving a blob, then clears its blocks unless
+   * `clearBlocks` is false. Safe to call for a blob that is not seeded.
+   */
+  async unseedBlob(blobBinding, opts = {}) {
+    const range = parseBlobRange(blobBinding)
+    const clearBlocks = !opts || opts.clearBlocks !== false
+    const { unannounced } = await this._runBlobOp(range.id, () =>
+      this._unseedBlobNow(range, clearBlocks)
+    )
+    await unannounced
+  }
+
+  async _unseedBlobNow(range, clearBlocks) {
+    await this.ready()
+    this._assertOpen()
+    const unseeded = await this._seeding.unseed(range)
+
+    if (!clearBlocks) return unseeded
+    this._assertOpen()
+    try {
+      await this._clearUnseeded(range)
+    } catch (err) {
+      throw this._closedOr(err)
+    }
+    return unseeded
+  }
+
+  async _clearUnseeded({ key, start, end }) {
+    if (this._seeding.overlaps(key, start, end)) throw seedOverlapError()
+
+    const core = this.corestore.get({ key })
+    try {
+      await core.ready()
+      await this._waitForInflightBlocks(core)
+    } catch (err) {
+      await core.close().catch(noop)
+      throw err
+    }
+    try {
+      await this._doReleaseDownload(core, null, null, start, end, { strict: true })
+    } catch (err) {
+      // This blob's own seed is gone, so a seed found by the clear is another, overlapping one.
+      if (err && err.code === ERR_CODES.BLOB_SEEDED) throw seedOverlapError()
+      throw err
+    }
+  }
+
+  /** The bindings of the seeded blobs, paused or not, with the bytes each has sent. */
+  getSeededBlobs() {
+    return this._seeding.list()
+  }
+
+  /**
+   * Fetches a blob's blocks into the corestore and keeps them, without
+   * writing a file. For seeding a blob whose file is already on disk.
+   */
+  async downloadBlobBlocks(blobBinding, options = {}) {
+    await downloadBlobBlocks(this, blobBinding, options)
+  }
+
+  _fetchBlobBlocks(core, rangeDownload, blobBinding, options, storage) {
+    return fetchBlobBlocks(this, core, rangeDownload, blobBinding, options, storage)
+  }
+
+  // A callback that throws inside hypercore's 'download' event cuts the block's
+  // handling short and stalls the download, so no progress report may throw.
+  _reportProgress(options, progress) {
+    if (!options.onProgress) return
+    try {
+      options.onProgress(progress)
+    } catch (err) {
+      this.logger.warn('onProgress threw', { error: err?.message })
     }
   }
 
@@ -1170,8 +1175,8 @@ class QVACRegistryClient extends ReadyResource {
     const bytesPerBlock = totalBlocks > 0 ? totalBytes / totalBlocks : 0
     let downloadedBytes = Math.floor(cachedBlocks * bytesPerBlock)
 
-    if (options.onProgress && downloadedBytes > 0) {
-      options.onProgress({
+    if (downloadedBytes > 0) {
+      this._reportProgress(options, {
         downloaded: downloadedBytes,
         total: totalBytes,
         cachedBlocks,
@@ -1185,15 +1190,12 @@ class QVACRegistryClient extends ReadyResource {
         index < blobPointer.blockOffset + blobPointer.blockLength
       ) {
         downloadedBytes += bytes
-        const capped = Math.min(downloadedBytes, totalBytes)
-        if (options.onProgress) {
-          options.onProgress({
-            downloaded: capped,
-            total: totalBytes,
-            cachedBlocks,
-            totalBlocks
-          })
-        }
+        this._reportProgress(options, {
+          downloaded: Math.min(downloadedBytes, totalBytes),
+          total: totalBytes,
+          cachedBlocks,
+          totalBlocks
+        })
       }
     }
 
@@ -1350,6 +1352,8 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
+    this._seedPeers?.clear()
+
     if (this.hyperswarm) {
       if (this._connectionHandler) {
         this.hyperswarm.off('connection', this._connectionHandler)
@@ -1376,15 +1380,11 @@ class QVACRegistryClient extends ReadyResource {
       }
     }
 
-    if (this._tempStorage && storeClosed) {
-      this.logger.debug('Removing temp storage', { storage: this._tempStorage })
-      try {
-        await fs.promises.rm(this._tempStorage, { recursive: true, force: true })
-      } catch (e) {
-        this.logger.warn('Failed to remove temp storage', { error: e.message })
-      }
-      this._tempStorage = null
-    }
+    // After the store: a download release still running until then must find
+    // its blob seeded, or it clears blocks the next seedBlob expects.
+    this._seeding?.clear()
+
+    if (storeClosed) await this._removeTempStorage()
 
     if (failure) {
       throw new QvacErrorRegistryClient({
@@ -1393,6 +1393,17 @@ class QVACRegistryClient extends ReadyResource {
         cause: failure
       })
     }
+  }
+
+  async _removeTempStorage() {
+    if (!this._tempStorage) return
+    this.logger.debug('Removing temp storage', { storage: this._tempStorage })
+    try {
+      await fs.promises.rm(this._tempStorage, { recursive: true, force: true })
+    } catch (e) {
+      this.logger.warn('Failed to remove temp storage', { error: e.message })
+    }
+    this._tempStorage = null
   }
 }
 

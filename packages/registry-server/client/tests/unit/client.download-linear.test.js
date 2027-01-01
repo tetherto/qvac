@@ -243,6 +243,122 @@ test('linear: two downloads of the same blob both complete', async (t) => {
   for (const file of files) t.alike(await fs.promises.readFile(file), data)
 })
 
+async function storedBlocks(client, core) {
+  await Promise.all(client._pendingReleases?.values() || [])
+  const stored = await Promise.all(Array.from({ length: BLOCKS }, (_, i) => core.has(i)))
+  return stored.filter(Boolean).length
+}
+
+const cancelled = { aborted: true, addEventListener() {}, removeEventListener() {} }
+
+test('linear: keepBlocks keeps every block, also after a paused download', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const reader = await open()
+  await pauseHalfway(t, reader)
+
+  const { artifact } = await reader.download({ keepBlocks: true })
+  t.is(artifact.sha256, binding.sha256)
+  t.is(await storedBlocks(reader.client, reader.core), BLOCKS)
+
+  await t.exception(reader.download({ signal: cancelled }), /Download cancelled/)
+  t.ok(data.equals(await fs.promises.readFile(outputFile)), 'a later cancel keeps the file')
+})
+
+test('linear: a cancel with keepBlocks deletes the partial file of an earlier download', async (t) => {
+  const { outputFile, open } = await setup(t)
+  const reader = await open()
+  await pauseHalfway(t, reader)
+  await t.exception(reader.download({ keepBlocks: true, signal: cancelled }), /Download cancelled/)
+  await t.exception(fs.promises.stat(outputFile), /ENOENT/)
+})
+
+for (const keepBlocks of [false, true]) {
+  const outcome = keepBlocks ? 'deletes a file it cannot continue' : 'keeps a file it can continue'
+  test(`linear: a full disk ${outcome}`, async (t) => {
+    const { outputFile, open } = await setup(t)
+    const { client, download } = await open()
+    const getBlobsCore = client._getBlobsCore
+    let core = null
+    client._getBlobsCore = async (key) => {
+      const opened = await getBlobsCore.call(client, key)
+      core = opened.core
+      return opened
+    }
+    function onProgress({ downloaded, total }) {
+      if (downloaded < total / 2) return
+      core.emit('verification-error', Object.assign(new Error('full'), { code: 'ENOSPC' }))
+    }
+
+    await t.exception(download({ keepBlocks, onProgress }), /full/)
+    const kept = await fs.promises.stat(outputFile).then(
+      () => true,
+      () => false
+    )
+    t.is(kept, !keepBlocks)
+  })
+}
+
+test('linear: a cancelled downloadBlobBlocks leaves a partial file to be continued', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { client, received, download } = await open()
+  client._assertOpen = () => {}
+  await pauseHalfway(t, { download })
+  const before = received.length
+  await t.exception(client.downloadBlobBlocks(binding, { signal: cancelled }), /Download cancelled/)
+
+  await download()
+  t.ok(data.equals(await fs.promises.readFile(outputFile)))
+  t.ok(received.length - before < BLOCKS, 'the file was continued')
+})
+
+test('linear: a binding without a byte offset downloads', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { download } = await open()
+  await download({}, { ...binding, byteOffset: undefined })
+  t.ok(data.equals(await fs.promises.readFile(outputFile)))
+})
+
+test('linear: a download of a seeded blob deletes none of its blocks', async (t) => {
+  const { data, binding, outputFile, open } = await setup(t)
+  const { client, core, download } = await open()
+  await download({ keepBlocks: true })
+  client._seeding = { overlaps: () => true }
+  let clears = 0
+  const clear = core.core.state.clear
+  core.core.state.clear = function (...args) {
+    clears++
+    return clear.apply(this, args)
+  }
+
+  const { artifact } = await download()
+  t.is(artifact.sha256, binding.sha256)
+  t.is(await storedBlocks(client, core), BLOCKS)
+  t.is(clears, 0)
+
+  await t.exception(download({ signal: cancelled }), /Download cancelled/)
+  t.ok(data.equals(await fs.promises.readFile(outputFile)), 'a later cancel keeps the file')
+})
+
+test('linear: a seed waits for blocks being deleted during the download', async (t) => {
+  const { binding, open } = await setup(t)
+  const { client, download } = await open()
+  const getBlobsCore = client._getBlobsCore
+  let listed = null
+  client._getBlobsCore = async (key) => {
+    const opened = await getBlobsCore.call(client, key)
+    const { clear } = opened.core
+    opened.core.clear = async function (...args) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      listed ??= client._overlappingClears(binding.coreKey, 0, BLOCKS).length
+      return clear.apply(this, args)
+    }
+    return opened
+  }
+
+  await download()
+  t.is(listed, 1)
+})
+
 test('linear: a late block limits how far ahead blocks are requested', (t) => {
   const requested = []
   const core = {
