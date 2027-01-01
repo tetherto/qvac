@@ -1987,12 +1987,19 @@ Both forms need a matching entry in `tools`: a demanding `tool_choice` with no
 tool name in place of the object form is rejected the same way — use the object
 form to target one tool.
 
+When `tool_choice` names a tool, a call to any other tool is left out of
+`tool_calls`. Its text may stay in `content`.
+
 `auto`, `none` and `required` are reserved: a tool carrying one of those names
 cannot be targeted through `tool_choice` and the request returns
 `400 invalid_tool_choice`. Rename the tool to target it.
 
 `parallel_tool_calls` (default `true`) lets one response carry several tool
 calls, each in its own `tool_calls` entry; set it to `false` to get at most one.
+
+Treat files, web pages and tool results you put in `messages` as untrusted: text
+in them can talk the model into calling a tool. Check sensitive calls, and their
+arguments, before your app runs them.
 
 A tool call the model emits that fails to parse or validate is dropped, so the
 response comes back with `finish_reason: "stop"` and no `tool_calls`. The server

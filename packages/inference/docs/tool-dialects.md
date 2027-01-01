@@ -23,6 +23,31 @@ with `tools: true` logs a warning, and `completion({ toolDialect })` overrides
 detection. The tables are in `src/utils/tools/dialect-match.ts`, which has only
 type imports so the CI check runs it without a build.
 
+## Markup inside an argument
+
+An argument can hold text from a file or a web page, call markup included. Text in
+a quoted string must never close the call or run as another one, so nothing may
+search a reply for a marker without skipping strings first.
+`src/utils/tools/frame-scan.ts` does that for the parsers and the streaming
+normalizer alike:
+
+- A frame ends at the first close marker outside its strings, or at a new `<tool_call>`.
+- A frame cut off inside a string holds no call, and is not searched for one.
+- A frame whose quotes do not balance runs on past its close marker. It is reported as
+  an error with everything after it, and none of that is searched either.
+- A call written without a frame is followed by `src/utils/tools/text-calls.ts`. Only an
+  object with an arguments key, or one that names a declared tool, hides the markup in
+  its strings: a stray quote in any other text must not hide the call after it.
+- A pythonic or Inkling opener that prose only names is not a call. It is one once a
+  string is written as an argument (`callStringsStart`), and then no opener restarts it.
+
+Qwen XML, GLM and DSML write string values unescaped, and Gemma 4 has no escape for
+`<|"|>`. Text with the right markers can end a call there. A named `toolChoice`
+still limits what such text can call (`src/utils/tools/tool-choice.ts`).
+
+`test/tool-call-injection.test.ts` runs every quoted format against the same
+payloads, cut-offs and a seeded fuzz. A new dialect adds its entry to `FORMATS`.
+
 ## The CI check
 
 `.github/workflows/tool-dialects.yml` runs
@@ -55,7 +80,8 @@ of the workflow, checks every registry LLM and constant.
 2. If one does, map the architecture in `ARCHITECTURE_DIALECTS`, or list it in
    `DEFAULT_DIALECT_ARCHITECTURES` for `"hermes"`. If none does, add a dialect: a
    parser in `src/utils/tools/parsers/`, framing in
-   `src/utils/completion-normalizer.ts` and a name pattern.
+   `src/utils/completion-normalizer.ts` (set `strings` when its arguments are
+   quoted) and a name pattern.
 3. Check the real model locally, with an `@qvac/llm-llamacpp` that keeps the
    family's special tokens:
 

@@ -1,19 +1,36 @@
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
+import { findPayloadEnd, GEMMA_QUOTE } from '@/utils/tools/frame-scan'
 import { acceptToolCall, type ParserResult } from '@/utils/tools/shared'
+
+// A call with a proper header, from its opener.
+export const GEMMA4_NAMED_CALL = /^<\|tool_call>\s*call:[A-Za-z_][\w-]*\{/
+const FRAME_OPEN = '<|tool_call>'
+const FRAME_CLOSE = '<tool_call|>'
+// The body's own `}` comes before the close marker.
+const CALL_END = `}${FRAME_CLOSE}`
+// Words between the opener and a `{`, other than `call:…` or a name, are prose.
+export const GEMMA4_CALL_OPEN =
+  /<\|tool_call>(\s*call:[^{<]*(?=\{)|\s*(?:[\w.:-]+\s)?[\w.:-]+|\s*)[{(]/
+const CALL_NAME = /^call:([A-Za-z_][\w-]*)$/
 
 // Transliterates Gemma 4's JS-literal argument body to valid JSON so it can
 // be parsed with JSON.parse. The body uses:
 //   - <|"|>...<|"|> instead of "..." for string values
 //   - bare (unquoted) object keys
+// A value may also be a plain JSON string, which is kept as it is.
 // Strategy: split by <|"|> tokens so structural parts (even indices) and
 // string value parts (odd indices) are processed separately, preventing
 // the key-quoting regex from matching `, key:` patterns inside string values.
 function gemmaArgsToJson(argsRaw: string): string {
-  const parts = ('{' + argsRaw + '}').split(/<\|"\|>/)
+  const parts = ('{' + argsRaw + '}').split(GEMMA_QUOTE)
   return parts
     .map((part, i) =>
       i % 2 === 0
-        ? part.replace(/([{,]\s*)([A-Za-z_][\w-]*)\s*:/g, '$1"$2":')
+        ? part.replace(
+            /"(?:[^"\\]|\\.)*"|([{,]\s*)([A-Za-z_][\w-]*)\s*:/g,
+            (text, before?: string, key?: string) =>
+              key === undefined ? text : `${before}"${key}":`
+          )
         : '"' +
           part
             .replace(/\\/g, '\\\\')
@@ -37,14 +54,24 @@ export function parseGemma4NativeFormat(text: string, tools: Tool[]): ParserResu
     return { matched: false, toolCalls, errors }
   }
 
-  const callRegex = /<\|tool_call>call:([A-Za-z_][\w-]*)\{([\s\S]*?)\}<tool_call\|>/g
-  const matches = Array.from(text.matchAll(callRegex))
-
-  if (matches.length === 0) return { matched: false, toolCalls, errors }
-
-  for (const match of matches) {
-    const name = match[1]!
-    const argsRaw = match[2]!
+  let matched = false
+  const header = new RegExp(GEMMA4_CALL_OPEN, 'g')
+  for (let m = header.exec(text); m; m = header.exec(text)) {
+    const name = m[0].endsWith('{') ? CALL_NAME.exec(m[1]!)?.[1] : undefined
+    const from = header.lastIndex
+    const closers = name === undefined ? [FRAME_CLOSE, FRAME_OPEN] : [CALL_END]
+    let { end, closed } = findPayloadEnd(text, from, closers, 'gemma')
+    // A stray quote in the prose could make an opener inside an argument look real.
+    if (name === undefined && text.slice(from, end).includes(FRAME_OPEN)) {
+      ;({ end, closed } = findPayloadEnd(text, from, [FRAME_CLOSE], 'gemma'))
+    }
+    if (!closed) break
+    const argsRaw = text.slice(from, end)
+    const raw = text.slice(m.index, end + CALL_END.length)
+    header.lastIndex = name === undefined ? end : end + CALL_END.length
+    // Not a call, but markup in its strings is not one either.
+    if (name === undefined) continue
+    matched = true
 
     let args: Record<string, unknown>
     try {
@@ -53,15 +80,15 @@ export function parseGemma4NativeFormat(text: string, tools: Tool[]): ParserResu
       errors.push({
         code: 'PARSE_ERROR',
         message: `Failed to parse Gemma 4 tool call arguments: ${err instanceof Error ? err.message : String(err)}`,
-        raw: match[0]
+        raw
       })
       continue
     }
 
-    const accepted = acceptToolCall({ name, arguments: args }, tools, match[0])
+    const accepted = acceptToolCall({ name, arguments: args }, tools, raw)
     if (accepted.error) errors.push(accepted.error)
     else toolCalls.push(accepted.call)
   }
 
-  return { matched: true, toolCalls, errors }
+  return { matched, toolCalls, errors }
 }

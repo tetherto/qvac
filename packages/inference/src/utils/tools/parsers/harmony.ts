@@ -1,13 +1,26 @@
 // Harmony-style tool calls: `<|channel|>commentary to=functions.<name>
-// <|constrain|>json<|message|>{...}<|call|>`.
+// <|constrain|>json<|message|>{...}<|call|>`, or with the recipient in the role:
+// `<|start|>assistant to=functions.<name><|channel|>commentary <|constrain|>json…`.
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
+import { findPayloadEnd } from '@/utils/tools/frame-scan'
 import { acceptToolCall, type ParserResult } from '@/utils/tools/shared'
 import { readStructured } from '@/utils/tools/repair'
 
 const OBJECT_TYPE: ReadonlySet<string> = new Set(['object'])
 
-const HARMONY_FRAME_RE =
-  /to=functions\.([\w-]+)\s+<\|constrain\|>json<\|message\|>([\s\S]*?)(?=<\|call\|>|$)/g
+const CALL_HEADER =
+  /to=functions\.([\w-]+)(?:\s*<\|channel\|>(?:commentary|analysis)\s*(?:<\|constrain\|>)?|\s+<\|constrain\|>)json<\|message\|>/
+// Any other header before an object. It is not a call, but its payload is skipped
+// whole so that markup in its strings is not one either.
+const OTHER_HEADER =
+  /to=functions\.(?:(?!to=)[^<]){0,128}(?:<\|channel\|>(?!final)(?:(?!to=)[^<]){0,64})?(?:<\|constrain\|>[^<]{0,64})?<\|message\|>(?=\s*\{)/
+
+export const HARMONY_PAYLOAD_OPEN = new RegExp(
+  `${CALL_HEADER.source.replace('([', '(?:[')}|${OTHER_HEADER.source}`,
+  'g'
+)
+// A payload that lost its `<|call|>` ends where the next message starts.
+export const HARMONY_PAYLOAD_ENDS = ['<|call|>', '<|end|>', '<|start|>']
 
 export function parseHarmonyFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
@@ -17,17 +30,15 @@ export function parseHarmonyFormat(text: string, tools: Tool[]): ParserResult {
     return { matched: false, toolCalls, errors }
   }
 
-  HARMONY_FRAME_RE.lastIndex = 0
-  let m: RegExpExecArray | null
-  while ((m = HARMONY_FRAME_RE.exec(text)) !== null) {
-    const name = m[1]
-    const payload = m[2]?.trim()
-    const raw = m[0]
-
-    if (!name || payload === undefined) continue
-
+  const header = new RegExp(HARMONY_PAYLOAD_OPEN)
+  for (let m = header.exec(text); m; m = header.exec(text)) {
+    const name = CALL_HEADER.exec(m[0])?.[1]
     // Only a frame the model closed is complete enough to repair.
-    const closed = text.startsWith('<|call|>', m.index + raw.length)
+    const { end, next, closed } = findPayloadEnd(text, header.lastIndex, HARMONY_PAYLOAD_ENDS)
+    const payload = text.slice(header.lastIndex, end).trim()
+    const raw = text.slice(m.index, end)
+    header.lastIndex = next
+    if (name === undefined) continue
     let parsedArgs: unknown
     try {
       parsedArgs = JSON.parse(payload)
