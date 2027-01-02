@@ -3,3 +3,5 @@ description: >
   so the contract lists no section.
 required: true
 when: { interfaces: cli }
+unless: { forwards: present }
+generated: true

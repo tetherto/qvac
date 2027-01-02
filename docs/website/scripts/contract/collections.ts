@@ -133,6 +133,20 @@ function pagesOf(monorepo: string, root: string): string[] {
     .sort()
 }
 
+/** What is wrong with the packages that a collection forwards to, by the file of its values. */
+function forwardProblems(collection: Entity, all: readonly { file: string; values: Values }[]): void {
+  const needed = collection.fields.forwards?.when
+  for (const { file, values } of all) {
+    const problems = ((values.forwards ?? []) as { package: string }[]).flatMap(({ package: name }, index) => {
+      const at = `forwards.${index}.package`
+      const target = all.find((item) => item.values.package === name)
+      if (!target) return [`${at}: no collection documents "${name}"`]
+      return needed && !holds(needed, target.values) ? [`${at}: the collection of "${name}" does not have ${JSON.stringify(needed)}`] : []
+    })
+    if (problems.length > 0) throw new ContractError(file, problems)
+  }
+}
+
 /**
  * Every collection of a package in this repository. Reads the working tree and
  * never `lines`, so published versions are out.
@@ -140,10 +154,10 @@ function pagesOf(monorepo: string, root: string): string[] {
 export function readCollections(contract: { collection: Entity }, monorepo: string = MONOREPO): PackageCollection[] {
   const folder = valuesFolder(contract.collection, monorepo)
   const dir = path.join(monorepo, folder)
-  return readdirSync(dir)
+  const all = readdirSync(dir)
     .filter((file) => file.endsWith('.json'))
     .sort()
-    .flatMap((file) => {
+    .map((file) => {
       const where = `${folder}/${file}`
       let values: Values
       try {
@@ -153,13 +167,16 @@ export function readCollections(contract: { collection: Entity }, monorepo: stri
       }
       const problems = valueProblems(contract.collection, values)
       if (problems.length > 0) throw new ContractError(where, problems)
-      const { paths, repo } = parseVersionsFile(file, values)
-      // Its pages are not in this repository.
-      if (repo) return []
-      const root = paths[0]
-      if (!existsSync(path.join(monorepo, root))) {
-        throw new ContractError(where, [`paths: the folder ${root} does not exist`])
-      }
-      return [{ name: path.basename(file, '.json'), file: where, values, root, pages: pagesOf(monorepo, root) }]
+      return { file: where, name: path.basename(file, '.json'), values, parsed: parseVersionsFile(file, values) }
     })
+  forwardProblems(contract.collection, all)
+  return all.flatMap(({ file, name, values, parsed: { paths, repo } }) => {
+    // Its pages are not in this repository.
+    if (repo) return []
+    const root = paths[0]
+    if (!existsSync(path.join(monorepo, root))) {
+      throw new ContractError(file, [`paths: the folder ${root} does not exist`])
+    }
+    return [{ name, file, values, root, pages: pagesOf(monorepo, root) }]
+  })
 }

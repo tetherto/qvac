@@ -29,7 +29,7 @@ function write(name: string, content: string): void {
 const valuesFile = () => loadContract(contractDir).collection['values-in'].replace('<name>', 'demo')
 
 /** The values of a collection. Without others, every interface and every language has its code. */
-function collection(change: { interfaces?: string[]; clients?: string[] } & Record<string, unknown> = {}): void {
+function collection(change: { interfaces?: string[]; clients?: string[] } & Record<string, unknown> = {}, name = 'demo'): void {
   const { interfaces = ['cli'], clients } = change
   const entry = { adapter: 'typescript', entry: 'packages/demo/src/index.ts' }
   const surface = [
@@ -37,7 +37,7 @@ function collection(change: { interfaces?: string[]; clients?: string[] } & Reco
     ...(clients ?? []).map((client) => ({ id: client, interface: 'api', client, ...entry })),
   ]
   write(
-    valuesFile(),
+    valuesFile().replace('demo', name),
     JSON.stringify({ package: '@qvac/demo', kind: 'product', interfaces, path: '/demo', paths: [ROOT], lines: [], surface, ...change }),
   )
 }
@@ -107,11 +107,11 @@ describe('the rules of a page', () => {
   })
 
   it('page-required: the entry page and the reference of each interface', () => {
-    collection({ interfaces: ['cli', 'http-api'] })
+    collection({ interfaces: ['cli', 'http-api'], surface: [] })
     rmSync(path.join(tmp, ROOT, 'index.mdx'))
     rmSync(path.join(tmp, ROOT, 'commands.mdx'))
     page('other', 'use-case')
-    const found = check()
+    const found = check().filter(({ rule }) => rule !== 'collection-surface')
     expect(found.map(({ rule }) => rule)).toEqual(['page-required', 'page-required', 'page-required'])
     expect(found[0].file).toBe(valuesFile())
     expect(found.map(({ message }) => /pageType: ([\w-]+)/.exec(message)?.[1])).toEqual([
@@ -135,6 +135,16 @@ describe('the rules of a page', () => {
     collection({ interfaces: ['api'], clients: ['python'], surface: [] })
     const missing = check().filter(({ rule }) => rule === 'page-required')
     expect(missing).toMatchObject([{ file: valuesFile(), message: expect.stringContaining('pageType: api-reference') }])
+  })
+
+  it('page-required: a package that forwards its commands has no reference of them', () => {
+    rmSync(path.join(tmp, ROOT, 'commands.mdx'))
+    collection({ package: '@qvac/tools' }, 'tools')
+    const forwards = [{ package: '@qvac/tools', command: 'demo tools' }]
+    collection({ surface: undefined, forwards })
+    expect(check('--collection', 'demo')).toEqual([])
+    page('commands', 'cli-reference', headings('run'))
+    expect(check('--collection', 'demo')).toMatchObject([{ rule: 'page-allowed', message: expect.stringContaining('not for a collection with forwards: present') }])
   })
 
   it('page-allowed: the reference of an interface that the package does not have', () => {

@@ -102,9 +102,10 @@ export const sectionSchema = z
 export const pageTypeSchema = z
   .object({
     description: text,
-    /** Whether a collection needs the page, where `when` holds. */
+    /** Whether a collection needs the page, where `when` holds and `unless` does not. */
     required: z.boolean(),
     when: conditionSchema.optional(),
+    unless: conditionSchema.optional(),
     /** One page for each value that the collection declares in this field. */
     'one-per': text.optional(),
     /** The page is the entry of a folder that has other pages. */

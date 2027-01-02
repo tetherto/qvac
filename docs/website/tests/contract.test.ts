@@ -166,6 +166,9 @@ describe('what a collection declares', () => {
     ['an entry for an interface that the collection does not have', { surface: [{ ...entry, interface: 'cli' }] }, 'surface.0.interface: "cli" is not one of: api'],
     ['an entry of an API without its language', { surface: [{ ...entry, interface: 'api' }] }, 'surface.0.client: is required'],
     ['a link without an id', { surface: [{ ...entry, links: { a: 1 } }] }, 'surface.0.links: must be names, each one with a text'],
+    ['a package that forwards with no words', { interfaces: ['cli'], clients: undefined, forwards: [{ package: '@qvac/other' }] }, 'forwards.0.command: is required'],
+    ['commands that are forwarded, in a package with none', { forwards: [{ package: '@qvac/other', command: 'x' }] }, 'forwards: does not apply, only when {"interfaces":"cli"}'],
+    ['an old address without its versions', { former: [{ path: '/old' }] }, 'former.0.versions: is required'],
     ['a surface that is not a list of objects', { surface: ['js'] }, 'surface: must be a list of objects'],
   ])('reports %s', (_, change, problem) => {
     expect(valueProblems(collection, { ...valid, ...change })).toEqual([problem])
@@ -228,6 +231,18 @@ describe('the collections of the packages', () => {
   it('names the folder that does not exist', () => {
     declare()
     expect(() => readCollections(contract, tmp)).toThrow(/packages\/demo\/docs\/users does not exist/)
+  })
+
+  it('needs a collection with commands for the package that another one forwards to', () => {
+    const forwards = [{ package: '@qvac/other', command: 'demo other' }]
+    declare({ forwards })
+    write('packages/demo/docs/users/index.mdx', '')
+    expect(() => readCollections(contract, tmp)).toThrow(`${demo} is not valid:\n  - forwards.0.package: no collection documents "@qvac/other"`)
+    const other = { package: '@qvac/other', kind: 'product', path: '/other', paths: ['packages/demo/docs/users'], lines: [] }
+    write(demo.replace('demo', 'other'), JSON.stringify({ ...other, interfaces: ['http-api'] }))
+    expect(() => readCollections(contract, tmp)).toThrow(/forwards\.0\.package: the collection of "@qvac\/other" does not have/)
+    write(demo.replace('demo', 'other'), JSON.stringify({ ...other, interfaces: ['cli'] }))
+    expect(readCollections(contract, tmp).map(({ name }) => name)).toEqual(['demo', 'other'])
   })
 
   it('leaves out a package of another repository', () => {

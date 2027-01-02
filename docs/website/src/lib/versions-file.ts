@@ -14,6 +14,8 @@ import { z } from 'zod'
 /** A documentation line: major and minor, never a patch. */
 export const LINE_VERSION = /^v\d+\.\d+$/
 
+const ADDRESS = /^(\/[a-z0-9-]+)+$/
+
 const lineVersion = z
   .string()
   .regex(LINE_VERSION, 'a line is `v<major>.<minor>`, never a patch')
@@ -65,13 +67,19 @@ export const versionsFileSchema = z
     interfaces: z.array(z.string().min(1)).min(1).optional(),
     inference: z.boolean().optional(),
     clients: z.array(z.string().min(1)).min(1).optional(),
+    /** The commands that only run the ones of another package: `qvac sdk` runs the ones of `@qvac/sdk-tools`. */
+    forwards: z.array(z.object({ package: z.string().min(1), command: z.string().min(1) }).strict()).optional(),
     /**
      * Where the code of the package is, for the generated reference. The
      * contract describes its fields and checks them.
      */
     surface: z.array(z.record(z.string(), z.unknown())).optional(),
     /** Where it is documented, absolute and without a trailing slash. */
-    path: z.string().regex(/^(\/[a-z0-9-]+)+$/, 'an absolute path without a trailing slash'),
+    path: z.string().regex(ADDRESS, 'an absolute path without a trailing slash'),
+    /** The addresses it had before, with the versions published there: each one redirects here. */
+    former: z
+      .array(z.object({ path: z.string().regex(ADDRESS, 'an absolute path without a trailing slash'), versions: z.array(lineVersion) }).strict())
+      .optional(),
     /** Another repository (`owner/name`), for software outside the monorepo. */
     repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).nullable().default(null),
     /**
