@@ -572,6 +572,43 @@ test('llmConfigBaseSchema: bounds the speculative draft limits at the addon rang
   for (const value of [-0.1, 1.1]) {
     t.is(llmConfigBaseSchema.safeParse({ specDraftPMin: value }).success, false)
   }
+  for (const value of [0, 64]) {
+    t.is(llmConfigBaseSchema.safeParse({ specDraftNShort: value }).success, true)
+  }
+  for (const value of [-1, 65, 1.5]) {
+    t.is(llmConfigBaseSchema.safeParse({ specDraftNShort: value }).success, false)
+  }
+  t.is(llmConfigBaseSchema.safeParse({ specDraftLongCost: 1.25 }).success, true)
+  for (const value of [0, -1]) {
+    t.is(llmConfigBaseSchema.safeParse({ specDraftLongCost: value }).success, false)
+  }
+})
+
+test('llmConfigSchema: a nonzero specDraftNShort needs a lattice-capable specType', (t) => {
+  const draftModelSrc = 'https://example.com/dflash2.gguf'
+  for (const specType of ['draft-dflash', 'auto'] as const) {
+    t.is(
+      llmConfigSchema.safeParse({ specType, draftModelSrc, specDraftNShort: 3 }).success,
+      true,
+      specType
+    )
+  }
+  const mtp = llmConfigSchema.safeParse({ specType: 'draft-mtp', specDraftNShort: 3 })
+  t.is(mtp.success, false)
+  t.is(mtp.error?.issues[0]?.path[0], 'specDraftNShort')
+  t.is(llmConfigSchema.safeParse({ specType: 'draft-mtp', specDraftNShort: 0 }).success, true)
+})
+
+test('llmConfigBaseSchema: accepts the Core ML vision, repack and MoE share options', (t) => {
+  t.is(llmConfigBaseSchema.safeParse({ coremlFfnVision: true }).success, true)
+  t.is(llmConfigBaseSchema.safeParse({ coremlFfnVision: 'true' }).success, false)
+  t.is(llmConfigBaseSchema.safeParse({ repack: false }).success, true)
+  for (const value of [0, 0.5, 1]) {
+    t.is(llmConfigBaseSchema.safeParse({ moeCacheCpuShare: value }).success, true)
+  }
+  for (const value of [-0.1, 1.1]) {
+    t.is(llmConfigBaseSchema.safeParse({ moeCacheCpuShare: value }).success, false)
+  }
 })
 
 test('llmConfigBaseSchema: takes the draft context cache types as strings, like cacheTypeK / cacheTypeV', (t) => {
