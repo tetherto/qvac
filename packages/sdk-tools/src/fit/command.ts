@@ -16,8 +16,14 @@ export function registerFitCommand(program: Command): void {
       collect,
       []
     )
-    .option('--catalog', 'Judge every SDK model on its own, and list the ones with no verdict')
-    .option('--json', 'Output the answer as JSON')
+    .option(
+      '--catalog',
+      'Judge every SDK model on its own, and list the ones with no verdict, each with its reason'
+    )
+    .option(
+      '--json',
+      'Output the answer as JSON, in the shape that POST /qvac/v1/models/fit returns'
+    )
     .addHelpText(
       'after',
       `

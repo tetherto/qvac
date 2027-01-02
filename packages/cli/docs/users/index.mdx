@@ -1,0 +1,36 @@
+---
+title: CLI
+sidebarTitle: Overview
+icon: Terminal
+description: The qvac command runs the QVAC SDK tools from the terminal.
+ogImage: /og-cli.png
+schemaType: TechArticle
+pageType: index
+---
+
+## Overview
+
+`@qvac/cli` is the `qvac` command. It runs the tools of `@qvac/sdk-tools` as `qvac sdk <command>`, with the same options, output and exit codes.
+
+## Installation
+
+```bash
+npm install -g @qvac/cli
+```
+
+## Commands
+
+The documentation of these commands is in [SDK tools](/sdk-tools).
+
+- <a id="qvac-sdk-bundle" href="/sdk-tools/cli/bundle">`qvac sdk bundle`</a>: bundle the SDK with only the plugins that your app uses.
+- <a id="qvac-sdk-configure" href="/sdk-tools/cli/configure">`qvac sdk configure`</a>: write a `qvac.config.json`.
+- <a id="qvac-sdk-doctor" href="/sdk-tools/cli/doctor">`qvac sdk doctor`</a>: check that this machine can run the SDK.
+- <a id="qvac-sdk-fit" href="/sdk-tools/cli/fit">`qvac sdk fit`</a>: check whether a model fits the memory of this machine.
+- <a id="qvac-sdk-openai-spec" href="/sdk-tools/cli/openai">`qvac sdk openai`</a>: print the OpenAPI document of the server.
+- <a id="qvac-sdk-serve" href="/sdk-tools/cli/serve">`qvac sdk serve`</a>: start the HTTP server.
+- <a id="qvac-sdk-storage" href="/sdk-tools/cli/storage">`qvac sdk storage`</a>: list and remove the files that the SDK keeps.
+- <a id="qvac-sdk-verify" href="/sdk-tools/cli/verify">`qvac sdk verify`</a>: check the addons of a bundle or of a project.
+
+## Commands of version 0.23 and earlier
+
+Version 0.23 and earlier ran the tools without `sdk`. Those commands now fail, with an error that names the new one. For example, replace `qvac serve` with `qvac sdk serve`.

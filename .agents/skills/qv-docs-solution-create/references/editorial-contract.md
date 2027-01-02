@@ -383,7 +383,7 @@ Outside the docs website, link whatever the Solution genuinely depends on, such 
 
 A Solution must not needlessly duplicate existing documentation. When foundational detail is already documented elsewhere, summarize only what is needed to understand the Solution and point to the canonical source.
 
-Internal links are absolute, site-root paths without a `/docs` prefix — for example `/cli/http-server`. External links are full URLs, and every one of them must be public and durable. Never link private infrastructure, an internal document, or anything behind company authentication.
+Internal links are absolute, site-root paths without a `/docs` prefix — for example `/sdk-tools/http-server`. External links are full URLs, and every one of them must be public and durable. Never link private infrastructure, an internal document, or anything behind company authentication.
 
 ## Formal schema
 

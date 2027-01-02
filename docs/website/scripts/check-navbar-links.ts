@@ -48,10 +48,10 @@ const MAIN_SITE = 'https://qvac.tether.io';
 const PAGES = [
   'ecosystem/index.html',
   'sdk/index.html',
-  'cli/index.html',
+  'sdk-tools/index.html',
   'resources/index.html',
   `sdk/${cutLineFolders('/sdk')[0]}/index.html`,
-  `cli/${cutLineFolders('/cli')[0]}/index.html`,
+  ...cutLineFolders('/sdk-tools').map((line) => `sdk-tools/${line}/index.html`),
 ];
 
 /**

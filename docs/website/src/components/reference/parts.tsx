@@ -6,7 +6,7 @@ import { ServerCodeBlock } from 'fumadocs-ui/components/codeblock.rsc';
 import Link from 'next/link';
 import Markdown from 'react-markdown';
 import { Fragment, type ReactNode } from 'react';
-import type { ViewCallable, ViewField, ViewType } from '@/lib/reference-view';
+import type { ViewCallable, ViewCommand, ViewField, ViewType } from '@/lib/reference-view';
 
 /** A text of the source code, which is Markdown. */
 export function Text({ children }: { children?: string }) {
@@ -58,8 +58,9 @@ export function Fields({ fields, names }: { fields: ViewField[]; names: Record<s
         <div key={field.name}>
           <div className="ref-field">
             <b>{field.name}</b>
-            <TypeText text={field.type} names={names} />
+            {field.type ? <TypeText text={field.type} names={names} /> : null}
             {field.optional ? null : <i>required</i>}
+            {field.repeatable ? <i>repeatable</i> : null}
             {field.default === undefined ? null : (
               <i>
                 default: <code>{field.default}</code>
@@ -118,6 +119,36 @@ export function Callable({ item, lang, names, titled }: { item: ViewCallable; la
           </ul>
         </>
       ) : null}
+    </section>
+  );
+}
+
+export function Command({ item }: { item: ViewCommand }) {
+  const groups = [
+    { title: 'Arguments', fields: item.arguments },
+    { title: 'Options', fields: item.options },
+  ].filter(({ fields }) => fields.length > 0);
+  return (
+    <section id={item.id || undefined} className="scroll-mt-28">
+      {item.id ? (
+        <Heading>
+          <code>{item.name}</code>
+        </Heading>
+      ) : null}
+      <Deprecated>{item.deprecated}</Deprecated>
+      <Text>{item.description}</Text>
+      {item.defaultOf ? (
+        <p>
+          It also runs when you write only <code>{item.defaultOf}</code>.
+        </p>
+      ) : null}
+      <Code lang="bash" code={item.usage.join('\n')} />
+      {groups.map(({ title, fields }) => (
+        <div key={title}>
+          <p className="font-medium">{title}</p>
+          <Fields fields={fields} names={{}} />
+        </div>
+      ))}
     </section>
   );
 }

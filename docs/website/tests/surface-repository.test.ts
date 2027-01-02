@@ -174,11 +174,11 @@ describe.runIf(root)('the SDK', () => {
 describe.runIf(root)('the command line and the HTTP API', () => {
   let cli: Result
   beforeAll(async () => {
-    cli = await build('--package', 'cli')
+    cli = await build('--package', 'sdk-tools')
   }, MINUTE)
 
   it('has every command, with its options', () => {
-    const { index } = cli.surfaces['cli/commands']
+    const { index } = cli.surfaces['sdk-tools/commands']
     expect(index.get('command:serve openai')?.deprecated).toBeDefined()
     expect(find(index, 'command:serve#--port')?.node).toMatchObject({ default: '11435' })
     expect(index.get('command:bundle sdk')?.isDefault).toBe(true)
@@ -190,7 +190,7 @@ describe.runIf(root)('the command line and the HTTP API', () => {
       .filter((file) => file.endsWith('.ts'))
       .flatMap((file) => [...readFileSync(path.join(routes, file), 'utf-8').matchAll(/\.(get|post|put|patch|delete)(?:<[^(]*>)?\(\s*'(\/[^']+)'/g)])
       .map(([, method, route]) => `${method.toUpperCase()} ${route.replace(/:(\w+)/g, '{$1}')}`)
-    const documented = cli.surfaces['cli/http'].symbols.map(({ name }) => name)
+    const documented = cli.surfaces['sdk-tools/http'].symbols.map(({ name }) => name)
     expect(registered.length).toBeGreaterThan(60)
     expect(registered.filter((route) => !documented.includes(route))).toEqual([])
   })

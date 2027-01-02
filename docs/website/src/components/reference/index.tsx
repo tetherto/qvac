@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { Fragment } from 'react';
 import type { ReferenceView, ViewEntry } from '@/lib/reference-view';
 import { LanguagePanels } from './language';
-import { Callable, Code, Deprecated, Fields, Heading, Text, TypeBlock, TypeText } from './parts';
+import { Callable, Code, Command, Deprecated, Fields, Heading, Text, TypeBlock, TypeText } from './parts';
 
 function Entry({ entry }: { entry: ViewEntry }) {
   const { fence, names } = entry;
@@ -78,17 +78,32 @@ function View({ view }: { view: ReferenceView }) {
           ) : null}
         </>
       );
+    case 'command':
+      return (
+        <>
+          {view.commands.map((item) => (
+            <Command key={item.name} item={item} />
+          ))}
+          <div className="mt-8 text-sm text-fd-muted-foreground">
+            {view.notes.map((note) => (
+              <Text key={note}>{note}</Text>
+            ))}
+          </div>
+        </>
+      );
     case 'index':
       return (
         <>
           <p>{view.sentence}</p>
-          <ul>
-            {view.lists.map(({ name, href, description }) => (
-              <li key={href}>
-                <Link href={href}>{name}</Link>: {description}
-              </li>
-            ))}
-          </ul>
+          {view.lists.length > 0 ? (
+            <ul>
+              {view.lists.map(({ name, href, description }) => (
+                <li key={href}>
+                  <Link href={href}>{name}</Link>: {description}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <p>
             For AI agents, the same reference in Markdown:{' '}
             {view.cards.map(({ href }, at) => (

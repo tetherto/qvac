@@ -6,7 +6,7 @@ export function registerConfigureCommand(program: Command): void {
   program
     .command('configure')
     .description('Interactively build a qvac.config.json (serve.models) for local models')
-    .option('-c, --config <path>', 'Config file to write (default: ./qvac.config.json)')
+    .option('-c, --config <path>', 'Config file to write (default: ./qvac.config.json); JSON only')
     .option('-y, --yes', 'Non-interactive: write a sensible default starter (chat + transcription)')
     .option(
       '--modality <name>',

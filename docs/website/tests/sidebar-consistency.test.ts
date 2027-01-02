@@ -13,7 +13,7 @@ vi.mock('@/lib/resolveIcon', () => ({
 
 import { searchPath } from 'fumadocs-core/breadcrumb'
 import { buildCustomTree } from '@/lib/custom-tree'
-import { DOCUMENTED_SOFTWARE, getVersionForPath } from '@/lib/versions'
+import { declaredSoftware, DOCUMENTED_SOFTWARE, getVersionForPath } from '@/lib/versions'
 import type { Node, Root } from 'fumadocs-core/page-tree'
 
 const PAGE_EXTENSIONS = ['.mdx', '.md']
@@ -186,6 +186,20 @@ describe('the unreleased line of a preview build', () => {
   it('gets none in a build without it', () => {
     expect(sdkIndexes(buildCustomTree(linePageTree()))).not.toContain('/sdk/preview/')
   })
+
+  it('is the only root of a product with no release yet', () => {
+    const unreleased = declaredSoftware().filter(({ declaration }) => declaration.kind === 'product' && declaration.lines.length === 0)
+    for (const { declaration } of unreleased) {
+      const indexes = (pageTree: Root) =>
+        buildCustomTree(pageTree).flatMap((node) =>
+          node.type === 'folder' && node.index?.url.startsWith(`${declaration.path}/`) ? [node.index.url] : [],
+        )
+      const pageTree = linePageTree()
+      expect(indexes(pageTree)).toEqual([])
+      pageTree.children.push({ type: 'folder', $id: `root:${declaration.path.slice(1)}/preview`, name: 'preview', children: [] })
+      expect(indexes(pageTree)).toEqual([`${declaration.path}/preview/`])
+    }
+  })
 })
 
 describe('sidebar-consistency', () => {
@@ -204,21 +218,21 @@ describe('sidebar-consistency', () => {
     // the roots are searched in declaration order and the first page node
     // matching the pathname decides which root, and so which sidebar, the page
     // renders under. Ecosystem is declared first and points into the SDK and
-    // the CLI, so a departure written without its trailing slash would win the
+    // the SDK tools, so a departure written without its trailing slash would win the
     // match for its own target and render that page under Ecosystem's sidebar.
     //
     // The slash is what makes a departure unmatchable: `searchPath` normalizes
     // the pathname it is given but not the URL it reads off the node.
     const tree = { $id: 'root', name: 'docs', children: buildCustomTree(linePageTree()) }
 
-    // `/sdk` and `/cli` are root indexes, which this stub tree carries. The
+    // `/sdk` and `/sdk-tools` are root indexes, which this stub tree carries. The
     // model-provider page comes from a line's `meta.json`, which the stub
     // leaves empty, so it resolves to nothing here — and nothing is the right
     // answer: what must never happen is that it resolves under Ecosystem.
     const targets: Array<[string, string, boolean]> = [
       ['/sdk', 'SDK', true],
-      ['/cli', 'CLI', true],
-      ['/cli/http-server/connection', 'CLI', false],
+      ['/sdk-tools', 'SDK tools', true],
+      ['/sdk-tools/http-server/connection', 'SDK tools', false],
     ]
 
     it.each(targets)('%s is never captured by a departure', (url, collection, carried) => {

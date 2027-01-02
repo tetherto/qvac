@@ -27,7 +27,7 @@ function line(name: string, options: { page?: string; folder?: string; kind?: 'c
   const version = folder.replace(/[()]/g, '')
   const run = (from = surfaces) => referenceFor({ software, slug: `ecosystem/packages/${name}`, version, folder, source: { kind: options.kind ?? 'tree' } }, { websiteRoot, snapshot, pages }, { surfaces: from })
   const read = (file: string) => readFileSync(path.join(websiteRoot, file), 'utf-8')
-  const view = (slug: string) => JSON.parse(read(`.lines/${name}/v1.0/.reference/pages/${slug}.json`)) as ReferenceView
+  const view = (slug: string) => JSON.parse(read(`.lines/${name}/v1.0/.reference/api/pages/${slug}.json`)) as ReferenceView
   return { websiteRoot, pages, snapshot, run, read, view }
 }
 
@@ -39,8 +39,8 @@ describe('the reference of a line', () => {
     expect(page).toContain('title: "open"')
     expect(page).toContain('pageType: "api-reference"')
     expect(page).toContain('names: ["client.engines.open"]')
-    expect(page).toContain('<Reference data=".lines/rpc/v1.0/.reference/pages/open.json" />')
-    expect(existsSync(path.join(made.snapshot, '.reference/cards/open/python.md'))).toBe(true)
+    expect(page).toContain('<Reference data=".lines/rpc/v1.0/.reference/api/pages/open.json" />')
+    expect(existsSync(path.join(made.snapshot, '.reference/api/cards/open/python.md'))).toBe(true)
   })
 
   it('shows only the languages that have the function, and says which ones do not', () => {
@@ -63,13 +63,13 @@ describe('the reference of a line', () => {
     made.run()
     const view = made.view('session')
     expect(view.kind === 'symbol' && view.entries[0].object?.links).toEqual([{ name: 'close', href: '/ecosystem/packages/kit/api/close' }])
-    expect(made.read('.lines/kit/v1.0/.reference/cards/session.md')).toContain('[close](/ecosystem/packages/kit/api/close.md)')
+    expect(made.read('.lines/kit/v1.0/.reference/api/cards/session.md')).toContain('[close](/ecosystem/packages/kit/api/close.md)')
   })
 
   it('leads to its own version, when it is not the current one', () => {
     const made = line('kit', { folder: 'v1.0' })
     made.run()
-    expect(made.read('.lines/kit/v1.0/.reference/cards/index.md')).toContain('(/ecosystem/packages/kit/v1.0/api/close.md)')
+    expect(made.read('.lines/kit/v1.0/.reference/api/cards/index.md')).toContain('(/ecosystem/packages/kit/v1.0/api/close.md)')
   })
 
   it('leads only to what exists', () => {
@@ -77,12 +77,12 @@ describe('the reference of a line', () => {
       const made = line(name)
       made.run()
       const base = `/ecosystem/packages/${name}/api`
-      const files = readdirSync(path.join(made.snapshot, '.reference/cards'), { recursive: true, encoding: 'utf-8' }).filter((file) => file.endsWith('.md'))
+      const files = readdirSync(path.join(made.snapshot, '.reference/api/cards'), { recursive: true, encoding: 'utf-8' }).filter((file) => file.endsWith('.md'))
       const served = new Set(files.map((file) => (file === 'index.md' ? `${base}.md` : `${base}/${file}`)))
       const pages = new Set(readdirSync(made.pages, { recursive: true, encoding: 'utf-8' }).filter((file) => file.startsWith('api/')).map((file) => `/ecosystem/packages/${name}/${file.replace(/\.mdx$/, '')}`))
-      for (const file of files) for (const [, href] of made.read(`.lines/${name}/v1.0/.reference/cards/${file}`).matchAll(/(\/ecosystem[\w/.-]+\.md)/g)) expect(served, `${file} → ${href}`).toContain(href)
+      for (const file of files) for (const [, href] of made.read(`.lines/${name}/v1.0/.reference/api/cards/${file}`).matchAll(/(\/ecosystem[\w/.-]+\.md)/g)) expect(served, `${file} → ${href}`).toContain(href)
       for (const page of [...pages].filter((item) => !item.endsWith('meta.json'))) {
-        const text = made.read(`.lines/${name}/v1.0/.reference/pages/${page.slice(base.length + 1)}.json`)
+        const text = made.read(`.lines/${name}/v1.0/.reference/api/pages/${page.slice(base.length + 1)}.json`)
         for (const [, href] of text.matchAll(/"(\/ecosystem[\w/-]+)[#"]/g)) expect([...pages, base], `${page} → ${href}`).toContain(href)
       }
     }

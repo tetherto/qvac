@@ -109,6 +109,7 @@ export function loadPageTypes(collection: Entity, dir: string = CONTRACT_DIR): R
         if (problem) problems.push(`${key}: ${problem}`)
       }
       check('when', pageType.when)
+      check('unless', pageType.unless)
       pageType.sections.forEach((section) => {
         check(`${section.heading}.when`, section.when)
         check(`${section.heading}.unless`, section.unless)

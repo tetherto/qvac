@@ -462,8 +462,8 @@
 /rag/api-reference.md           /rag/api.md                           301
 # @end
 
-# Section rename: /http-server → /cli/http-server
-/http-server/   /cli/http-server/   301
+# Section rename: /http-server → /sdk-tools/http-server
+/http-server/   /sdk-tools/http-server/   301
 
 # RAG migration moved from /resources/ to /rag/ collection
 /resources/rag-migration/    /rag/migration/    301

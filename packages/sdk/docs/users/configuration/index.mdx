@@ -66,7 +66,7 @@ Values marked with `<placeholders>` should be replaced with your actual values.
 
 ## Options
 
-The options of `qvac.config.*`. For more about some of them, see [Plugin system](/sdk/configuration/plugins), [Deadlines](/sdk/runtime/deadlines) and [Assess model fit](/sdk/models/assess-model-fit). The file can also have [`serve`](#serveconfig), with the options of the [HTTP server](/cli/http-server).
+The options of `qvac.config.*`. For more about some of them, see [Plugin system](/sdk/configuration/plugins), [Deadlines](/sdk/runtime/deadlines) and [Assess model fit](/sdk/models/assess-model-fit). The file can also have [`serve`](#serveconfig), with the options of the [HTTP server](/sdk-tools/http-server).
 
 <FromSource entry="config" />
 
@@ -114,7 +114,7 @@ The `serve.models` field is a map of model aliases to model entries. Keys are th
 
 <Callout type="success">
   **Tip:** you can generate or extend `serve.models` interactively with [`qvac sdk
-  configure`](/cli#qvac-sdk-configure) instead of writing entries by hand.
+  configure`](/sdk-tools#qvac-sdk-configure) instead of writing entries by hand.
 </Callout>
 
 | Field     | Description                                                                                                                               | Type      | Required                                               |
@@ -162,7 +162,7 @@ Optional OpenAI-adapter settings. Currently only `audio.speech` is configurable:
 | Field                        | Description                                                                                                                                                                                                                                    | Type                     | Required | Default   |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------- | --------- |
 | `audio.speech.defaultVoice`  | Voice id used by `/v1/audio/speech` when the request omits `voice`. Set to `null` to make `voice` strictly required (otherwise the route returns `400 missing_voice`).                                                                         | `string \| null`         | No       | `"alloy"` |
-| `audio.speech.voices`        | Map from OpenAI `voice` strings to `serve.models` aliases (case-insensitive keys). Lets clients keep using OpenAI voice names while the server routes them to QVAC TTS aliases. See [HTTP server — `POST /v1/audio/speech`](/cli/http-server). | `Record<string, string>` | No       | —         |
+| `audio.speech.voices`        | Map from OpenAI `voice` strings to `serve.models` aliases (case-insensitive keys). Lets clients keep using OpenAI voice names while the server routes them to QVAC TTS aliases. See [HTTP server — `POST /v1/audio/speech`](/sdk-tools/http-server). | `Record<string, string>` | No       | —         |
 | `audio.speech.maxInputChars` | Hard cap on the `input` length (characters) accepted by `/v1/audio/speech`. Set to `null` to disable. Matches OpenAI's documented limit and bounds memory usage since the route buffers the full WAV before responding.                        | `number \| null`         | No       | `4096`    |
 
 Example:

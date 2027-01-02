@@ -215,9 +215,9 @@ export function corpusHeader(
     );
   }
 
-  for (const { cards } of scope.references) {
+  for (const { title, each, cards } of scope.references) {
     lines.push(
-      `- The API reference is not here. It is complete, with one file for each function: ${cards.map(({ name, href }) => `${name} → ${href}`).join(', ')}.`,
+      `- The ${title} is not here. It is complete, with one file for each ${each}: ${cards.map(({ name, href }) => `${name} → ${href}`).join(', ')}.`,
     );
   }
 

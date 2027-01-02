@@ -24,12 +24,14 @@
 // graph, which the MDX config loader resolves outside the Next path aliases.
 import { parseVersionsFile, type VersionsFile } from './versions-file'
 import sdkVersions from '../../versions/sdk.json'
+import sdkToolsVersions from '../../versions/sdk-tools.json'
 import cliVersions from '../../versions/cli.json'
 import ragVersions from '../../versions/rag.json'
 
 /** Every versions file, by file name. */
 const VERSIONS_FILES: Readonly<Record<string, unknown>> = {
   'sdk.json': sdkVersions,
+  'sdk-tools.json': sdkToolsVersions,
   'cli.json': cliVersions,
   'rag.json': ragVersions,
 }
@@ -63,6 +65,8 @@ export interface DocumentedSoftware {
   versions: readonly DocumentedVersion[];
   /** Versions no longer published, whose addresses redirect to the current line. */
   retired?: readonly VersionNumber[];
+  /** The addresses it had before, each one with the versions published there. */
+  former?: readonly { path: string; versions: readonly string[] }[];
 }
 
 /** One versions file parsed and validated, keyed by its file name. */
@@ -93,6 +97,7 @@ export function toDocumentedSoftware(declaration: VersionsFile): DocumentedSoftw
       return { version, folder: current ? `(${version})` : version };
     }),
     retired: declaration.retired as VersionNumber[],
+    ...(declaration.former && { former: declaration.former }),
   };
 }
 

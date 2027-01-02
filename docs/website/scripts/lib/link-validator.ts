@@ -16,11 +16,11 @@ import {
   DOCUMENTED_SOFTWARE,
   getCurrentLine,
   getDocumentedSoftware,
+  versionOfFolder,
 } from "../../src/lib/versions.js";
 import { stripMdxComments } from "../../src/lib/mdx-comments.js";
-import { referencePackages } from "../reference/load.js";
-import { FOLDER } from "../reference/publish.js";
-import { currentAddress } from "../../src/lib/moved-pages.js";
+import { modelsOf, referencePackages } from "../reference/interfaces.js";
+import { currentAddress, formerAddress } from "../../src/lib/moved-pages.js";
 
 const INTERNAL_LINK_PATTERNS = [
   /href="(\/[^"]*?)"/g,
@@ -127,6 +127,10 @@ function resolveLink(
   if (built(linkPath)) return true;
   // A page of another collection can have another address in its current line:
   // the build resolves it (src/lib/remark-line-links.ts).
+  const [folder, line = ""] = sourcePath.split("/");
+  const version = versionOfFolder(line);
+  const now = formerAddress(linkPath, DOCUMENTED_SOFTWARE, built, { collection: folder, version });
+  if (now !== linkPath && built(now)) return true;
   const collection = getDocumentedSoftware(linkPath)?.path.slice(1);
   if (!collection || sourcePath.startsWith(`${collection}/`)) return false;
   return built(currentAddress(linkPath, built).split("#")[0]);
@@ -180,7 +184,9 @@ export async function validateDevelopmentLine(
   const broken: BrokenLink[] = [];
   // The generated pages are not in the folder: the build of the website, which
   // has them, checks the links to them.
-  const generated = referencePackages().some(({ name }) => name === path.basename(slug));
+  const generated = referencePackages()
+    .filter(({ name }) => name === path.basename(slug))
+    .flatMap((item) => modelsOf(item).map((model) => model.interface));
 
   for (const file of files) {
     const content = await fs.readFile(file, "utf-8");
@@ -196,7 +202,7 @@ export async function validateDevelopmentLine(
       // software's path the published path carries is dropped here.
       const resolved =
         own && !named
-          ? (generated && rest[0] === FOLDER) || hasPage(lineIndex, rest.join("/"))
+          ? generated.includes(rest[0]) || hasPage(lineIndex, rest.join("/"))
           : // Prefixed with the collection so the reader counts as outside
             // every other one, which is how a cross-collection link resolves.
             resolveLink(linkPath, `${slug}/${source}`, docsIndex);

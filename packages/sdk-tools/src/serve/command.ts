@@ -34,7 +34,7 @@ export function registerServeCommand(program: Command): void {
   const serveCmd = program
     .command('serve')
     .description('Start an API server backed by QVAC')
-    .option('--no-default', `Do not mount the ${DEFAULT_EXTENSION} surface`)
+    .option('--no-default', 'Do not mount the QVAC surface')
 
   for (const extension of optionalExtensions()) {
     serveCmd.option(`--${extension.name}`, `Mount the ${extension.description}`)
@@ -94,8 +94,16 @@ function addServeOptions(command: Command): Command {
       '--hf-token-file <path>',
       'Read the Hugging Face access token for gated and private repositories from a file (default: the HF_TOKEN environment variable)'
     )
-    .option('--cors', 'Validate that explicit trusted CORS origins are configured')
-    .option('--cors-origin <origin>', 'Trusted CORS origin (repeatable)', collect, [])
+    .option(
+      '--cors',
+      'Fail unless --cors-origin or serve.cors.origins supplies an explicit origin; does not enable CORS by itself'
+    )
+    .option(
+      '--cors-origin <origin>',
+      'Trust an exact HTTP(S), extension or webview origin; no wildcard (repeatable)',
+      collect,
+      []
+    )
     .option(
       '--allowed-host <host>',
       'Accept this Host header besides loopback, IP addresses and the bind host; .example.com covers subdomains (repeatable)',
@@ -105,7 +113,7 @@ function addServeOptions(command: Command): Command {
     .option('--allow-any-host', 'Accept any Host header (turns off DNS-rebinding protection)')
     .option(
       '--enable-admin',
-      'Allow the admin endpoints (runtime suspend/resume, fine-tuning jobs); off by default, needs an API key off loopback'
+      'Allow the admin endpoints (runtime suspend/resume, plugin invoke, fine-tuning jobs); off by default, needs an API key off loopback'
     )
     .option(
       '--public-base-url <url>',
@@ -127,7 +135,7 @@ function addServeOptions(command: Command): Command {
     )
     .option(
       '--ready-fd <fd>',
-      'Write the bound port to this inherited descriptor once listening (for supervisors using --port 0)'
+      'Write QVAC_SERVE_READY with the bound port and the process id, as JSON, to this inherited descriptor once listening (for supervisors using --port 0)'
     )
     .option('-v, --verbose', 'Detailed output')
 }

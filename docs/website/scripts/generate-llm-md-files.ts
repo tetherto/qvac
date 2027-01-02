@@ -102,7 +102,7 @@ export async function writeCards(
 ): Promise<number> {
   let written = 0;
   const below = async (dir: string) => (await fs.readdir(dir, { recursive: true }).catch(() => [])) as string[];
-  for (const about of (await below(lines)).filter((file) => file.endsWith(path.join(".reference", "reference.json")))) {
+  for (const about of (await below(lines)).filter((file) => path.basename(file) === "reference.json" && path.basename(path.dirname(path.dirname(file))) === ".reference")) {
     const dir = path.dirname(path.join(lines, about));
     const { base } = JSON.parse(await fs.readFile(path.join(dir, "reference.json"), "utf-8")) as { base: string };
     // A snapshot can stay after its line is no longer published.

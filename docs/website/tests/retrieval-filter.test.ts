@@ -26,15 +26,15 @@ import {
 const SDK = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/sdk',
 )!;
-const CLI = documentedSoftwareOfKind('product').find(
-  (software) => software.path === '/cli',
+const TOOLS = documentedSoftwareOfKind('product').find(
+  (software) => software.path === '/sdk-tools',
 )!;
 
 const SDK_CURRENT = versionOfFolder(getCurrentLine(SDK)!.folder);
 const SDK_OLDER = SDK.versions.find(
   (version) => version.version !== SDK_CURRENT,
 )!.version;
-const CLI_CURRENT = versionOfFolder(getCurrentLine(CLI)!.folder);
+const TOOLS_CURRENT = versionOfFolder(getCurrentLine(TOOLS)!.folder);
 const RAG = documentedSoftwareOfKind('product').find(
   (software) => software.path === '/rag',
 )!;
@@ -96,8 +96,8 @@ describe('allowedLines', () => {
   it('takes the current line of every other versioned collection', () => {
     const allowed = allowedLines(`/sdk/${SDK_OLDER}/quickstart`);
     expect(allowed).toContainEqual({
-      collection: 'CLI',
-      line: CLI_CURRENT,
+      collection: 'SDK tools',
+      line: TOOLS_CURRENT,
       current: true,
     });
     expect(allowed).toContainEqual({
@@ -123,7 +123,7 @@ describe('allowedLines', () => {
       '/sdk',
       `/sdk/${SDK_OLDER}`,
       `/sdk/${SDK_OLDER}/reference/api`,
-      '/cli/http-server',
+      '/sdk-tools/http-server',
       '/resources/docs-for-ai-agents',
     ]) {
       const collections = allowedLines(pathname).map((entry) => entry.collection);
@@ -156,7 +156,7 @@ describe('readerScope', () => {
   });
 
   it('names only scopes the site publishes', () => {
-    for (const pathname of ['/', '/sdk', `/sdk/${SDK_OLDER}`, '/cli/http-server', '/rag']) {
+    for (const pathname of ['/', '/sdk', `/sdk/${SDK_OLDER}`, '/sdk-tools/http-server', '/rag']) {
       expect(allScopes()).toContain(readerScope(pathname));
     }
   });
@@ -172,8 +172,8 @@ describe('pageScopes', () => {
     const scopes = pageScopes('/sdk/quickstart');
     expect(scopes).toContain(SITE_SCOPE);
     expect(scopes).toContain(lineScope('SDK', SDK_CURRENT));
-    for (const version of CLI.versions) {
-      expect(scopes).toContain(lineScope('CLI', version.version));
+    for (const version of TOOLS.versions) {
+      expect(scopes).toContain(lineScope('SDK tools', version.version));
     }
     for (const version of RAG.versions) {
       expect(scopes).toContain(lineScope('RAG', version.version));

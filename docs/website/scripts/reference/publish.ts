@@ -1,38 +1,17 @@
 /**
- * Writes the reference of a line where the website reads it: a page for each
- * function in the folder of the line, and its data and its cards beside the
- * snapshot of the line. All of it is ignored by git.
+ * The files of an API reference: a page for each function, the lists and the
+ * index. `files.ts` writes them where the website reads them.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import type { GeneratedReference } from '../../src/lib/generated-reference'
 import type { ReferenceView, ViewLink } from '../../src/lib/reference-view'
 import type { Reference } from './build'
 import type { Link, PageDoc } from './doc'
+import type { ReferenceFiles, ReferencePage } from './files'
 import { catalogueText, listsOf } from './indexes'
 import { LANGUAGES } from './languages'
 import { CONSTANTS, ERRORS, MODELS, TYPES } from './places'
+import { reportText } from './report'
 import { listView, viewOf } from './view'
-
-/** The folder of the reference in a line, which is also its address. */
-export const FOLDER = 'api'
-/** Where the data and the cards are, in the snapshot of a line. */
-export const DATA = '.reference'
-
-interface Target {
-  /** The folder of the line under `content/docs`. */
-  pages: string
-  /** The snapshot of the line. */
-  snapshot: string
-  website: string
-  /** The name of the page type in the contract. */
-  pageType: string
-}
-
-const write = (file: string, text: string) => {
-  mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, text)
-}
 
 /** From the address of a card to the one of its page. */
 function pageLinks(reference: Reference): (link: Link) => ViewLink {
@@ -52,25 +31,11 @@ function pageLinks(reference: Reference): (link: Link) => ViewLink {
   }
 }
 
-export function publish(reference: Reference, target: Target): { pages: number; cards: number } {
-  const dir = path.join(target.pages, FOLDER)
-  const data = path.join(target.snapshot, DATA)
-  for (const old of [dir, data]) rmSync(old, { recursive: true, force: true })
+export function apiFiles(reference: Reference): ReferenceFiles {
   const links = pageLinks(reference)
   const label = (client: string) => LANGUAGES[client].label
-  let pages = 0
-
-  const page = (slug: string, front: Record<string, unknown>, view: ReferenceView) => {
-    const file = path.join(data, 'pages', `${slug}.json`)
-    write(file, JSON.stringify(view))
-    const fields = { ...front, pageType: target.pageType, reference: path.relative(target.website, path.join(data, 'cards', `${slug}.md`)) }
-    // A value of JSON is a value of YAML.
-    write(
-      path.join(dir, `${slug}.mdx`),
-      `---\n${Object.entries(fields).filter(([, value]) => value !== undefined).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join('\n')}\n---\n\n<Reference data=${JSON.stringify(path.relative(target.website, file))} />\n`,
-    )
-    pages++
-  }
+  const pages: ReferencePage[] = []
+  const page = (slug: string, front: Record<string, unknown>, view: ReferenceView) => void pages.push({ slug, front, view })
 
   for (const item of reference.pages) {
     const row = reference.index.find(({ slug }) => slug === item.slug)
@@ -113,9 +78,11 @@ export function publish(reference: Reference, target: Target): { pages: number; 
         ...(row.deprecated !== undefined && { deprecated: row.deprecated }),
       }))
   const several = reference.clients.length > 1
-  const about: GeneratedReference = {
+  const about: ReferenceFiles['about'] = {
     base: reference.base,
+    title: 'API reference',
     sentence,
+    each: 'function',
     cards: several ? reference.clients.map((client) => ({ name: label(client), href: `${reference.base}/${LANGUAGES[client].slug}.md` })) : [{ name: label(reference.clients[0]), href: `${reference.base}.md` }],
   }
   page(
@@ -134,13 +101,11 @@ export function publish(reference: Reference, target: Target): { pages: number; 
   const lists = listsOf(reference).map(({ slug }) => slug)
   const title = (slug: string) => (reference.pages.find((item) => item.slug === slug)?.title ?? slug).toLowerCase()
   const entries = [...new Set(reference.pages.map(({ slug }) => slug.split('/')[0]))].sort((a, b) => (title(a) < title(b) ? -1 : 1))
-  write(path.join(dir, 'meta.json'), `${JSON.stringify({ title: 'API', icon: 'BookA', defaultOpen: false, pages: [...lists, ...entries] }, null, 2)}\n`)
+  const folders: ReferenceFiles['folders'] = new Map([['', { title: 'API', icon: 'BookA', defaultOpen: false, pages: [...lists, ...entries] }]])
   for (const folder of new Set(reference.pages.filter(({ kind }) => kind === 'part').map(({ slug }) => path.dirname(slug)))) {
     const own = reference.pages.find(({ slug }) => path.dirname(slug) === folder)
-    write(path.join(dir, folder, 'meta.json'), `${JSON.stringify({ title: own?.title.split(': ')[0], defaultOpen: false }, null, 2)}\n`)
+    folders.set(folder, { title: own?.title.split(': ')[0], defaultOpen: false })
   }
 
-  for (const [file, content] of reference.cards) write(path.join(data, 'cards', `${file}.md`), content)
-  write(path.join(data, 'reference.json'), `${JSON.stringify(about, null, 2)}\n`)
-  return { pages, cards: reference.cards.size }
+  return { about, pages, folders, cards: reference.cards, report: (limit) => reportText(reference, limit) }
 }

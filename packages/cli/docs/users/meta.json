@@ -1,0 +1,8 @@
+{
+  "title": "CLI",
+  "description": "The qvac command, which runs the SDK tools",
+  "root": true,
+  "pages": [
+    "index"
+  ]
+}

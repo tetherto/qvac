@@ -79,13 +79,13 @@ any system compatible with the OpenAI REST API can point to
 This is what makes QVAC usable as a local model provider: any tool that already speaks that API can point at it and run against models on your own machine, with no code change.
 
 <Cards>
-  <Card href="/cli/http-server" title="HTTP server">
+  <Card href="/sdk-tools/http-server" title="HTTP server">
     Run a local HTTP server that exposes an OpenAI-compatible API.
   </Card>
-  <Card href="/cli/http-server/connection" title="Connect AI tools to QVAC">
+  <Card href="/sdk-tools/http-server/connection" title="Connect AI tools to QVAC">
     Use the HTTP server as a local model provider for AI tools that support OpenAI-compatible API.
   </Card>
-  <Card href="/cli/http-server/integration" title="Integrate with the OpenAI-compatible server">
+  <Card href="/sdk-tools/http-server/integration" title="Integrate with the OpenAI-compatible server">
     Use the npm package @qvac/ai-sdk-provider to create a client for the HTTP server.
   </Card>
 </Cards>
@@ -112,7 +112,7 @@ See [`qvac sdk doctor`](#qvac-sdk-doctor) for every check, the exit codes, and t
 
 ## Model fit check
 
-The `qvac sdk fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/cli/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
+The `qvac sdk fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/sdk-tools/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
 
 ```bash
 qvac sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
@@ -135,28 +135,13 @@ qvac sdk storage remove-partials
 
 ## Reference
 
-Run `qvac sdk --help` to see all available commands and `qvac sdk <command> --help` for command-specific options. Each command takes the same options as `qvac-sdk <command>`.
+The [CLI reference](/sdk-tools/cli) has every command and option. Run `qvac sdk --help` to see all available commands and `qvac sdk <command> --help` for command-specific options. Each command takes the same options as `qvac-sdk <command>`.
 
 ### `qvac sdk bundle`
 
 Generate a tree-shaken Bare worker bundle with selected plugins. `qvac sdk bundle sdk` does the same.
 
-| Option | Description |
-| --- | --- |
-| `-c, --config <path>` | Config file path (default: auto-detect `qvac.config.*`) |
-| `--sdk-path <path>` | Path to SDK package (default: auto-detect in node_modules) |
-| `--target <target>` | Where the worker runs: `bare-sidecar` (Node.js, Electron; default), `react-native` (Expo) or `pear-runtime` (Pear) |
-| `--language <language>` | Language of the app that starts the worker: `javascript` (default) or `python` |
-| `--host <host>` | Host to bundle for (repeatable). Defaults to this machine, or every phone host for `react-native` |
-| `--defer <module>` | Defer a module (repeatable) |
-| `--plugin <specifier>` | Plugin to bundle, named as in `plugins` of `qvac.config.*`, whose list the flags replace (repeatable) |
-| `--other-worker <name>=<bundle>` | Bundle of another Bare worker of the app (repeatable). The bundle fails with `NATIVE_DEPENDENCY_CONFLICT` when that worker and the SDK worker ship a native library under one name with different contents |
-| `--other-worker-root <name>=<folder>` | Folder that worker was bundled from, when it is not the project root (repeatable). Without it, a worker whose packages are not installed under the project root fails with `WorkerPackagesNotFoundError` |
-| `--ios-engine <engine>` | Engine the worker runs with on iOS, for `--target react-native`: `javascriptcore` (default) or `v8`. With `v8` the app must carry the `com.apple.developer.kernel.extended-virtual-addressing` entitlement, which free Apple developer accounts cannot sign with |
-| `--no-install` | Do not install missing addon platform packages for phone hosts |
-| `-q, --quiet` | Minimal output |
-| `-v, --verbose` | Detailed output |
-| `--offline` | Skip GitHub and npm registry lookups in the `engines.bare` check |
+For every option, see [`qvac sdk bundle`](/sdk-tools/cli/bundle).
 
 The bundle is written to `qvac/worker/`, with the worker entry at `qvac/worker.entry.mjs`. A bundle that fails leaves the previous `qvac/worker/` in place. Run the command again after upgrading `@qvac/sdk`; a Node.js app warns at startup when its bundle comes from another SDK version.
 
@@ -165,25 +150,7 @@ The bundle is written to `qvac/worker/`, with the worker entry at `qvac/worker.e
 Start the HTTP server. `qvac sdk serve openai` is a deprecated alias for
 `qvac sdk serve --openai --no-default`.
 
-| Option | Description |
-| --- | --- |
-| `--openai` | Mount the OpenAI-compatible REST API |
-| `--no-default` | Do not mount the QVAC surface |
-| `-c, --config <path>` | Config file path (default: auto-detect `qvac.config.*`) |
-| `-p, --port <number>` | Port to listen on (default: `11435`) |
-| `-H, --host <address>` | Host to bind to (default: `127.0.0.1`) |
-| `--model <alias>` | Model alias to preload (repeatable, must be in config) |
-| `--api-key <key>` | Require Bearer token authentication |
-| `--api-key-file <path>` | Read the Bearer token from a file instead of argv |
-| `--allow-unauthenticated` | Permit binding to a non-loopback host without a key |
-| `--hf-token-file <path>` | Read the Hugging Face access token for gated and private repositories from a file (default: the `HF_TOKEN` environment variable) |
-| `--cors` | Compatibility validation switch; fails unless `--cors-origin` or `serve.cors.origins` supplies an explicit origin |
-| `--cors-origin <origin>` | Trust an exact HTTP(S), extension or webview origin (repeatable; wildcard is not allowed) |
-| `--allowed-host <host>` | Accept this `Host` header besides loopback names, IP addresses and the bind host; `.example.com` also covers subdomains (repeatable) |
-| `--allow-any-host` | Accept any `Host` header, turning off DNS-rebinding protection |
-| `--public-base-url <url>` | Externally reachable origin (required for image `response_format=url`) |
-| `--docs` | Mount the Swagger UI at `/docs`. Off by default; adds same-port loopback origins to CORS, so it requires a fixed `--port`. |
-| `-v, --verbose` | Detailed output |
+For every option, see [`qvac sdk serve`](/sdk-tools/cli/serve).
 
 A non-loopback `--host` requires `--api-key` or `--api-key-file`; the server refuses to start otherwise. Use `--allow-unauthenticated` to override that and start with a warning instead.
 
@@ -214,13 +181,7 @@ qvac sdk configure --modality chat --modality image
 qvac sdk configure --modality decision
 ```
 
-| Option | Description |
-| --- | --- |
-| `-c, --config <path>` | Config file to write (default: `./qvac.config.json`). JSON only. |
-| `-y, --yes` | Non-interactive: write a sensible default starter (chat + transcription). |
-| `--modality <name>` | Non-interactive: add a modality, repeatable. `chat` / `embedding` / `transcription` / `speech` / `image` / `decision`. |
-| `--force` | Re-add a model that is already configured (overwrites its existing entry in place). |
-| `-q, --quiet` | Suppress output. |
+For every option, see [`qvac sdk configure`](/sdk-tools/cli/configure).
 
 The picker includes MOSS-SoundEffect and MOSS-Speech starters. MOSS-SoundEffect uses the model source URL with `ttsEngine: "moss-sfx"`; MOSS-Speech includes its codec source. Their conversation and sound-effect controls are available through the [SDK Text-to-Speech API](/sdk/ai-capabilities/text-to-speech); the OpenAI speech endpoint does not represent those controls.
 
@@ -228,18 +189,15 @@ The Qwen3-TTS starter names the 1.7B Base talker and its projector (`qwen3TtsCod
 
 Single-artifact modalities, including chat, embedding, transcription, image, and decision, are runnable as written. Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder. Set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for non-TTY use `--yes` / `--modality`.
 
-The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac sdk serve --openai` and use the [Decisions endpoint](/cli/http-server#decisions) to answer predicate, choice, and score questions about text.
+The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac sdk serve --openai` and use the [Decisions endpoint](/sdk-tools/http-server#decisions) to answer predicate, choice, and score questions about text.
 
-See [HTTP server — Configuration](/cli/http-server#configuration) for the shape of the `serve.models` entries this command writes.
+See [HTTP server — Configuration](/sdk-tools/http-server#configuration) for the shape of the `serve.models` entries this command writes.
 
 ### `qvac sdk openai spec`
 
 Emit the OpenAPI 3.1.0 spec for the OpenAI-compatible HTTP server to stdout or a file, without starting the server. Useful for piping into offline doc generators (Redocly, Widdershins, etc.) or wiring API clients.
 
-| Option | Description |
-| --- | --- |
-| `--yaml` | Emit YAML instead of JSON (default: JSON). |
-| `-o, --output <path>` | Write the spec to a file instead of stdout. |
+For every option, see [`qvac sdk openai spec`](/sdk-tools/cli/openai#spec).
 
 Examples:
 
@@ -254,13 +212,7 @@ qvac sdk openai spec --yaml -o spec.yaml   # write YAML to file
 
 Run a preflight check of host system requirements.
 
-| Option | Description |
-| --- | --- |
-| `--deep` | Start the installed SDK worker and verify its heartbeat. |
-| `--json` | Emit a machine-readable `DoctorReport` JSON. |
-| `-q, --quiet` | Set the exit code only; suppress human-readable output. |
-| `-v, --verbose` | Print each check's details, including bounded worker stdout/stderr when the deep check fails. |
-| `--offline` | Skip GitHub and npm registry lookups in the `engines.bare` check. |
+For every option, see [`qvac sdk doctor`](/sdk-tools/cli/doctor).
 
 Run `qvac sdk doctor --deep` from a project where `@qvac/sdk` is installed to check
 worker startup without loading a model. The probe is bounded to 75 seconds and
@@ -364,12 +316,7 @@ qvac sdk fit [options] [models...]
 
 Each model is an SDK model constant name, such as `QWEN3_8B_INST_Q4_K_M`, or a `serve.models` alias from the config file. A model already downloaded is judged against its own files; any other against the registry's weightless description of it.
 
-| Option | Description |
-| --- | --- |
-| `--set <[target:]key=value>` | Config to judge with, for one model or model type, or for every model without a target (repeatable) |
-| `--catalog` | Judge every SDK model on its own, and list the models with no verdict apart, each with its reason |
-| `--json` | Output the answer as JSON, in the shape the `models/fit` route returns |
-| `-c, --config <path>` | Config file with `serve.models` aliases (default: auto-detect `qvac.config.*`) |
+For every option, see [`qvac sdk fit`](/sdk-tools/cli/fit).
 
 A `--set` target is a model, or a model type such as `llamacpp-completion` for every model of that type. A model's own setting wins over its type's, and its type's over one for every model. A dotted key nests (`contextParams.useGpu=false`). A value is read as JSON when it parses and as a string otherwise. A companion source, such as `projectionModelSrc`, names an SDK model constant.
 

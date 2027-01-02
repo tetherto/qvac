@@ -33,6 +33,7 @@
     "docs/website/content/docs/",
     "packages/sdk/docs/users/",
     "packages/sdk-tools/docs/users/",
+    "packages/cli/docs/users/",
     "packages/rag/docs/users/"
   ]
 }

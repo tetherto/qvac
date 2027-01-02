@@ -9,10 +9,18 @@
  * `public/_redirects` has the same addresses, for the links from outside.
  * An entry goes away when no published line has the old page.
  */
-const MOVED: readonly { from: string; to: string }[] = [
+const MOVED: readonly { from: string; to: string; anchor?: string }[] = [
   { from: '/sdk/reference/api', to: '/sdk/api' },
   { from: '/rag/api-reference', to: '/rag/api' },
+  // The commands were in the main page, each one with this before its name.
+  { from: '/sdk-tools', to: '/sdk-tools/cli', anchor: 'qvac-sdk-' },
 ]
+
+/** What a link needs to know about a collection that changed its address. */
+interface Collection {
+  path: string
+  former?: readonly { path: string; versions: readonly string[] }[]
+}
 
 const inside = (pathname: string, page: string) => pathname === page || pathname.startsWith(`${page}/`)
 
@@ -25,11 +33,38 @@ const inside = (pathname: string, page: string) => pathname === page || pathname
 export function currentAddress(url: string, hasPage: (pathname: string) => boolean): string {
   const [, pathname, suffix] = /^([^#?]*)(.*)$/s.exec(url) as unknown as [string, string, string]
   const clean = pathname.replace(/\/$/, '')
-  for (const { from, to } of MOVED) {
+  for (const { from, to, anchor = '' } of MOVED) {
     if (clean === from && !hasPage(from) && hasPage(to)) return `${to}${suffix}`
     if (inside(clean, to) && !hasPage(to) && hasPage(from)) {
       const symbol = clean.slice(to.length + 1).replaceAll('-', '')
-      return symbol && !symbol.includes('/') ? `${from}#${symbol}` : from
+      return symbol && !symbol.includes('/') ? `${from}#${anchor}${symbol}` : from
+    }
+  }
+  return url
+}
+
+/**
+ * The address that a page has after its collection changed its own.
+ *
+ * A published line keeps the links that it was written with. A page of the
+ * collection that left means its own pages. Any other page means them too,
+ * unless the collection that took the address has the page.
+ */
+export function formerAddress(
+  url: string,
+  collections: readonly Collection[],
+  hasPage: (pathname: string) => boolean,
+  from: { collection: string; version: string } | null,
+): string {
+  const [, pathname, suffix] = /^([^#?]*)(.*)$/s.exec(url) as unknown as [string, string, string]
+  const clean = pathname.replace(/\/$/, '')
+  for (const { path: now, former = [] } of collections) {
+    for (const { path: old, versions } of former) {
+      if (!inside(clean, old)) continue
+      // A page of the collection that is at the address now links to itself.
+      if (from?.collection === old.slice(1)) return url
+      const own = from?.collection === now.slice(1) && versions.includes(from.version)
+      return own || !hasPage(clean) ? `${now}${clean.slice(old.length)}${suffix}` : url
     }
   }
   return url

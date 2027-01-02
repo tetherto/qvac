@@ -45,6 +45,25 @@ fields:
     required: true
     when: { package: present }
 
+  forwards:
+    description: >
+      The commands of the package that only run the ones of another package. That
+      package has the reference of them, so this one needs none.
+    type: objects
+    required: false
+    when: { interfaces: cli }
+    fields:
+      package:
+        description: The published name of the package that has the commands.
+        type: text
+        required: true
+      command:
+        description: >
+          The words that a person types before a command of that package, e.g.
+          `qvac sdk`. The reference shows its commands in this form.
+        type: text
+        required: true
+
   inference:
     description: The user of the package chooses an AI model to run.
     type: boolean
@@ -94,6 +113,23 @@ fields:
     type: list
     required: false
     when: { package: present }
+
+  former:
+    description: >
+      The addresses that the collection had before. Each one redirects to the
+      same page here, even when another collection has that address now.
+    type: objects
+    required: false
+    when: { package: present }
+    fields:
+      path:
+        description: The old address, e.g. /cli.
+        type: text
+        required: true
+      versions:
+        description: The versions that were published there.
+        type: list
+        required: true
 
   surface:
     description: >

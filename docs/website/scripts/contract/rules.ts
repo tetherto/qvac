@@ -128,11 +128,13 @@ function requiredPages({ contract, collection, pages }: Input): Found[] {
 
 function allowedPages({ collection, pages }: Input): Found[] {
   return pages.flatMap((page) => {
-    if (!page.type?.when || applies(page.type, collection)) return []
+    if (!page.type || applies(page.type, collection)) return []
+    const { when, unless } = page.type
+    const reason = when && !holds(when, collection.values) ? `only for a collection with ${describe(when)}` : `not for a collection with ${describe(unless ?? {})}`
     return {
       file: page.file,
       line: page.lineOf(TYPE_FIELD),
-      message: `A page of type ${quote(page.typeName ?? '')} is only for a collection with ${describe(page.type.when)}.`,
+      message: `A page of type ${quote(page.typeName ?? '')} is ${reason}.`,
     }
   })
 }
@@ -292,11 +294,14 @@ function sectionSizes({ pages, value }: Input): Found[] {
 function coveredInterfaces({ contract, collection }: Input): Found[] {
   const list = (field: string) => (collection.values[field] ?? []) as unknown[]
   const entries = list('surface') as Record<string, unknown>[]
+  // The reference that the collection does not have needs no code.
+  const excused = (name: string, value: unknown) =>
+    [...contract.pageTypes.values()].some(({ when, unless }) => when?.[name] === value && unless && holds(unless, collection.values))
   return Object.entries(contract.collection.fields.surface.fields ?? {}).flatMap(([field, { 'values-from': from }]) =>
     from === undefined
       ? []
       : list(from.replace(/^collection\./, ''))
-          .filter((value) => !entries.some((entry) => entry[field] === value))
+          .filter((value) => !entries.some((entry) => entry[field] === value) && !excused(from.replace(/^collection\./, ''), value))
           .map((value) => ({
             file: collection.file,
             line: 1,

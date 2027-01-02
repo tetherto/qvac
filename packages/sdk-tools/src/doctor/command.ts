@@ -8,7 +8,10 @@ export function registerDoctorCommand(program: Command): void {
     .option('--deep', 'Start the installed SDK worker and verify its heartbeat')
     .option('--json', 'Output the report as JSON')
     .option('-q, --quiet', 'Suppress human-readable output (only set exit code)')
-    .option('-v, --verbose', 'Detailed output')
+    .option(
+      '-v, --verbose',
+      "Print each check's details, and the worker output when the deep check fails"
+    )
     .option('--offline', 'Skip GitHub and npm registry lookups in the engines.bare check')
     .action(
       async (options: {
