@@ -7,6 +7,7 @@ import type { Logger } from '@/logger'
 import { findConfigFile, loadConfig } from '@/config'
 import { workerAppName } from '@/serve/lib/worker-app-name'
 import { parseServeConfig, unknownServeKeys } from '@/serve/core/config'
+import type { ServeOptions } from '@/serve/options'
 import { setHuggingFaceToken } from '@qvac/sdk'
 import { resolveServeApiKey } from '@/serve/core/api-key'
 import { hfTokenBeforeLoad, resolveServeHfToken } from '@/serve/core/hf-token'
@@ -88,7 +89,7 @@ async function buildServerParts(
 
   const configPath = findConfigFile(options.projectRoot, options.config)
   const rawConfig = configPath ? ((await loadConfig(configPath)) as Record<string, unknown>) : {}
-  const typedConfig = rawConfig as Parameters<typeof parseServeConfig>[0]
+  const typedConfig = rawConfig as { serve?: ServeOptions & Record<string, unknown> }
   // The SDK worker takes its config's appName first; the KV cache sweeper follows it.
   const appName = await workerAppName(rawConfig)
   if (appName !== undefined) process.env['QVAC_APP_NAME'] = appName

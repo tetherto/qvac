@@ -6,23 +6,71 @@ import { endpointCategoryFor } from '@/serve/core/config/endpoint-category'
 import { loadModelConstants } from '@/serve/core/config/constants'
 import { resolveNestedModelSrcConstants } from '@/serve/core/config/nested-model-src'
 
+/** A model of the SDK, by the name of its constant. */
 export interface ConstantModelEntry {
+  /** The name of the model constant, such as `QWEN3_600M_INST_Q4`. */
   model: string
+  /** The type of model, when it is not the one of the constant. */
   type?: string
+  /**
+   * Whether it is the default model of its endpoint category. A vector store that
+   * names no model uses the default embedding model.
+   * @default false
+   */
   default?: boolean
+  /**
+   * Whether the model loads when the server starts. Otherwise, it loads with the
+   * first request that names it.
+   * @default true
+   */
   preload?: boolean
+  /**
+   * What the check of memory does to a load that is not projected to fit: `log`,
+   * `refuse` or `off`. Without it, the `modelFitPolicy` of the configuration.
+   */
   modelFitPolicy?: string
+  /**
+   * An HTTP URL or a local file to load from when the registry cannot be
+   * reached. Only for a model of the catalog in one file.
+   */
   fallbackSrc?: string
+  /** The options of the model, as `modelConfig` of `loadModel()`. */
   config?: Record<string, unknown>
 }
 
+/** A model from any source. */
 export interface ExplicitModelEntry {
+  /** The URL or the path of the model. The server does not start without it. */
   src?: string
+  /**
+   * The type of model, as `modelType` of `loadModel()`. Two more exist only
+   * here: `whispercpp-audio-translation`, which translates audio to English, and
+   * `sdcpp-video`, which generates video.
+   */
   type: string
+  /**
+   * Whether it is the default model of its endpoint category. A vector store that
+   * names no model uses the default embedding model.
+   * @default false
+   */
   default?: boolean
+  /**
+   * Whether the model loads when the server starts. Otherwise, it loads with the
+   * first request that names it.
+   * @default false
+   */
   preload?: boolean
+  /**
+   * What the check of memory does to a load that is not projected to fit: `log`,
+   * `refuse` or `off`. Without it, the `modelFitPolicy` of the configuration.
+   */
   modelFitPolicy?: string
+  /**
+   * An HTTP URL or a local file to load from when the registry cannot be
+   * reached. Only for a model of the catalog in one file.
+   */
   fallbackSrc?: string
+  /** The options of the model, as `modelConfig` of `loadModel()`. */
   config?: Record<string, unknown>
 }
 

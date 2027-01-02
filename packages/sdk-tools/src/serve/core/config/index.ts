@@ -1,30 +1,23 @@
 import type { LoadConfig, ServeConfig, ServeExtensionConfig } from '@/serve/core/config/types'
 import { resolveDefaults, resolveServeModels, type RawModelEntry } from '@/serve/core/config/models'
+import type { CoreServeOptions, CorsOptions, LoadOptions } from '@/serve/core/config/options'
 import type { ServeExtension } from '@/serve/core/extensions'
 import { normalizeCorsOrigin } from '@/serve/core/cors'
 import { normalizeAllowedHost } from '@/serve/core/host-check'
 
+/** The names of some options, with values that nothing checked yet. */
+type Unchecked<T> = { [K in keyof T]?: unknown }
+
 interface RawServeConfig {
   cacheDirectory?: unknown
-  serve?: {
+  serve?: Unchecked<CoreServeOptions> & {
     models?: Record<string, RawModelEntry>
     publicBaseUrl?: string
-    cors?: {
-      origins?: unknown
-    }
-    allowedHosts?: unknown
-    enableAdmin?: unknown
-    load?: RawLoadConfig
+    cors?: Unchecked<CorsOptions>
+    load?: Unchecked<LoadOptions>
     /** `serve.<extension>` blocks; each extension parses its own. */
     [extension: string]: unknown
   }
-}
-
-interface RawLoadConfig {
-  lazy?: unknown
-  concurrency?: unknown
-  timeoutMs?: unknown
-  cancelOnDisconnect?: unknown
 }
 
 interface CLIServeOptions {
@@ -75,14 +68,21 @@ export function parseServeConfig(
   }
 }
 
-const CORE_SERVE_KEYS = ['models', 'publicBaseUrl', 'cors', 'allowedHosts', 'enableAdmin', 'load']
+const CORE_SERVE_KEYS: readonly (keyof CoreServeOptions)[] = [
+  'models',
+  'publicBaseUrl',
+  'cors',
+  'allowedHosts',
+  'enableAdmin',
+  'load'
+]
 
 /** `serve.*` keys that belong to neither core nor a registered extension. */
 export function unknownServeKeys(
   rawConfig: RawServeConfig,
   extensions: readonly ServeExtension[]
 ): string[] {
-  const known = new Set([...CORE_SERVE_KEYS, ...extensions.map((e) => e.name)])
+  const known = new Set<string>([...CORE_SERVE_KEYS, ...extensions.map((e) => e.name)])
   return Object.keys(rawConfig.serve ?? {}).filter((key) => !known.has(key))
 }
 
@@ -102,7 +102,10 @@ function parseExtensionConfigs(
 
 const DEFAULT_LOAD_CONCURRENCY = 1
 
-function parseLoadConfig(raw: RawLoadConfig | undefined, cli: CLIServeOptions): LoadConfig {
+function parseLoadConfig(
+  raw: Unchecked<LoadOptions> | undefined,
+  cli: CLIServeOptions
+): LoadConfig {
   const lazy = cli.lazyLoad ?? asBoolean(raw?.lazy, 'serve.load.lazy') ?? true
   const cancelOnDisconnect =
     cli.cancelLoadOnDisconnect ??
