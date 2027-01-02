@@ -8,7 +8,7 @@ import { test } from 'node:test'
 
 import { createQvac } from '@qvac/ai-sdk-provider'
 
-import { startManagedServeHost } from '../src/host-runtime.ts'
+import { startManagedServeHost, type RunningManagedServeHost } from '../src/host-runtime.ts'
 import { managedServeOptions, type ManagedServeHostConfig } from '../src/managed-serve-config.ts'
 import type { HostListening } from '../src/managed-serve-handshake.ts'
 import { makeFakeServe } from './helpers/fake-serve.ts'
@@ -40,7 +40,7 @@ async function stopServe(pid: number | undefined): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 200))
 }
 
-test('the host recovers from a serve crash without trusting a squatter', { skip }, async () => {
+test('the host recovers from a serve crash without trusting a squatter', { skip }, async (t) => {
   await withFakeHome(async () => {
     const fake = await makeFakeServe()
     const config: ManagedServeHostConfig = {
@@ -60,35 +60,10 @@ test('the host recovers from a serve crash without trusting a squatter', { skip 
     const serves: { port: number; pid: number }[] = []
     let servePid: (() => number) | undefined
     let listening: HostListening | undefined
-    const host = await startManagedServeHost({
-      config,
-      logger: { log: () => {}, trace: () => {}, error: () => {} },
-      emitHandshake: (payload) => {
-        listening = payload
-      },
-      startManagedServe: async () => {
-        const managed = await createQvac({
-          ...managedServeOptions(config),
-          closeOnParentExit: false
-        })
-        servePid = () => managed.pid
-        serves.push({ port: managed.port, pid: managed.pid })
-        return managed
-      }
-    })
-    async function chat(content: string): Promise<{ status: number; body: string }> {
-      assert.ok(listening)
-      const res = await fetch(`${listening.baseURL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${listening.proxyToken}`,
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify({ messages: [{ role: 'user', content }] })
-      })
-      return { status: res.status, body: await res.text() }
-    }
-
+    // The npm-source run installs the published provider, which may predate
+    // `ManagedQvacProvider.fetch`; the host refuses it, so there is nothing to test.
+    let outdatedProvider = false
+    let host: RunningManagedServeHost | undefined
     const seen: string[] = []
     const squatter = createServer((req, res) => {
       seen.push(req.url ?? '')
@@ -97,6 +72,38 @@ test('the host recovers from a serve crash without trusting a squatter', { skip 
       req.on('end', () => res.end('{}'))
     })
     try {
+      host = await startManagedServeHost({
+        config,
+        logger: { log: () => {}, trace: () => {}, error: () => {} },
+        emitHandshake: (payload) => {
+          listening = payload
+        },
+        startManagedServe: async () => {
+          const managed = await createQvac({
+            ...managedServeOptions(config),
+            closeOnParentExit: false
+          })
+          servePid = () => managed.pid
+          outdatedProvider = typeof (managed as { fetch?: unknown }).fetch !== 'function'
+          serves.push({ port: managed.port, pid: managed.pid })
+          return managed
+        }
+      })
+      // A failed startup is read from the first reply below.
+      host.whenManaged.catch(() => {})
+      async function chat(content: string): Promise<{ status: number; body: string }> {
+        assert.ok(listening)
+        const res = await fetch(`${listening.baseURL}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${listening.proxyToken}`,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({ messages: [{ role: 'user', content }] })
+        })
+        return { status: res.status, body: await res.text() }
+      }
+
       assert.match((await chat('one')).body, /from-serve/)
       const [serve] = serves
       assert.ok(serve)
@@ -120,8 +127,11 @@ test('the host recovers from a serve crash without trusting a squatter', { skip 
         seen.every((entry) => entry.startsWith('/qvac/identity?')),
         `squatter received ${seen.join(', ')}`
       )
+    } catch (err) {
+      if (!outdatedProvider) throw err
+      t.skip('the installed @qvac/ai-sdk-provider predates ManagedQvacProvider.fetch')
     } finally {
-      await host.stop('test')
+      await host?.stop('test')
       await stopServe(servePid?.())
       await fake.cleanup()
       squatter.closeAllConnections()

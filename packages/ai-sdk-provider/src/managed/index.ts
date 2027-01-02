@@ -401,6 +401,11 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
           await delay(SERVE_RESEND_DELAY_MS)
           continue
         }
+        // A recovery may have finished during the liveness check.
+        if (live.apiKey !== target.apiKey) {
+          silentSince = Date.now()
+          continue
+        }
         if (recovered) throw asFetchError(err)
         recovered = true
         await abortable(reresolve(), signal)
