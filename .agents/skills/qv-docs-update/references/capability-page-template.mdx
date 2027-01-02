@@ -32,11 +32,11 @@ pageType: use-case
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`{capabilityFn}()`](/sdk/reference/api#{capabilityfn})
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`{capabilityFn}()`](/sdk/api/{capability-fn})
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api).
 
 ## Models
 
@@ -82,8 +82,8 @@ The following script {what the script does, in the present tense}:
   Confirm it against the real example first. A streaming capability may expose
   both `{fn}()` and `{fn}Stream()`, and some capabilities need an extra call.
 
-  Build the anchor by lowercasing the symbol and stripping the parentheses:
-  `assessModelFit()` -> `/sdk/reference/api#assessmodelfit`. Take the symbol from
+  Build the link by writing the symbol in kebab-case, without the parentheses:
+  `assessModelFit()` -> `/sdk/api/assess-model-fit`. Take the symbol from
   packages/sdk/src/client/api/index.ts, not from the filename. The barrel is
   the authority, and `completion-stream.ts` exports `completion`.
 

@@ -1,7 +1,7 @@
 # Area routing map — the R3 fallback of qv-docs-update.
 #
 # R1 (examples, by literal `file=` directive), R2 (symbols, by
-# `/sdk/reference/api#<symbol>` anchor) and R4 (CLI commands, by heading) are
+# `/sdk/api/<symbol>` link) and R4 (CLI commands, by heading) are
 # exact lookups against bindings that already exist in the content. R3 runs per
 # file: it is consulted for each source path the exact routers could not
 # resolve.
@@ -53,7 +53,7 @@
   pages: [sdk/<line>/p2p-capabilities/**]
 
 # Error schemas, listed BEFORE the general schema entry so they win the match.
-# The generated API summary documents the error contract at `#errors`, not
+# The generated API reference documents the error contract at `/sdk/api/errors`, not
 # prose on capability pages. Routing them broadly measured badly: in a backtest
 # they alone produced ~25 candidates per commit, all dismissed.
 - source: packages/sdk/src/schemas/sdk-errors-*.ts

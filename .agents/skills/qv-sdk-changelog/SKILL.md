@@ -372,18 +372,6 @@ lives in `packages/sdk/CHANGELOG.md`.
 Only for a package with a versions file under `docs/website/versions/`. Any
 other `--package` value documents nothing versioned and skips this step.
 
-For a new minor of `@qvac/sdk`, first regenerate its API summary into the
-release PR, from the source the release ships (step 5 of
-`docs/ci/RELEASE-TRAIN.md`), and confirm the page body changed, not only its
-title:
-
-```bash
-cd docs/website && bun run scripts/generate-api-docs.ts <x.y.z> --force-extract
-```
-
-A patch keeps the summary of its minor; the generator refuses a line already
-released.
-
 A release publishes the documentation line written for it by pinning it in
 the package's versions file. Do not open that PR yourself. Merging the release
 PR, which carries the version bump, starts `docs-pin-update.yml`. It opens

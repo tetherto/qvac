@@ -187,8 +187,8 @@ const ALLOWLIST_FILES = new Set([
  */
 const RESTRICTED_FILES = new Set(["docs/website/content/docs/ecosystem/index.mdx"]);
 
-/** `reference/` in any line: the API summary is generated, and the release-notes
- * entry beside it is an external link to that minor's GitHub release. */
+/** `reference/` in any line: a line from before the generated reference has its
+ * API summary there, and no person writes it. */
 function isGenerated(page: string): boolean {
   return page.split("/").includes("reference");
 }
@@ -235,7 +235,7 @@ function loadPages(): Page[] {
 
       const rel = path.relative(REPO, abs).split(path.sep).join("/");
       // A generated page is never a routing target, and skipping it before the
-      // scope check keeps the ~2000-line API summary — one per line — out of
+      // scope check keeps the ~2000-line API summary of an older line out of
       // every grep below.
       if (isGenerated(rel)) continue;
       if (scopeOf(rel) === "denied") continue;
@@ -451,9 +451,20 @@ function runR1(pages: Page[], files: ChangedFile[]) {
 // R2 — symbol router
 //
 // packages/sdk/src/client/api/ holds one file per public function, kebab-cased.
-// Pages link those functions as `/sdk/reference/api#<symbol-lowercase>` — the
-// version-less address, which the line last cut answers.
+// Pages link those functions as `/sdk/api/<symbol-in-kebab-case>` — the
+// version-less address, which the current line answers.
 // ---------------------------------------------------------------------------
+
+/** The address of a symbol in the reference: `loadModel` -> `/sdk/api/load-model`. */
+function referenceLink(symbol: string): string {
+  const words = symbol.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+|[0-9]+/g) ?? [symbol];
+  return `/sdk/api/${words.join("-").toLowerCase()}`;
+}
+
+/** The start of an address is also the start of others: `embed`, `embed-batch`. */
+function linksTo(line: string, link: string): boolean {
+  return new RegExp(`${link}(?![\\w/-])`).test(line);
+}
 
 function kebabToCamel(name: string): string {
   return name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
@@ -464,13 +475,13 @@ function kebabToCamel(name: string): string {
  *
  * The barrel is the authority, not the filename. Deriving the symbol by
  * kebab-to-camel gets the common case right and the important cases wrong:
- * `completion-stream.ts` exports `completion` (so the anchor is `#completion`,
- * never `#completionstream`), `rag.ts` exports nine `rag*` functions, and
+ * `completion-stream.ts` exports `completion` (so the link is
+ * `/sdk/api/completion`, never `/sdk/api/completion-stream`), `rag.ts` exports nine `rag*` functions, and
  * `transcribe.ts` exports both `transcribe` and `transcribeStream`. Reading the
  * barrel keeps R2 a lookup instead of a guess.
  *
- * Type-only re-exports (`type FinetuneHandle`) are dropped: the API summary
- * anchors functions, so a type would only ever add a phantom miss.
+ * Type-only re-exports (`type FinetuneHandle`) are dropped: a page
+ * of the reference is of a function, so a type would only add a phantom miss.
  */
 function loadBarrelMap(): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -530,25 +541,25 @@ function runR2(pages: Page[], files: ChangedFile[]) {
     const isExported = fromBarrel !== undefined;
 
     for (const symbol of symbols) {
-      const anchor = `/sdk/reference/api#${symbol.toLowerCase()}`;
+      const link = referenceLink(symbol);
       let hits = 0;
 
       for (const page of pages) {
         for (let i = 0; i < page.lines.length; i++) {
-          if (page.lines[i]!.includes(anchor)) {
-            record(page, i, "R2", file.path, anchor);
+          if (linksTo(page.lines[i]!, link)) {
+            record(page, i, "R2", file.path, link);
             hits++;
           }
         }
       }
 
-      // Secondary pass: a symbol that is LINKED but not to its API anchor.
+      // Secondary pass: a symbol that is LINKED but not to its page.
       //
-      // The anchor is the primary binding, but it is not the only authored one.
+      // That link is the primary binding, but it is not the only authored one.
       // `text-generation.mdx` writes
       // [`batchCompletion()`](/sdk/ai-capabilities/batch-processing) and carries a
       // whole paragraph on how that function shares `parallel` slots — a claim
-      // that goes stale like any other. Anchor-only matching misses it, and R3
+      // that goes stale like any other. Matching only the first misses it, and R3
       // never recovers the page: the fallback only picks up files the exact
       // routers could not resolve, and this file WAS resolved by R2 — just onto
       // a different page. Without this pass the page is missed silently.
@@ -561,13 +572,13 @@ function runR2(pages: Page[], files: ChangedFile[]) {
       for (const page of pages) {
         for (let i = 0; i < page.lines.length; i++) {
           const line = page.lines[i]!;
-          if (line.includes(linkedForm) && !line.includes(anchor)) {
+          if (line.includes(linkedForm) && !linksTo(line, link)) {
             record(
               page,
               i,
               "R2",
               file.path,
-              `${symbol}() linked without its API anchor — weaker binding than ${anchor}`,
+              `${symbol}() linked to another page — weaker binding than ${link}`,
             );
             hits++;
           }
@@ -588,10 +599,10 @@ function runR2(pages: Page[], files: ChangedFile[]) {
         newSymbol: isNew && isExported ? symbol : undefined,
         reason:
           isNew && isExported
-            ? `new exported symbol ${symbol}() and no page links ${anchor} — candidate NEW_CAPABILITY_PAGE`
+            ? `new exported symbol ${symbol}() and no page links ${link} — candidate NEW_CAPABILITY_PAGE`
             : isNew
               ? `new module exporting ${symbol}(), not re-exported from the api barrel — confirm it is meant to be public`
-              : `no page links ${anchor}`,
+              : `no page links ${link}`,
       });
     }
   }

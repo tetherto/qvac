@@ -7,7 +7,7 @@ We welcome contributions! Feel free to open a pull request, report bugs, or shar
 A package the documentation site documents keeps its user documentation beside its code, in `packages/<package>/docs/users/`, and is declared by a versions file in `docs/website/versions/`. On `main` that folder documents the version being written. Each released minor is published from the commit its versions file pins.
 
 - **Document your change in the same PR as the code**, in `packages/<package>/docs/users/`. `/qv-docs-update` finds the pages your change affects and proposes the edits.
-- **The SDK API summary is generated**, at `packages/sdk/docs/users/reference/api.mdx`. Do not edit it: the release PR regenerates it.
+- **The API reference is generated** from the source of the package when the site is built, and has no file to edit. Describe each public function, parameter and error in the source, in every language. In `docs/website`, `npm run docs:surface -- --package <package>` and then `npm run docs:reference -- --package <package>` write it on your machine, with a report of what has no description.
 - **Preview** with `npm run dev` in `docs/website`: each package's documentation renders at `/<collection>/preview/` and refreshes as you edit it.
 - **To correct a released version**, open a PR into the release branch of the highest patch in its minor that touches only `packages/<package>/docs/users/`. It needs no version bump or changelog entry, publishes no package, and reaches the site through a pin PR on `main` ([`docs/gitflow.md`](docs/gitflow.md), "Documentation of a released version").
 

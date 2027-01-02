@@ -283,7 +283,8 @@ as `chore/<package>-<x.y.z>-changelog`; an org head must not start with `release
 The PR **must** include:
 - **Version bump** in `packages/<package>/package.json` → `x.y.z`
 - **Changelog update** in `packages/<package>/CHANGELOG.md`
-- For a new minor of `@qvac/sdk`: the **API summary** regenerated into `packages/sdk/docs/users/reference/api.mdx` (`docs/ci/RELEASE-TRAIN.md`, step 5). Its merge moves the documentation pin to the release commit.
+
+Its merge moves the documentation pin to the release commit. The API reference needs no step: the site generates it from the source of that commit.
 
 PR naming suggestion:
 - `release(<package>): v<x.y.z>`
