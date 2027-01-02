@@ -36,3 +36,5 @@ next-env.d.ts
 /.lines/
 # the public surface of the packages, built on demand (`npm run docs:surface`)
 /.surface/
+# the reference built from it (`npm run docs:reference`)
+/.reference/
