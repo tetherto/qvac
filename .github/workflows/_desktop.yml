@@ -194,9 +194,12 @@ jobs:
         run: |
           if [ -n "$GH" ]; then export GITHUB_TOKEN="$GH"; fi
           pnpm exec nx run-many -t "$TARGET" -p "$PROJECT" -c "$CONFIG" --exclude-task-dependencies --outputStyle=stream
+      # A restore takes up to ~17 min. The timeout keeps a stalled restore from holding the
+      # runner until the job timeout; with no outputs, the target downloads every planned model.
       - if: steps.models-plan.outputs.plan != '' && runner.environment != 'github-hosted'
         id: models-planned
         continue-on-error: true
+        timeout-minutes: 30
         uses: ./.github/actions/sdk-e2e-model-cache
         with:
           mode: restore
