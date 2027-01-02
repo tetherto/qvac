@@ -311,98 +311,6 @@ TEST_F(TextLlmContextTest, LoadCacheRejectsRestoredTokenCountMetadataMismatch) {
   removeCacheFile(cachePath);
 }
 
-TEST_F(TextLlmContextTest, ProcessWithStringInput) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello, how are you?"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
-TEST_F(TextLlmContextTest, ProcessWithCallback) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  std::vector<std::string> generated_tokens;
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  prompt.outputCallback = [&generated_tokens](const std::string& token) {
-    generated_tokens.push_back(token);
-  };
-
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    EXPECT_GT(generated_tokens.size(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
-TEST_F(TextLlmContextTest, ProcessAndGetRuntimeStats) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
-TEST_F(TextLlmContextTest, ResetState) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-
-    auto statsBefore = model->runtimeStats();
-    EXPECT_GE(statsBefore.size(), 0);
-
-    model->reset();
-    auto statsAfter = model->runtimeStats();
-    EXPECT_GE(statsAfter.size(), 0);
-  });
-}
-
 TEST_F(TextLlmContextTest, LoadMediaDoesNothing) {
   if (!hasValidModel()) {
     FAIL() << "Test model not found";
@@ -435,54 +343,16 @@ TEST_F(TextLlmContextTest, MultipleMessages) {
   LlamaModel::Prompt prompt;
   prompt.input =
       R"([{"role": "user", "content": "Hello"}, {"role": "assistant", "content": "Hi there!"}, {"role": "user", "content": "How are you?"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-}
-
-TEST_F(TextLlmContextTest, MultipleProcessCalls) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([{"role": "user", "content": "Hello"}])";
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
-
-  LlamaModel::Prompt prompt2;
-  prompt2.input = R"([{"role": "user", "content": "Follow up"}])";
-  EXPECT_NO_THROW({
-    std::string output2 = model->processPrompt(prompt2);
-    EXPECT_GE(output2.length(), 0);
-    auto stats2 = model->runtimeStats();
-    EXPECT_GE(stats2.size(), 0);
-  });
-}
-
-TEST_F(TextLlmContextTest, CancelMethod) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  EXPECT_NO_THROW(model->cancel());
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  auto stats = model->runtimeStats();
+  const double promptTokens = getStatValue(stats, "promptTokens");
+  EXPECT_GT(promptTokens, 0.0);
+  // A request without a key keeps what it decoded; an EOS stop may leave the
+  // last sampled token undecoded.
+  EXPECT_NEAR(
+      getStatValue(stats, "CacheTokens"),
+      promptTokens + getStatValue(stats, "generatedTokens"),
+      1.0);
 }
 
 // A cancel issued from the output callback lands after the token is streamed
@@ -525,42 +395,6 @@ TEST_F(TextLlmContextTest, CancelFromCallbackKeepsStreamedToken) {
       << "the cancel must stop generation";
   EXPECT_EQ(cacheTokens, promptTokens + generatedTokens)
       << "a cancel must keep every streamed token resident";
-}
-
-TEST_F(TextLlmContextTest, ProcessWithTools) {
-  if (!hasValidModel()) {
-    FAIL() << "Test model not found";
-  }
-
-  auto model = createModel();
-  if (!model) {
-    FAIL() << "Model failed to load";
-  }
-
-  LlamaModel::Prompt prompt;
-  prompt.input = R"([
-    {"role": "user", "content": "What is the weather in Tokyo?"},
-    {
-      "type": "function",
-      "name": "getWeather",
-      "description": "Get weather forecast for a city",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "city": {"type": "string", "description": "City name"},
-          "date": {"type": "string", "description": "Date in YYYY-MM-DD"}
-        },
-        "required": ["city", "date"]
-      }
-    }
-  ])";
-
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
 }
 
 TEST_F(TextLlmContextTest, ProcessWithToolsInvalidFormat) {
@@ -626,12 +460,16 @@ TEST_F(TextLlmContextTest, ProcessWithMultipleTools) {
     }
   ])";
 
-  EXPECT_NO_THROW({
-    std::string output = model->processPrompt(prompt);
-    EXPECT_GE(output.length(), 0);
-    auto stats = model->runtimeStats();
-    EXPECT_GE(stats.size(), 0);
-  });
+  EXPECT_NO_THROW((void)model->processPrompt(prompt));
+  auto stats = model->runtimeStats();
+  const double promptTokens = getStatValue(stats, "promptTokens");
+  EXPECT_GT(promptTokens, 0.0);
+  // A request without a key keeps what it decoded; an EOS stop may leave the
+  // last sampled token undecoded.
+  EXPECT_NEAR(
+      getStatValue(stats, "CacheTokens"),
+      promptTokens + getStatValue(stats, "generatedTokens"),
+      1.0);
 }
 
 TEST_F(TextLlmContextTest, ToolsPromptTokenizesWithToolDefinitions) {

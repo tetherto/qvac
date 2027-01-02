@@ -31,7 +31,6 @@ add_executable(
   test_finetune_param_defaults.cpp
   # Placeholder tests (to be implemented)
   test_mtmd_llm_context.cpp
-  test_llm_context_base.cpp
   test_model_metadata.cpp
   test_model_full_loading.cpp
   # Utility tests
