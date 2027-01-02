@@ -90,6 +90,36 @@ async function writeEntry(entry: ManifestEntry): Promise<string> {
   return rel;
 }
 
+/**
+ * The Markdown files of a generated reference that are of no page: one for
+ * each function and language. The generator left them beside the snapshot of
+ * their line. A page already has its own, from the manifest.
+ */
+export async function writeCards(
+  urls: ReadonlySet<string>,
+  lines: string = path.join(DOCS_WEBSITE_DIR, ".lines"),
+  out: string = OUT_DIR,
+): Promise<number> {
+  let written = 0;
+  const below = async (dir: string) => (await fs.readdir(dir, { recursive: true }).catch(() => [])) as string[];
+  for (const about of (await below(lines)).filter((file) => file.endsWith(path.join(".reference", "reference.json")))) {
+    const dir = path.dirname(path.join(lines, about));
+    const { base } = JSON.parse(await fs.readFile(path.join(dir, "reference.json"), "utf-8")) as { base: string };
+    // A snapshot can stay after its line is no longer published.
+    if (!urls.has(base)) continue;
+    for (const file of (await below(path.join(dir, "cards"))).filter((name) => name.endsWith(".md"))) {
+      const slug = file.replaceAll(path.sep, "/").replace(/\.md$/, "");
+      const url = slug === "index" ? base : `${base}/${slug}`;
+      if (urls.has(url)) continue;
+      const target = path.join(out, urlToMarkdownRelativePath(url));
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.copyFile(path.join(dir, "cards", file), target);
+      written += 1;
+    }
+  }
+  return written;
+}
+
 async function main(): Promise<void> {
   console.log(`📄 Generating per-page .md files from ${MANIFEST_PATH}…`);
 
@@ -113,6 +143,9 @@ async function main(): Promise<void> {
     const rel = await writeEntry(entry);
     console.log(`   wrote out/${rel}`);
   }
+
+  const cards = await writeCards(new Set(entries.map((entry) => entry.url)));
+  if (cards > 0) console.log(`   wrote ${cards} cards of the generated references`);
 
   await fs.unlink(MANIFEST_PATH);
   console.log(`   removed ${MANIFEST_PATH}`);

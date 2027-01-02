@@ -1,6 +1,7 @@
 import { source } from '@/lib/source';
 import { buildCanonicalDocsUrl } from '@/lib/docs-open-graph';
 import { pageAttributes } from '@/lib/page-attributes';
+import { referenceFile, referenceMarkdown } from '@/lib/generated-reference';
 import { stripMdxComments } from '@/lib/mdx-comments';
 import type { InferPageType } from 'fumadocs-core/source';
 
@@ -15,6 +16,10 @@ import type { InferPageType } from 'fumadocs-core/source';
  * "this applies to v0.16".
  */
 export async function getLLMText(page: InferPageType<typeof source>) {
+  // A generated page has its own Markdown, written for agents.
+  const generated = referenceFile(page);
+  if (generated) return `---\n${frontMatter(page).join('\n')}\n---\n\n${referenceMarkdown(generated)}`;
+
   const processed = stripMdxComments(await page.data.getText('processed'));
   const front = frontMatter(page);
 
