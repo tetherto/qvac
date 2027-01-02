@@ -25,7 +25,7 @@
  * In-place lines — still held under `content/docs/` from before a package
  * migration — are left untouched.
  *
- * A line whose pages follow the docs contract has its API reference generated
+ * A line whose pages follow the docs contract has its references generated
  * from its public surface (`scripts/reference/line.ts`). `--surfaces <folder>`
  * says where the surfaces are; by default, where `npm run docs:surface` writes.
  *
@@ -159,6 +159,7 @@ export async function materializeLines(options: MaterializeOptions = {}): Promis
   const monorepoRoot = options.monorepoRoot ?? MONOREPO_ROOT
   const log = options.log ?? ((message: string) => console.log(message))
   const planned = planLines(options)
+  const collections = declaredSoftware(options.files).map(({ declaration }) => declaration)
 
   for (const line of planned) {
     const snapshot = path.join(websiteRoot, '.lines', line.slug, line.version)
@@ -172,7 +173,7 @@ export async function materializeLines(options: MaterializeOptions = {}): Promis
     )
     await transpileExamples(snapshot)
     await publishPageTree(line, snapshot, websiteRoot)
-    const reference = referenceFor(line, { snapshot, websiteRoot, pages: path.join(websiteRoot, 'content', 'docs', line.slug, line.folder) }, options)
+    const reference = referenceFor(line, { snapshot, websiteRoot, pages: path.join(websiteRoot, 'content', 'docs', line.slug, line.folder) }, { ...options, collections })
     if (reference) log(reference)
     log(`materialized ${line.slug} ${line.folder} from ${describe(line.source)}`)
   }

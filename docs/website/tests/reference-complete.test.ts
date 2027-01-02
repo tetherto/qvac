@@ -9,12 +9,13 @@ import * as path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildReference, type Input, type Reference } from '../scripts/reference/build'
 import { LANGUAGES } from '../scripts/reference/languages'
-import { missingSurfaces, readInput, referencePackages } from '../scripts/reference/load'
+import { referencePackages } from '../scripts/reference/interfaces'
+import { entriesOf, missingSurfaces, readInput } from '../scripts/reference/load'
 import type { SurfaceSymbol } from '../scripts/surface/ir'
 import { checkout, command, temporary } from './surface-helpers'
 
 const real = process.env.REFERENCE_SURFACES && path.resolve(process.env.REFERENCE_SURFACES)
-const names = real ? referencePackages().filter((item) => missingSurfaces(item, real).length === 0).map(({ name }) => name) : ['kit', 'rpc']
+const names = real ? referencePackages().filter((item) => entriesOf(item, 'api').length > 0 && missingSurfaces(item, real, 'api').length === 0).map(({ name }) => name) : ['kit', 'rpc']
 
 it('there is a package to read', () => expect(names.length).toBeGreaterThan(0))
 

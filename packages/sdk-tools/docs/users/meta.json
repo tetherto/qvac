@@ -1,9 +1,10 @@
 {
-  "title": "CLI",
-  "description": "Install the CLI and use every function of the tool",
+  "title": "SDK tools",
+  "description": "The commands and the HTTP server of @qvac/sdk-tools",
   "root": true,
   "pages": [
     "index",
+    "cli",
     "...http-server"
   ]
 }

@@ -58,7 +58,14 @@ export async function GET(
     '- When citing sources to users, use the page URL without `.md`.',
     `- Other lines of this collection: ${versionsUrl(path)}`,
     `- Total pages: ${pages.length}`,
-    ...references.flatMap(({ sentence, cards }) => ['', '## API reference', '', `${sentence} Each list leads to one file for each function.`, '', ...cards.map(({ name, href }) => `- [${name}](${href})`)]),
+    ...references.flatMap(({ title, sentence, each, cards }) => [
+      '',
+      `## ${title}`,
+      '',
+      `${sentence} ${each === 'command' ? 'Each command has one file, with its subcommands.' : `Each list leads to one file for each ${each}.`}`,
+      '',
+      ...cards.map(({ name, href, description }) => `- [${name}](${href})${description ? `: ${description}` : ''}`),
+    ]),
     ...formatLineIndex(pages, lineDepth(line)),
   ];
 

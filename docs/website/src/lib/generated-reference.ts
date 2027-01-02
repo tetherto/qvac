@@ -5,9 +5,10 @@ import type { ViewLink } from './reference-view';
 /**
  * The generated references, as the agent artifacts need them.
  *
- * A reference has hundreds of pages, and an agent needs a few of them. So its
- * pages are in no corpus and in no list of pages: the index of a line leads to
- * the index of each language, which leads to the Markdown file of each symbol.
+ * A reference can have hundreds of pages, and an agent needs a few of them. So
+ * its pages are in no corpus and in no list of pages: the index of a line leads
+ * to the index of each language, which leads to the Markdown file of each
+ * symbol. The commands are few, so it leads to each one.
  */
 
 interface PageLike {
@@ -19,8 +20,12 @@ interface PageLike {
 export interface GeneratedReference {
   /** Its address, which is also the one of its index. */
   base: string;
+  /** `API reference`. */
+  title: string;
   sentence: string;
-  /** The Markdown index of each language. */
+  /** What has a file of its own. */
+  each: 'function' | 'command';
+  /** What an agent opens first: the list of each language, or the file of each command. */
   cards: ViewLink[];
 }
 

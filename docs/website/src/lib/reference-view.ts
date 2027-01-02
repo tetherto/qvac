@@ -16,6 +16,8 @@ export interface ViewField {
   name: string;
   type: string;
   optional: boolean;
+  /** A person can write it more than once. */
+  repeatable?: boolean;
   default?: string;
   description?: string;
   deprecated?: string;
@@ -86,7 +88,28 @@ export interface ViewEntry {
   names: Record<string, string>;
 }
 
+/** A command, or a subcommand of it. */
+export interface ViewCommand {
+  /** The anchor, for a subcommand. */
+  id: string;
+  name: string;
+  /** Each way to write it, the main one first. */
+  usage: string[];
+  description?: string;
+  deprecated?: string;
+  /** The command that runs it when a person writes nothing else. */
+  defaultOf?: string;
+  arguments: ViewField[];
+  options: ViewField[];
+}
+
 export type ReferenceView =
+  | {
+      kind: 'command';
+      sentence: string;
+      notes: string[];
+      commands: ViewCommand[];
+    }
   | {
       kind: 'symbol';
       sentence: string;
