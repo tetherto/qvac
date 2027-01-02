@@ -585,6 +585,127 @@ test('cooperative browser batches preserve prompt ids and terminal order', async
   }
 })
 
+// Fabric reports a neutral category for an engine failure; the binding chooses
+// the code, so the shared engine names no addon. As on the native route, only
+// invalid arguments carry a code.
+test('cooperative engine error categories become addon error codes', async (t) => {
+  // A context overflow keeps the legacy guard message, which the SDK uses to
+  // recognize it and read its sizes: the text engine's batch guard, or the
+  // multimodal engine's single-sequence guard at parallel 1 and its batch
+  // scheduler's guard otherwise.
+  const promptOnly =
+    'context overflow: prompt tokens 3370 (2100 positions), max context tokens 2048'
+  const cached =
+    'context overflow: cached tokens 8164 (5200 positions) plus prompt tokens 30 (30 positions) exceed the max context tokens 8192'
+  const text = { config: { parallel: 1 } }
+  const media = { projectionPath: '/m/mmproj.gguf', config: { parallel: 1 } }
+  const mediaBatch = { projectionPath: '/m/mmproj.gguf', config: { parallel: 2 } }
+  const overflow = 'context_length_exceeded'
+  const previous = globalThis[MOUNTED_FILES_KEY]
+  globalThis[MOUNTED_FILES_KEY] = new Map([['/m/mmproj.gguf', { name: 'mmproj.gguf' }]])
+  t.teardown(() => {
+    if (previous === undefined) delete globalThis[MOUNTED_FILES_KEY]
+    else globalThis[MOUNTED_FILES_KEY] = previous
+  })
+  const cases = [
+    ['invalid_argument', '[ General :: InvalidArgument ]', 'invalid_argument failure'],
+    [
+      overflow,
+      undefined,
+      promptOnly,
+      '[TextLlm] context overflow at batch prefill step: prompt tokens 3370, max context tokens 2048\n'
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[TextLlm] context overflow at batch prefill step: cached tokens 8164 plus prompt tokens 30 exceed the max context tokens 8192\n'
+    ],
+    [
+      overflow,
+      undefined,
+      promptOnly,
+      '[MtmdLlm] context overflow at prefill step (3370 tokens, 2100 positions, max 2048)\n',
+      media
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[MtmdLlm] context overflow at prefill step: cached 5200 positions / 8164 KV cells plus 30 positions / 30 KV cells of prompt exceed the max context tokens 8192\n',
+      media
+    ],
+    [
+      overflow,
+      undefined,
+      promptOnly,
+      '[MtmdLlm] context overflow at batch prefill step: prompt spans 2100 positions / 3370 KV cells, max context tokens 2048\n',
+      mediaBatch
+    ],
+    [
+      overflow,
+      undefined,
+      cached,
+      '[MtmdLlm] context overflow at batch prefill step: prompt spans 5230 positions / 8194 KV cells, max context tokens 8192\n',
+      mediaBatch
+    ],
+    // A detail in another form still reaches the caller as an overflow.
+    [
+      overflow,
+      undefined,
+      'context overflow: request too large',
+      '[TextLlm] context overflow at batch prefill step: request too large\n'
+    ],
+    ['cancelled', undefined, 'cancelled failure'],
+    ['internal', undefined, 'internal failure']
+  ]
+  for (const [category, code, engineMessage, message = engineMessage, params = text] of cases) {
+    const isolated = isolatedBinding((options) => {
+      const engine = cooperativeEngine(options)
+      // Mounts the projection file of the multimodal cases.
+      Object.assign(engine.FS, {
+        filesystems: { WORKERFS: { stream_ops: { read() {} } } },
+        mount() {},
+        unmount() {},
+        rmdir() {}
+      })
+      const ccall = engine.ccall.bind(engine)
+      let pending = null
+      // The Fabric route submits single jobs cooperatively.
+      engine._qvac_web_server_poc = () => 1
+      engine.ccall = (name, returnType, types, args) => {
+        if (name === 'qvac_web_submit') {
+          pending = { handle: args[0], job: args[1] }
+          return 0
+        }
+        if (name === 'qvac_web_active_slots') return pending ? 1 : 0
+        if (name === 'qvac_web_step') {
+          if (!pending) return 0
+          const { handle, job } = pending
+          pending = null
+          options.qvacEmit(handle, job, 'Error', JSON.stringify({ error: engineMessage, category }))
+          return 0
+        }
+        return ccall(name, returnType, types, args)
+      }
+      return engine
+    })
+    const terminals = []
+    const handle = isolated.createInstance({}, params, (...event) => {
+      if (event[1] === 'Error') terminals.push(event[3])
+    })
+    await isolated.activate(handle)
+    await isolated.runJob(handle, [{ type: 'text', input: '[]' }])
+    while (isolated.activeJobs(handle) !== 0) await delay()
+
+    t.is(terminals.length, 1, `${category}: one terminal error`)
+    t.is(terminals[0]?.message, message, `${category}: addon message`)
+    t.is(terminals[0]?.code, code, `${category}: addon code`)
+    t.is('code' in (terminals[0] ?? {}), code !== undefined, `${category}: code presence`)
+    await isolated.destroyInstance(handle)
+  }
+})
+
 test('cooperative listener failure cancels only its job and releases it', async (t) => {
   for (let iteration = 0; iteration < 20; iteration++) {
     const terminals = []

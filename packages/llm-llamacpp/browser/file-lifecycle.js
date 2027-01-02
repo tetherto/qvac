@@ -23,11 +23,9 @@ const {
   removeMemoryFile
 } = require('./persistent-files.js')
 
-// The engine keeps each model's snapshots in a private folder it creates
-// under its snapshot directory with mkdtemp(`qvac_llamacpp_XXXXXX`). They hold
-// conversation state: no request reads or writes there, and no copy to OPFS
-// of a finetune output or checkpoint around one takes it along.
-const SNAPSHOT_STORE = /^qvac_llamacpp_[A-Za-z0-9]{6}$/
+// Both engines keep conversation snapshots in private directories that must
+// stay out of OPFS and outside the caller's cache and finetuning paths.
+const SNAPSHOT_STORE = /^(qvac_llamacpp_[A-Za-z0-9]{6}|qvac-server-ckpt-\d+-\d+)$/
 
 function createEngineFiles() {
   return {

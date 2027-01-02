@@ -967,6 +967,51 @@ test(
   }
 )
 
+// A short request that arrives while a long prompt is still prefilling must not
+// wait for that prefill to finish. With a 32-token batch the long prompt needs
+// dozens of steps; sharing the batch lets the short one stream its first token
+// first.
+test(
+  'continuous batching: a short prompt is not starved by a concurrent long prefill',
+  { timeout: 900_000, skip: skipHeavyPlatform },
+  async (t) => {
+    const model = await setupModel(t, {
+      parallel: '2',
+      'batch-size': '32',
+      'ubatch-size': '32'
+    })
+
+    const passage =
+      'The lighthouse keeper wrote down the weather every hour, the height of the waves, the colour of the sky and the ships that passed. '
+    const long = [
+      { role: 'system', content: BASE_SYSTEM_PROMPT },
+      { role: 'user', content: `${passage.repeat(30)}\nWhat did the keeper write down?` }
+    ]
+    const item = CASES.find((entry) => entry.id === 'capital-france')
+    const order = []
+    const track = (name, response) =>
+      firstChunk(response).then(() => {
+        order.push(name)
+      })
+
+    const longResponse = await model.run(long, { generationParams: { predict: 8 } })
+    const shortResponse = await model.run(buildPrompt(item), { generationParams: { predict: 8 } })
+    const firsts = Promise.all([track('long', longResponse), track('short', shortResponse)])
+    const [longText, shortText] = await Promise.all([
+      collectText(longResponse),
+      collectText(shortResponse)
+    ])
+    await firsts
+
+    const longPrompt = toNumber(longResponse.stats.promptTokens)
+    t.comment(`first tokens: ${order.join(', ')}; long prompt ${longPrompt} tokens`)
+    t.ok(longPrompt > 32 * 10, `the long prompt spans many 32-token batches (${longPrompt})`)
+    t.ok(longText.length > 0, 'the long prompt generates')
+    t.ok(containsExpectedWord(shortText, item.expected), 'the short prompt answers')
+    t.alike(order, ['short', 'long'], 'the short prompt streams before the long prefill ends')
+  }
+)
+
 // model.cancel() (no id) is snapshot-based: the binding captures the live job
 // ids synchronously at the moment of the call and the deferred native
 // cancellation targets only that snapshot. A run() admitted right after the

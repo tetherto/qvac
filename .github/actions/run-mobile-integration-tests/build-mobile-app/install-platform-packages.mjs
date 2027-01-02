@@ -17,7 +17,9 @@
 //
 // A platform package comes from one of three places:
 //   - a prebuilds tree passed with --prebuilds <meta package>=<dir> (a
-//     fabric CI run, say), which must cover every target host.
+//     fabric CI run, say), which must cover every target host. With
+//     --prebuilds-platform, only that platform is overridden; the other
+//     bundle keeps its normal exact-version registry source.
 //   - the meta package's own prebuilds/<host>, when it carries them (GPR dev
 //     builds are published unsliced, and CI packs the addon under test with
 //     its fresh prebuilds). It is assembled under <app>/.qvac-platform-packages
@@ -25,7 +27,7 @@
 //   - otherwise the registry, at the meta package's exact version.
 //
 // Usage: node install-platform-packages.mjs --app-dir <dir> --addon-dir <dir>
-//          [--prebuilds <package>=<dir> ...]
+//          [--prebuilds <package>=<dir> ...] [--prebuilds-platform android|ios]
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -148,10 +150,14 @@ function readManifest(packageRoot) {
 // choose an unrelated package). One already installed at the meta's version is
 // kept unless local prebuilds would replace it: a registry copy at the same
 // version must not shadow a --prebuilds tree or the addon's fresh prebuilds.
-export function planPlatformPackages(packages, platforms, modulesDir) {
+export function planPlatformPackages(packages, platforms, modulesDir, prebuildsPlatform) {
   const plan = new Map();
   for (const platform of platforms) {
-    for (const pkg of packages) {
+    for (const original of packages) {
+      // The framework bundles both platforms. A single-platform CI artifact
+      // replaces only that platform; the other keeps its normal registry source.
+      const pkg = prebuildsPlatform && platform !== prebuildsPlatform
+        ? { ...original, prebuildsRoot: undefined } : original;
       const platformPackage = resolvePlatformPackageName(pkg.hostAddon, platform);
       if (platformPackage === null || !platformPackage.startsWith(`${pkg.name}-`)) continue;
 
@@ -250,9 +256,13 @@ export function installPlatformPackages({
   addonDir,
   prebuilds = {},
   platforms = PLATFORMS,
+  prebuildsPlatform,
   install = installWithNpm,
   log = console.log,
 }) {
+  if (prebuildsPlatform !== undefined && !PLATFORMS.includes(prebuildsPlatform)) {
+    throw new Error(`Invalid prebuilds platform: ${prebuildsPlatform}`);
+  }
   const packages = [
     readHostAddonPackage(addonDir),
     ...findHostAddonPackages(path.join(addonDir, 'node_modules')),
@@ -264,7 +274,7 @@ export function installPlatformPackages({
       throw new Error(`--prebuilds names ${name}, but the addon does not install it`);
     }
   }
-  const plan = planPlatformPackages(packages, platforms, path.join(appDir, 'node_modules'));
+  const plan = planPlatformPackages(packages, platforms, path.join(appDir, 'node_modules'), prebuildsPlatform);
   if (plan.length === 0) {
     log('No split addon needs a mobile platform package.');
     return [];
@@ -291,6 +301,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--app-dir') args.appDir = argv[++i];
     else if (argv[i] === '--addon-dir') args.addonDir = argv[++i];
+    else if (argv[i] === '--prebuilds-platform') args.prebuildsPlatform = argv[++i];
     else if (argv[i] === '--prebuilds') {
       const value = argv[++i] ?? '';
       const separator = value.indexOf('=', 1);
@@ -308,5 +319,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     appDir: path.resolve(args.appDir),
     addonDir: path.resolve(args.addonDir),
     prebuilds: args.prebuilds,
+    prebuildsPlatform: args.prebuildsPlatform,
   });
 }

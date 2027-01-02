@@ -52,8 +52,9 @@ export function extendTimeout(text, minutes) {
   return out
 }
 
-export function installerArgs(appDir, addonDir, dependencyPrebuilds) {
+export function installerArgs(appDir, addonDir, dependencyPrebuilds, platform) {
   const args = [INSTALLER, '--app-dir', appDir, '--addon-dir', addonDir]
+  if (platform) args.push('--prebuilds-platform', platform.toLowerCase())
   for (const line of dependencyPrebuilds
     .split('\n')
     .map((l) => l.trim())
@@ -82,7 +83,7 @@ export function build({
   // bare-type 1.5+ needs Bare >= 1.37 and fails to load on this app's runtime; bare-inspect and bare-assert pull it in.
   run('npm', ['pkg', 'set', 'overrides.bare-type=1.4.0'], { cwd: appDir })
   run('npm', ['install'], { cwd: appDir })
-  run('node', installerArgs('.', addonDir, dependencyPrebuilds), {
+  run('node', installerArgs('.', addonDir, dependencyPrebuilds, platform), {
     cwd: appDir
   })
   run('npm', ['run', 'build', addonDir, join(addonDir, 'test/mobile')], {

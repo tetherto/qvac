@@ -15,7 +15,7 @@ inputs:
     description: Mobile test framework checkout
     default: test-framework
   dependency-prebuilds:
-    description: Newline-separated <npm name>=<dir> pairs whose platform packages are built from dir
+    description: Newline-separated <npm name>=<dir> pairs overriding the selected platform; the other bundle keeps its normal registry source
     default: ""
   per-test-timeout-minutes:
     description: Raise the generated 20 minute per-test ceiling; empty keeps it

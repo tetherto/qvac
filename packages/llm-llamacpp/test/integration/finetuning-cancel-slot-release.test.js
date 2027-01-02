@@ -1,6 +1,7 @@
 'use strict'
 
 const path = require('bare-path')
+const fs = require('bare-fs')
 const LlmLlamacpp = require('../../index.js')
 const { ensureModel, setupParams, cleanupCheckpoints, safeTest } = require('./utils')
 const { attachSpecLogger } = require('./spec-logger')
@@ -115,6 +116,56 @@ safeTest(
       loggerHandle.release()
       await model.unload().catch(() => {})
       cleanupCheckpoints(checkpointDir)
+    }
+  }
+)
+
+safeTest(
+  'completed finetune resolves after releasing its scheduler slot',
+  { timeout: TEST_TIMEOUT_MS, skip: skipFinetuning },
+  async (t) => {
+    const [modelName, modelDir] = await ensureModel({
+      modelName: MODEL.name,
+      downloadUrl: MODEL.url
+    })
+    const params = setupParams(modelDir, {
+      testId: 'complete-slot-release',
+      datasetSize: 8,
+      numberOfEpochs: 1,
+      contextLength: 64,
+      microBatchSize: 32,
+      batchSize: 64,
+      loraRank: 2,
+      loraAlpha: 4,
+      checkpointSaveSteps: 0,
+      validation: { type: 'none' }
+    })
+    const model = new LlmLlamacpp({
+      files: { model: [path.join(modelDir, modelName)] },
+      config: {
+        device: forceCpuDevice ? 'cpu' : 'gpu',
+        gpu_layers: '999',
+        ctx_size: '256'
+      },
+      opts: { stats: true }
+    })
+    try {
+      await model.load()
+      const training = await model.finetune(params)
+      const result = await training.await()
+      t.is(result.status, 'COMPLETED')
+      t.is(model.addon.activeJobs(), 0, 'completion releases the exclusive job')
+      const response = await model.run([{ role: 'user', content: 'Say hello.' }], {
+        generationParams: { predict: 8, temp: 0 }
+      })
+      await response.await()
+      t.ok(response.stats.generatedTokens > 0, 'immediate inference is admitted')
+      t.is(model._jobSinks.size, 0, 'completed jobs release their event routes')
+    } finally {
+      await model.unload().catch(() => {})
+      cleanupCheckpoints(params.checkpointSaveDir)
+      cleanupCheckpoints(params.outputParametersDir)
+      fs.rmSync(params.trainDatasetDir, { force: true })
     }
   }
 )
