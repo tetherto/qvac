@@ -346,7 +346,7 @@ class Reader {
       const fallback = [...this.tags(property, 'default'), ...this.tags(property, 'defaultValue')][0]
       const field: Field = { name: property.name, type: node, optional, ...(fallback && { default: fallback.replace(/^`(.*)`$/s, '$1') }), ...this.texts(property) }
       const asks = (property.declarations ?? []).flatMap((item) => this.question(item) ?? [])
-      if (asks.length > 0 && !(field.description && field.default)) this.questions.push({ field, asks })
+      if (asks.length > 0) this.questions.push({ field, asks })
       return field
     })
   }
@@ -511,10 +511,10 @@ class Reader {
   answer(): void {
     if (this.questions.length === 0) return
     const entry = target(this.input.entry.entry).file
-    const { answers, failed } = ask<{ answers: ({ description?: string; default?: string } | null | false)[]; failed: { module: string; message: string }[] }>({
+    const { answers, failed } = ask<{ answers: ({ description?: string; default?: string; deprecated?: string; own?: boolean } | null | false)[]; failed: { module: string; message: string }[] }>({
       script: 'zod-read.mjs',
       cwd: path.join(this.input.root, packageOf(this.input.root, entry)),
-      input: this.questions.flatMap(({ asks }) => asks),
+      input: { root: this.input.root, questions: this.questions.flatMap(({ asks }) => asks) },
       what: `the schemas of ${entry}`,
     })
     for (const { module, message } of failed) this.note('schema', `the schemas of ${this.real(module)} cannot be loaded: ${message}`)
@@ -524,8 +524,9 @@ class Reader {
       for (const question of asks) {
         const facts = answers[at++]
         if (facts === null) hidden.add(`${this.real(question.module)}: ${question.variable}.${question.steps.filter((step) => typeof step === 'string').join('.')}`)
-        if (facts && facts.description) field.description ??= facts.description
+        if (facts && facts.description) field.description = facts.own ? facts.description : (field.description ?? facts.description)
         if (facts && facts.default !== undefined) field.default ??= facts.default
+        if (facts && facts.deprecated !== undefined) field.deprecated ??= deprecation(facts.deprecated)
       }
     }
     for (const name of [...hidden].sort(compare)) this.note('schema', `${name} was not found in the schema, so its description is not read`)

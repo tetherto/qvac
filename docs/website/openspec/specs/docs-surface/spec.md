@@ -225,3 +225,41 @@ A pull request that adds or changes a public symbol SHALL be told which of them 
 
 - **WHEN** a pull request changes one function, and another one has had no description since before
 - **THEN** the report of the pull request does not name the other one
+
+### Requirement: The comment of a field is its description
+
+When a type is inferred from a Zod schema, the comment written above a field in the source SHALL be the description of that field. A description that the schema itself declares MUST come first. This MUST work at every depth, and in the schemas that another schema uses. A comment inside the code of a schema that is not above a field MUST NOT be a description.
+
+#### Scenario: An option with a comment
+
+- **WHEN** the surface of the SDK is built
+- **THEN** each of the 19 options of `QvacConfig` has the text of its comment
+
+#### Scenario: A field with both
+
+- **WHEN** a field has a comment and a description declared in the schema
+- **THEN** the surface has the one of the schema
+
+#### Scenario: An example in the comment
+
+- **WHEN** the comment of a field has an example
+- **THEN** the surface has the text with no example
+
+### Requirement: A list returned by a function can be read
+
+The surface SHALL accept an entry that names a function of the package that returns a list of objects. It MUST hold every item, and the fields of an item with their types and descriptions. The function MUST be called with no argument. The build MUST stop with exit code `2` when the function does not exist, fails, or does not return a list of objects.
+
+#### Scenario: The built-in plugins
+
+- **WHEN** the surface of the SDK is built
+- **THEN** it holds the 19 built-in plugins, each one with the text to write in `plugins`, its type of model, its short names, its addon and its capabilities
+
+#### Scenario: The function fails
+
+- **WHEN** the function of an entry throws an error
+- **THEN** the build stops, and names the entry and the error
+
+#### Scenario: The list changes
+
+- **WHEN** an item is added, removed or changed
+- **THEN** the comparison of two surfaces lists it

@@ -36,7 +36,11 @@ export function ask<T>({ script, with: program = 'bun', cwd, input, what }: Chil
       env: { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH ?? ''}` },
     })
     if (error || status !== 0) throw new SurfaceError(`${what} cannot be read:\n${error?.message ?? stderr}`)
-    return JSON.parse(readFileSync(answered, 'utf-8')) as T
+    try {
+      return JSON.parse(readFileSync(answered, 'utf-8')) as T
+    } catch {
+      throw new SurfaceError(`${what} cannot be read: it is not JSON`)
+    }
   } finally {
     rmSync(dir, { recursive: true })
   }

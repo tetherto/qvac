@@ -15,21 +15,9 @@ In addition, you can add **custom plugins** — both your own and community ones
 
 ### Catalog
 
-All the built-in plugins you can select, along with the AI tasks that depend on each one:
+All the built-in plugins you can select. Write the specifier of each one in `plugins`:
 
-| Plugin | Use in `qvac.config.*` | AI tasks that require it |
-| --- | --- | --- |
-| LLM | `@qvac/sdk/llamacpp-completion/plugin` | [Text generation](/sdk/ai-capabilities/text-generation); [multimodal](/sdk/ai-capabilities/multimodal); [RAG](/sdk/ai-capabilities/rag) ; [Fine-tuning](/sdk/ai-capabilities/fine-tuning) |
-| Embeddings | `@qvac/sdk/llamacpp-embedding/plugin` | [Text embeddings](/sdk/ai-capabilities/text-embeddings); [RAG](/sdk/ai-capabilities/rag) |
-| ASR with customized Whisper engine | `@qvac/sdk/whispercpp-transcription/plugin` | [Transcription](/sdk/ai-capabilities/transcription) |
-| ASR with Parakeet | `@qvac/sdk/parakeet-transcription/plugin` | [Transcription](/sdk/ai-capabilities/transcription) |
-| BCI transcription | `@qvac/sdk/bci-whispercpp-transcription/plugin` | [BCI](/sdk/ai-capabilities/bci) |
-| BCI transcription | `@qvac/sdk/bci-whispercpp-transcription/plugin` | [BCI](/sdk/ai-capabilities/bci) |
-| NMT | `@qvac/sdk/nmtcpp-translation/plugin` | [Translation](/sdk/ai-capabilities/translation) |
-| TTS | `@qvac/sdk/onnx-tts/plugin` | [Text-to-Speech](/sdk/ai-capabilities/text-to-speech) |
-| OCR | `@qvac/sdk/ggml-ocr/plugin` | [OCR](/sdk/ai-capabilities/ocr) |
-| Diffusion | `@qvac/sdk/sdcpp-generation/plugin` | [Image generation](/sdk/ai-capabilities/image-generation) |
-| AudioGen | `@qvac/sdk/audiogen-ggml/plugin` | [Music generation](/sdk/ai-capabilities/music-generation) |
+<FromSource entry="plugins" />
 
 ### Enabling
 

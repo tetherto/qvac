@@ -19,6 +19,7 @@ export interface BuiltinPluginInfo {
   aliases: string[]
   /** The native addon package the plugin loads, which a bundle with the plugin links. */
   addonPackage: string
+  /** The capabilities the plugin provides, with the major version of each contract. */
   capabilities: BuiltinPluginCapability[]
 }
 

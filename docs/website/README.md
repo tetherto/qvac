@@ -204,7 +204,10 @@ cannot be built.
 
 An entry is data, in the field `surface` of a versions file, described in
 `contract/collection.yaml`: an adapter and a file, and the interface or the
-language that it covers. When a function of a client and its equal have
+language that it covers. An entry of a configuration file covers the interface
+`configuration`, and the adapter `records` reads a list that a function returns.
+The description of a field is the comment above it, also in a schema of Zod.
+When a function of a client and its equal have
 different names and the code does not show that they are the same, `links`
 declares it. To add a package, add its entries; no script changes.
 
@@ -215,6 +218,33 @@ tests that read the packages, build every surface first:
 ```bash
 SURFACE_ROOT=../.. npx vitest run tests/surface-repository.test.ts
 ```
+
+## Parts of a page that come from the code
+
+A page written by hand takes the options of a configuration file, or a list of
+the package, from the surface. Its author writes a tag, alone in its line, with
+the id of an entry of `surface`:
+
+```mdx
+<FromSource entry="config" />
+```
+
+When a line is materialized, the tag is replaced with Markdown in the copy of
+the page that git ignores (`scripts/parts/`), so the website, its Markdown files
+and its search have the same facts:
+
+- An entry that reads a type becomes a table of its options, and a section for
+  each one.
+- An entry of the adapter `records` becomes a table with each item.
+
+An option whose name is also a heading written below the tag gets the anchor
+`#<entry>-<name>`, so the links to that heading keep working.
+
+Nobody writes these facts in a page: to change a text, change the comment in the
+source. To add a part to another package, add an entry and a tag. A published
+line whose tag cannot be replaced stops the build. In `npm run dev`, a part
+whose surface was not built is a notice with the command that builds it. The log
+lists the options with no description.
 
 ## Publishing a documentation line
 

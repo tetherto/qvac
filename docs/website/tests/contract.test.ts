@@ -85,9 +85,10 @@ describe('the page types of the contract', () => {
     expect(pageTypes.size).toBe(10)
   })
 
-  it('has one required reference for each interface, with the same name', () => {
+  it('has one required reference for each interface, with the same name, unless it is a part of a page', () => {
     const { collection, pageTypes } = loadContract()
-    const interfaces = Object.keys(collection.fields.interfaces.values ?? {})
+    const parts = collection.rules['from-source'].value as string[]
+    const interfaces = Object.keys(collection.fields.interfaces.values ?? {}).filter((name) => !parts.includes(name))
     expect(interfaces.length).toBeGreaterThan(0)
     for (const name of interfaces) {
       expect(pageTypes.get(`${name}-reference`)).toMatchObject({ required: true, when: { interfaces: name } })
@@ -153,7 +154,7 @@ describe('what a collection declares', () => {
 
   it.each([
     ['an unknown field', { type: 'library' }, 'type: is not a field of the contract'],
-    ['an unknown value', { interfaces: ['api', 'gui'] }, 'interfaces: "gui" is not one of: api, cli, http-api'],
+    ['an unknown value', { interfaces: ['api', 'gui'] }, 'interfaces: "gui" is not one of: api, cli, http-api, configuration'],
     ['a value declared twice', { interfaces: ['api', 'api'] }, 'interfaces: "api" is declared twice'],
     ['an empty list', { interfaces: ['api'], clients: [] }, 'clients: needs at least one of: js-ts, python, kotlin, swift'],
     ['a missing field', { interfaces: undefined, clients: undefined }, 'interfaces: is required'],

@@ -39,16 +39,17 @@ const AliasKeys = {
  * All specified criteria must match (AND logic).
  */
 export const deviceMatchSchema = z.object({
-  /** Platform to match: "android" or "ios" */
+  /** Platform to match. Without it, every platform matches. */
   platform: runtimeContextSchema.shape.platform,
   /** Device brand to match (case-insensitive exact match, e.g., "google", "samsung") */
   deviceBrand: z.string().optional(),
-  /** Device model prefix to match (e.g., "Pixel 10" matches "Pixel 10 Pro") */
+  /** Device model prefix to match, case-sensitive (e.g., "Pixel 10" matches "Pixel 10 Pro") */
   deviceModelPrefix: z.string().optional(),
-  /** Device model substring to match (e.g., "Galaxy" matches "Samsung Galaxy S25") */
+  /** Device model substring to match, case-sensitive (e.g., "Galaxy" matches "Samsung Galaxy S25") */
   deviceModelContains: z.string().optional()
 })
 
+/** The devices that a pattern is for. A device has to match every field that is set. */
 export type DeviceMatch = z.infer<typeof deviceMatchSchema>
 
 /**
@@ -88,6 +89,7 @@ export const deviceConfigDefaultsSchema = z
   })
   .partial()
 
+/** The options of each type of model, by its name or its short name. */
 export type DeviceConfigDefaults = z.infer<typeof deviceConfigDefaultsSchema>
 
 /**
@@ -102,6 +104,7 @@ export const devicePatternSchema = z.object({
   defaults: deviceConfigDefaultsSchema
 })
 
+/** Model options for the devices that match. */
 export type DevicePattern = z.infer<typeof devicePatternSchema>
 
 const directoryPath = z.string().transform((s) => s.replace(/\/+$/, ''))
@@ -127,7 +130,9 @@ export const qvacConfigSchema = z.object({
    * Apps with the same name share one set of links. The SDK defaults it to the
    * package name on Node and Electron, the entry script on Python, the jar or
    * main class on desktop Kotlin and the bundle identifier or process name on
-   * Swift. Defaults to `default` otherwise.
+   * Swift. Defaults to `default` otherwise. Set it when that name would be the
+   * one of a launcher, such as `uvicorn` or `MainKt`, which other apps share.
+   * The environment variable `QVAC_APP_NAME` changes the default.
    */
   appName: z.string().min(1).max(214).optional(),
 
@@ -145,9 +150,10 @@ export const qvacConfigSchema = z.object({
   loggerLevel: logLevelSchema.optional(),
 
   /**
-   * Print logs to the console.
+   * Print the logs of every logger to the console, or of none.
    * When false, logs still reach streams and transports but are not printed.
-   * Defaults to false; set to true to see logs on the console.
+   * When it is not set, each logger decides: one from `getLogger` prints, and
+   * the client logger and the loggers of a stream do not.
    */
   loggerConsoleOutput: z.boolean().optional(),
 
@@ -290,6 +296,7 @@ export const qvacConfigSchema = z.object({
    */
   deadlines: z
     .object({
+      /** Deadlines by capability contract ID, or `default` for all of them. */
       capabilities: z
         .record(
           z
@@ -301,16 +308,20 @@ export const qvacConfigSchema = z.object({
           capabilityDeadlineSchema
         )
         .optional(),
+      /** Deadlines of a model load. */
       load: loadDeadlineSchema.optional()
     })
     .optional(),
 
   /**
-   * Inert: we do not read this field. Plugins are registered
-   * in code with `registerPlugin` / `plugins([...])`, and there are no
-   * defaults — nothing is registered until you register it. Carried over
-   * from the bundle-time config schema; each entry is a plugin specifier
-   * ending in `/plugin`.
+   * Specifiers of the plugins to bundle with the SDK, built-in and custom,
+   * each one ending in `/plugin`. The bundle has only the plugins of this
+   * list. Without it, or when it is empty and there is no
+   * `rpcServerProvider`, the SDK bundles every built-in plugin.
+   *
+   * An app that uses `@qvac/inference` with no SDK ignores this option.
+   * It registers its plugins in code, with `registerPlugin` or
+   * `plugins([...])`, and has none until then.
    */
   plugins: z.array(z.string()).optional(),
 

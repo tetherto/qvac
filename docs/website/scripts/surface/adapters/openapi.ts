@@ -53,7 +53,7 @@ export function openapi({ root, entry, prefix }: Input): Output {
   if (name) {
     const folder = packageOf(root, file)
     checkDependencies(root, folder)
-    document = ask<Document>({ script: 'openapi-read.mjs', cwd: path.join(root, folder), input: { file: full, name }, what: `the document of ${entry.entry}` })
+    document = ask<Document>({ script: 'function-read.mjs', cwd: path.join(root, folder), input: { file: full, name }, what: `the document of ${entry.entry}` })
   } else document = JSON.parse(readFileSync(full, 'utf-8')) as Document
   if (!document.paths) throw new SurfaceError(`${entry.entry} is not an OpenAPI document`)
 

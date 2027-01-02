@@ -3,7 +3,8 @@
   "kind": "product",
   "interfaces": [
     "cli",
-    "http-api"
+    "http-api",
+    "configuration"
   ],
   "surface": [
     {
@@ -25,6 +26,12 @@
         "@qvac/rag:build",
         "@qvac/sdk:build"
       ]
+    },
+    {
+      "id": "config",
+      "adapter": "typescript",
+      "interface": "configuration",
+      "entry": "packages/sdk-tools/src/serve/options.ts#ServeOptions"
     }
   ],
   "path": "/sdk-tools",

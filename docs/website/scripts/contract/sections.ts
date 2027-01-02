@@ -24,9 +24,25 @@ export interface Section {
   words: number
 }
 
+/** A component in the text, as `<Name field="value" />`. */
+export interface Tag {
+  name: string
+  /** The attributes whose value is text. */
+  attributes: Readonly<Record<string, string>>
+  line: number
+  /** Where it is in the file. */
+  start: number
+  end: number
+  /** Whether it is alone in its lines, and not inside a sentence. */
+  block: boolean
+  /** The level of the heading above it, or 1. */
+  depth: number
+}
+
 export interface Page {
   frontmatter: Readonly<Record<string, unknown>>
   sections: readonly Section[]
+  tags: readonly Tag[]
 }
 
 interface Node {
@@ -34,7 +50,9 @@ interface Node {
   value?: string
   depth?: number
   children?: Node[]
-  position?: { start: { line: number } }
+  name?: string | null
+  attributes?: { type: string; name?: string; value?: unknown }[]
+  position?: { start: { line: number; offset: number }; end: { offset: number } }
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/
@@ -65,10 +83,13 @@ export function parsePage(source: string): Page {
     throw new Error('the frontmatter is not a list of fields')
   }
   // Blank lines keep the numbers of the lines below.
-  const body = match ? match[0].replace(/[^\n]/g, '') + source.slice(match[0].length) : source
+  const blank = match ? match[0].replace(/[^\n]/g, '') : ''
+  const body = blank + source.slice(match?.[0].length ?? 0)
+  const moved = source.length - body.length
 
   const slugger = new Slugger()
   const sections: Section[] = []
+  const tags: Tag[] = []
   let text = ''
   const close = () => {
     const current = sections.at(-1)
@@ -90,11 +111,23 @@ export function parsePage(source: string): Page {
       }
       return
     }
+    if (node.name && node.position && (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement')) {
+      const { start, end } = node.position
+      tags.push({
+        name: node.name,
+        attributes: Object.fromEntries((node.attributes ?? []).flatMap(({ name, value }) => (name && typeof value === 'string' ? [[name, value]] : []))),
+        line: start.line,
+        start: start.offset + moved,
+        end: end.offset + moved,
+        block: node.type === 'mdxJsxFlowElement',
+        depth: sections.at(-1)?.depth ?? 1,
+      })
+    }
     if (node.value !== undefined) text += node.value
     node.children?.forEach(walk)
     if (!INLINE.has(node.type)) text += ' '
   }
   walk(processor.parse(body) as Node)
   close()
-  return { frontmatter: (frontmatter ?? {}) as Record<string, unknown>, sections }
+  return { frontmatter: (frontmatter ?? {}) as Record<string, unknown>, sections, tags }
 }

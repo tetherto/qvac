@@ -13,6 +13,9 @@ import { ContractError, type Contract } from './load'
 import { holds, type Condition, type PageType, type Rule } from './schema'
 import { parsePage, type Page, type Section } from './sections'
 
+/** The component that puts in a page what an entry of `surface` reads. */
+export const SOURCE_TAG = 'FromSource'
+
 /** The field in which a page declares its type. */
 const TYPE_FIELD = 'pageType'
 
@@ -307,12 +310,33 @@ function coveredInterfaces({ contract, collection }: Input): Found[] {
   )
 }
 
+/** The tags of the pages and the entries of `surface` name each other. */
+function sourceTags({ collection, pages, value }: Input): Found[] {
+  const entries = (collection.values.surface ?? []) as Record<string, unknown>[]
+  const tags = pages.flatMap((page) => page.tags.filter(({ name }) => name === SOURCE_TAG).map((tag) => ({ ...tag, file: page.file })))
+  const needPage = Array.isArray(value) ? value : []
+  const ids = entries.map(({ id }) => String(id))
+  return [
+    ...tags.flatMap(({ file, line, block, attributes: { entry } }) => {
+      const report = (message: string) => [{ file, line, message }]
+      if (!block) return report(`The tag ${SOURCE_TAG} is inside a sentence. Put it alone in its line.`)
+      if (entry === undefined) return report(`The tag ${SOURCE_TAG} has no entry. Write <${SOURCE_TAG} entry="..." />.`)
+      if (ids.includes(entry)) return []
+      return report(`The tag ${SOURCE_TAG} names the entry ${quote(entry)}, which "surface" does not have. It has: ${ids.join(', ') || 'none'}.`)
+    }),
+    ...entries
+      .filter(({ id, interface: covers, adapter }) => [covers, adapter].some((item) => needPage.includes(String(item))) && !tags.some(({ attributes }) => attributes.entry === id))
+      .map(({ id }) => ({ file: collection.file, line: 1, message: `No page shows the entry ${quote(String(id))} of "surface". Put <${SOURCE_TAG} entry="${id}" /> in one.` })),
+  ]
+}
+
 type Check = (input: Input) => Found[]
 
 /** By entity and name, as in the files of the contract. */
 const CHECKS: Readonly<Record<'collection' | 'page' | 'section', Readonly<Record<string, Check>>>> = {
   collection: {
     surface: coveredInterfaces,
+    'from-source': sourceTags,
   },
   page: {
     type: (input) => frontmatterProblems(input, (field) => field === TYPE_FIELD),
@@ -332,6 +356,7 @@ const CHECKS: Readonly<Record<'collection' | 'page' | 'section', Readonly<Record
 
 /** What each rule needs in `value`. A rule that is not here has none. */
 const VALUES: Readonly<Record<string, 'number' | 'list'>> = {
+  'collection-from-source': 'list',
   'page-folder-name': 'list',
   'section-max-words': 'number',
 }

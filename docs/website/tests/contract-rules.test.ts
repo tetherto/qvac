@@ -94,6 +94,41 @@ describe('the rules of a collection', () => {
   })
 })
 
+describe('the parts of a page that come from the code', () => {
+  const options = { id: 'config', adapter: 'typescript', interface: 'configuration', entry: 'packages/demo/src/config.ts#Config' }
+  const list = { id: 'items', adapter: 'records', entry: 'packages/demo/src/items.ts#items' }
+  const withTags = (surface: unknown[], body: string) => {
+    validCli()
+    collection({ interfaces: ['cli', 'configuration'], surface: [{ id: 'cli', adapter: 'commander', interface: 'cli', entry: 'packages/demo/src/index.ts' }, ...surface] })
+    page('settings', 'reference', body)
+  }
+
+  it('a configuration needs its code, and no other page', () => {
+    withTags([options, list], '## Overview\n\n<FromSource entry="config" />\n\n<FromSource entry="items" />\n')
+    expect(check()).toEqual([])
+    withTags([], '## Overview\n\nText.\n')
+    expect(check()).toMatchObject([{ rule: 'collection-surface', message: expect.stringContaining('interface: configuration') }])
+  })
+
+  it('reports a tag with a wrong name, with no name, and inside a sentence', () => {
+    withTags([options], '## Overview\n\n<FromSource entry="config" />\n\n<FromSource entry="other" />\n\n<FromSource />\n\nText <FromSource entry="config" />.\n')
+    const file = `${ROOT}/settings.mdx`
+    expect(check()).toMatchObject([
+      { rule: 'collection-from-source', level: 'warning', file, line: 11, message: expect.stringContaining('"other"') },
+      { rule: 'collection-from-source', file, line: 13, message: expect.stringContaining('has no entry') },
+      { rule: 'collection-from-source', file, line: 15, message: expect.stringContaining('inside a sentence') },
+    ])
+  })
+
+  it('reports an entry that no page shows, and not a tag in an example', () => {
+    withTags([options, list], '## Overview\n\n```mdx\n<FromSource entry="config" />\n```\n')
+    expect(check()).toMatchObject([
+      { rule: 'collection-from-source', file: valuesFile(), message: expect.stringContaining('"config"') },
+      { rule: 'collection-from-source', file: valuesFile(), message: expect.stringContaining('"items"') },
+    ])
+  })
+})
+
 describe('the rules of a page', () => {
   beforeEach(validCli)
 

@@ -39,12 +39,16 @@ const nullableDeadlineMsSchema = deadlineMsSchema.nullable().optional()
  * `default`; `null` removes that default for this capability.
  */
 export const capabilityDeadlineSchema = z.object({
+  /** Longest wait, in milliseconds, for an admission slot on the model. */
   queueMs: nullableDeadlineMsSchema,
+  /** Longest gap, in milliseconds, between two progress events of a streaming call. */
   idleMs: nullableDeadlineMsSchema,
+  /** Longest run, in milliseconds, from admission to the end of the request. */
   runMs: nullableDeadlineMsSchema
 })
 
 export const loadDeadlineSchema = z.object({
+  /** Longest model load, in milliseconds, measured from the end of the download. */
   loadMs: deadlineMsSchema.optional()
 })
 

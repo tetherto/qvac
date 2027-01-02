@@ -29,12 +29,31 @@ declare module '@/serve/core/config/types' {
   }
 }
 
-interface RawOpenAIOptions {
+/** The options of `serve.openai`, as a person writes them in `qvac.config.*`. */
+export interface OpenAIOptions {
+  /** The options of the audio endpoints. */
   audio?: {
+    /** The options of `POST /v1/audio/speech`. */
     speech?: {
-      defaultVoice?: unknown
-      voices?: unknown
-      maxInputChars?: unknown
+      /**
+       * The voice of a request that sends no `voice`. With `null`, such a
+       * request gets `400 missing_voice`.
+       * @default "alloy"
+       */
+      defaultVoice?: string | null
+      /**
+       * The alias of `serve.models` that speaks each `voice` of a request.
+       * Clients keep the names of the OpenAI voices. Upper and lower case are
+       * equal.
+       */
+      voices?: Record<string, string> | null
+      /**
+       * The most characters of `input`. A longer one gets `400 input_too_long`.
+       * It bounds the memory of a request, because the server holds the whole
+       * audio before it answers. `null` sets no limit.
+       * @default 4096
+       */
+      maxInputChars?: number | null
     }
   }
 }
@@ -53,7 +72,7 @@ export function openaiOptions(serveConfig: ServeConfig): OpenAIServeOptions {
 }
 
 export function parseOpenAIOptions(input: unknown): OpenAIServeOptions {
-  const raw = input as RawOpenAIOptions | undefined
+  const raw = input as OpenAIOptions | undefined
   const rawDefaultVoice = raw?.audio?.speech?.defaultVoice
   let defaultVoice: string | null = DEFAULT_SPEECH_VOICE
 
