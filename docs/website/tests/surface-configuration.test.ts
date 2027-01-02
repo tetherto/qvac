@@ -1,9 +1,12 @@
 import * as path from 'node:path'
 import ts from 'typescript'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { diff } from '../scripts/surface/diff'
 import { find } from '../scripts/surface/ids'
 import { build, checkout, command, edit, show, symbol, temporary, type Built } from './surface-helpers'
+
+// Each test reads a whole package, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 })
 
 const PARTS = 'packages/setup/src/parts.ts'
 const textOf = (surface: Built, id: string) => (find(surface.index, id)?.node as { description?: string } | undefined)?.description

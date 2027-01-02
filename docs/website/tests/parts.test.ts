@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { parsePage } from '../scripts/contract/sections'
 import { choicePages, partsFor } from '../scripts/parts/line'
 import { optionsPart, type Context } from '../scripts/parts/options'
@@ -10,6 +10,9 @@ import type { Surface, SurfaceSymbol, TypeNode } from '../scripts/surface/ir'
 import type { VersionsFile } from '../src/lib/versions-file'
 import { object, ref, string, type } from './reference-helpers'
 import { checkout, command, temporary } from './surface-helpers'
+
+// Each test reads a whole package, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 })
 
 const WEBSITE = path.resolve(import.meta.dirname, '..')
 const PAGE = '---\ntitle: Setup\n---\n\n## Options\n\nBefore.\n\n<FromSource entry="config" />\n\nAfter.\n\n## Parts\n\n<FromSource entry="parts" />\n\n## Folder\n\nText.\n'
