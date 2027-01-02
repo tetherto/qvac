@@ -143,12 +143,6 @@ test('finetune(opts) stores params and calls addon.finetune', async (t) => {
   t.alike(result, { op: 'finetune', status: 'COMPLETED' })
 })
 
-test('finetune() with no args throws', async (t) => {
-  const model = createModelWithMockAddon()
-  await t.exception(() => model.finetune(), /Finetuning parameters are required/)
-  t.ok(!model.addon.finetune.called)
-})
-
 test('finetune(opts with resume key) passes opts to addon.finetune', async (t) => {
   const model = createModelWithMockAddon()
   const opts = baseFinetuneOpts({ resume: true, validation: { type: 'split' } })

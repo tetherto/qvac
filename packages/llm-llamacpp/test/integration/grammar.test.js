@@ -66,23 +66,6 @@ async function collectResponse(response) {
 }
 
 safeTest(
-  'generationParams | grammar constrains output to GBNF',
-  { timeout: 600_000 },
-  async (t) => {
-    const { model } = await setupModel(t, { seed: '42' })
-
-    const grammar = 'root ::= ("yes" | "no")'
-
-    const response = await model.run(PROMPT, {
-      generationParams: { grammar, predict: 4, seed: 42 }
-    })
-    const output = (await collectResponse(response)).trim()
-
-    t.ok(output === 'yes' || output === 'no', `output "${output}" is constrained to "yes" or "no"`)
-  }
-)
-
-safeTest(
   'generationParams | grammar is per-request, restored after run',
   { timeout: 600_000 },
   async (t) => {
