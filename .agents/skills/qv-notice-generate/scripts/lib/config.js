@@ -24,7 +24,9 @@ const MODELS_JSON_PATH = path.join(
 // ---------------------------------------------------------------------------
 const ENGINE_MAP = {
   '@qvac/embed-llamacpp': 'embed-llamacpp',
+  'llamacpp-embedding': 'embed-llamacpp',
   '@qvac/llm-llamacpp': 'llm-llamacpp',
+  'llamacpp-completion': 'llm-llamacpp',
   '@qvac/translation-nmtcpp': 'translation-nmtcpp',
   '@qvac/tts-onnx': 'tts-onnx',
   // The whisper + parakeet engines were unified into packages/asr-ggml, so
