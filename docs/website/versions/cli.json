@@ -1,0 +1,18 @@
+{
+  "package": "@qvac/cli",
+  "kind": "product",
+  "interfaces": [
+    "cli"
+  ],
+  "forwards": [
+    {
+      "package": "@qvac/sdk-tools",
+      "command": "qvac sdk"
+    }
+  ],
+  "path": "/cli",
+  "paths": [
+    "packages/cli/docs/users"
+  ],
+  "lines": []
+}

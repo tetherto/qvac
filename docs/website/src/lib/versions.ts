@@ -25,12 +25,14 @@
 import { parseVersionsFile, type VersionsFile } from './versions-file'
 import sdkVersions from '../../versions/sdk.json'
 import sdkToolsVersions from '../../versions/sdk-tools.json'
+import cliVersions from '../../versions/cli.json'
 import ragVersions from '../../versions/rag.json'
 
 /** Every versions file, by file name. */
 const VERSIONS_FILES: Readonly<Record<string, unknown>> = {
   'sdk.json': sdkVersions,
   'sdk-tools.json': sdkToolsVersions,
+  'cli.json': cliVersions,
   'rag.json': ragVersions,
 }
 

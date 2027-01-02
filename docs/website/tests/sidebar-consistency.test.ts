@@ -13,7 +13,7 @@ vi.mock('@/lib/resolveIcon', () => ({
 
 import { searchPath } from 'fumadocs-core/breadcrumb'
 import { buildCustomTree } from '@/lib/custom-tree'
-import { DOCUMENTED_SOFTWARE, getVersionForPath } from '@/lib/versions'
+import { declaredSoftware, DOCUMENTED_SOFTWARE, getVersionForPath } from '@/lib/versions'
 import type { Node, Root } from 'fumadocs-core/page-tree'
 
 const PAGE_EXTENSIONS = ['.mdx', '.md']
@@ -185,6 +185,20 @@ describe('the unreleased line of a preview build', () => {
 
   it('gets none in a build without it', () => {
     expect(sdkIndexes(buildCustomTree(linePageTree()))).not.toContain('/sdk/preview/')
+  })
+
+  it('is the only root of a product with no release yet', () => {
+    const unreleased = declaredSoftware().filter(({ declaration }) => declaration.kind === 'product' && declaration.lines.length === 0)
+    for (const { declaration } of unreleased) {
+      const indexes = (pageTree: Root) =>
+        buildCustomTree(pageTree).flatMap((node) =>
+          node.type === 'folder' && node.index?.url.startsWith(`${declaration.path}/`) ? [node.index.url] : [],
+        )
+      const pageTree = linePageTree()
+      expect(indexes(pageTree)).toEqual([])
+      pageTree.children.push({ type: 'folder', $id: `root:${declaration.path.slice(1)}/preview`, name: 'preview', children: [] })
+      expect(indexes(pageTree)).toEqual([`${declaration.path}/preview/`])
+    }
   })
 })
 

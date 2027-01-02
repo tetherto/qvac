@@ -7,6 +7,7 @@ import {
   getDocumentedSoftware,
   navigableLines,
   PREVIEW,
+  toDocumentedSoftware,
   versionOfFolder,
   type DocumentedSoftware,
   type DocumentedVersion,
@@ -141,6 +142,12 @@ function isPublished(path: string): boolean {
   return !declared || getDocumentedSoftware(path) !== null;
 }
 
+/** The software declared at `path`, with or without a published line. */
+function declaredAt(path: string): DocumentedSoftware | undefined {
+  const declared = declaredSoftware().find(({ declaration }) => declaration.path === path);
+  return declared && toDocumentedSoftware(declared.declaration);
+}
+
 /**
  * Ecosystem maps what QVAC publishes, whether or not this site documents it.
  * Most of its entries are therefore departures — to another collection, or to
@@ -165,6 +172,7 @@ function ecosystemChildren(
     },
     ...intoCollection('SDK', '/sdk/', 'Code'),
     ...intoCollection('SDK tools', '/sdk-tools/', 'Wrench'),
+    ...intoCollection('CLI', '/cli/', 'Terminal'),
     ...intoCollection('Model provider', '/sdk-tools/http-server/connection/', 'Server'),
     ...intoCollection('RAG', '/rag/', 'ScanSearch'),
     offSite('Assistant app', 'https://qv.ac', 'MonitorPlay'),
@@ -299,6 +307,11 @@ const DECLARED_COLLECTIONS: Collection[] = [
     path: '/sdk-tools',
   },
   {
+    name: 'CLI',
+    description: 'The qvac command, which runs the SDK tools',
+    path: '/cli',
+  },
+  {
     name: 'RAG',
     description: 'Embedded ingestion and retrieval with @qvac/rag',
     path: '/rag',
@@ -399,7 +412,7 @@ function collectionRoots(collection: Collection, pageTree: Root): Node[] {
     ];
   }
 
-  const software = getDocumentedSoftware(collection.path);
+  const software = declaredAt(collection.path);
   if (!software) {
     throw new Error(
       `Collection ${collection.name} declares no children and no manifest ` +
@@ -410,7 +423,7 @@ function collectionRoots(collection: Collection, pageTree: Root): Node[] {
   const current = getCurrentLine(software);
   const folder = collection.path.slice(1);
   // A preview build materializes the unreleased line too, which needs its own
-  // root like any other line.
+  // root like any other line. For a product with no release yet, it is the only one.
   const previewBuilt = folderChildren(pageTree, `${folder}/${PREVIEW}`) !== undefined;
   return navigableLines(software, previewBuilt).map((line): Node => ({
     ...root,
@@ -465,7 +478,7 @@ export function packageRoots(
 
 export function buildCustomTree(pageTree: Root): Node[] {
   return [
-    ...COLLECTIONS.flatMap((collection) =>
+    ...DECLARED_COLLECTIONS.flatMap((collection) =>
       collectionRoots(collection, pageTree),
     ),
     ...packageRoots(pageTree),
