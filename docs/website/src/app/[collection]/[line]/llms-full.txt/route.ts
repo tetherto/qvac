@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getLLMText } from '@/lib/get-llm-text';
+import { isReferencePage, referencesOf } from '@/lib/generated-reference';
 import { isReleaseNotesPage } from '@/lib/docs-open-graph';
 import {
   corpusHeader,
@@ -42,7 +43,8 @@ export async function GET(
   );
   if (!collection || !line) notFound();
 
-  const all = pagesOfLine(line);
+  const published = pagesOfLine(line);
+  const all = published.filter((page) => !isReferencePage(page));
   const pages = all.filter((page) => !isReleaseNotesPage(page));
   const texts = await Promise.all(pages.map(getLLMText));
   const header = corpusHeader({
@@ -51,6 +53,7 @@ export async function GET(
     line,
     pages: pages.length,
     withheld: all.length - pages.length,
+    references: referencesOf(published),
   });
 
   return new Response([header, ...texts].join('\n\n'));

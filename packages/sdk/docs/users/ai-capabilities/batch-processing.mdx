@@ -8,7 +8,7 @@ pageType: use-case
 
 ## Overview
 
-**What it does:** `batchCompletion()` runs **multiple prompts through a single loaded model in one call**, instead of firing a separate [`completion()`](/sdk/reference/api#completion) call per prompt.
+**What it does:** `batchCompletion()` runs **multiple prompts through a single loaded model in one call**, instead of firing a separate [`completion()`](/sdk/api/completion) call per prompt.
 
 **When to use it:** you have several prompts to run against the same model and want them handled together as one job.
 
@@ -29,11 +29,11 @@ Batch processing is specific to **LLM text generation**. It does not apply to ot
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel) — load with `modelConfig.parallel >= 2`.
-2. [`batchCompletion()`](/sdk/reference/api#batchcompletion)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model) — load with `modelConfig.parallel >= 2`.
+2. [`batchCompletion()`](/sdk/api/batch-completion)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 

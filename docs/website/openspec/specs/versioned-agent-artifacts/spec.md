@@ -24,14 +24,14 @@ The site SHALL publish `llms.txt` at three levels: a root router listing the col
 
 ### Requirement: Each line publishes an isolated full corpus
 
-Each documentation line SHALL publish its own `llms-full.txt` containing the full text of that line's pages, excluding release notes, and no page of any other line. The current line's corpus MUST be served at the collection's version-less path and another line's at its versioned path.
+Each documentation line SHALL publish its own `llms-full.txt` containing the full text of that line's pages, excluding release notes and the generated reference, and no page of any other line. The current line's corpus MUST be served at the collection's version-less path and another line's at its versioned path.
 
 Release notes are withheld from every corpus. They are historical changelogs whose bulk inflates the token count without adding context needed to use the release. They remain listed in the line's index and fetchable one page at a time, so nothing a corpus withholds is unreachable.
 
 #### Scenario: The current line's corpus is at the version-less path
 
 - **WHEN** `/sdk/llms-full.txt` is fetched
-- **THEN** it contains the full text of every current-line SDK page and no page of another line
+- **THEN** it contains the full text of every current-line SDK page, except the ones of the generated reference, and no page of another line
 
 #### Scenario: Another line's corpus is at its versioned path
 
@@ -185,3 +185,16 @@ The declaration is prose for a reader that arrived without the hierarchy. It doe
 - **WHEN** a corpus is published without an opening block declaring its scope
 - **THEN** the build fails and names the corpus
 
+### Requirement: The cards are listed, and are not in a corpus
+
+The index of a line SHALL link to the list of the generated reference of each language, and MUST NOT list each card. The list of a language MUST link to every card of that language. No `llms-full.txt` MUST hold a card or a page of a generated reference, and each one MUST say where the reference is.
+
+#### Scenario: An agent goes from the index to a card
+
+- **WHEN** an agent reads the `llms.txt` of a version of the SDK
+- **THEN** it finds the list for Python, and in that list the card of `load_model`
+
+#### Scenario: The full corpus of a line
+
+- **WHEN** an agent reads the `llms-full.txt` of a line
+- **THEN** the corpus has no card, and says where the reference is

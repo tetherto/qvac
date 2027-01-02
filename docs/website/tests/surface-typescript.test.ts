@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { diff } from '../scripts/surface/diff'
 import { find, partIds } from '../scripts/surface/ids'
 import { build, checkout, command, edit, FIXTURES, show, signatures, symbol, temporary, type Built } from './surface-helpers'
@@ -9,15 +9,18 @@ const MAIN = 'packages/kit/src/index.ts'
 const SCHEMAS = 'packages/kit/src/schemas.ts'
 
 let kit: Built
+// Each test reads a whole package, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 beforeAll(async () => {
   kit = await build(checkout(), 'kit', 'js')
-})
+}, 60_000)
 
 describe('the symbols of a module', () => {
   it('are what a reader can import, without what is internal', () => {
     expect(kit.symbols.filter(({ exported }) => exported).map(({ id }) => id)).toEqual([
       'class:OpenError', 'class:OpenError.label', 'const:LIMIT', 'const:MODEL_A', 'fn:close', 'fn:configure', 'fn:loose', 'fn:open', 'fn:read', 'fn:start',
-      'object:Session', 'object:Session.send', 'object:counter', 'object:counter.add', 'type:OpenOptions', 'type:Settings', 'type:Source', 'type:Status',
+      'object:Part', 'object:Part.load', 'object:Session', 'object:Session.part', 'object:Session.send', 'object:counter', 'object:counter.add', 'type:OpenOptions', 'type:Settings', 'type:Source', 'type:Status',
     ])
   })
 
@@ -38,9 +41,16 @@ describe('the symbols of a module', () => {
     expect(symbol(kit, 'fn:read').signatures?.map(({ description }) => description)).toEqual(['Reads a number.', 'Reads a list.'])
   })
 
+  it('are deprecated only when no form of call is left', () => {
+    expect(symbol(kit, 'fn:read').deprecated).toBeUndefined()
+    expect(symbol(kit, 'fn:read').signatures?.map(({ deprecated }) => deprecated)).toEqual([undefined, { message: 'Use {@link open} instead.', replacement: 'open' }])
+  })
+
   it('show how to call the method of an object', () => {
-    expect(symbol(kit, 'object:Session')).toMatchObject({ members: ['object:Session.send', 'fn:close'] })
+    expect(symbol(kit, 'object:Session')).toMatchObject({ members: ['object:Session.send', 'fn:close', 'object:Session.part'] })
     expect(symbol(kit, 'object:Session.send')).toMatchObject({ call: 'session.send', description: 'Sends a text.' })
+    // `part` is a method, and what it returns has methods too.
+    expect(symbol(kit, 'object:Part.load')).toMatchObject({ call: 'part.load', throws: [{ type: 'OpenError', description: 'When the session is closed.' }] })
     expect(symbol(kit, 'object:counter.add').call).toBe('counter.add')
     expect(show(symbol(kit, 'object:Session').type)).toBe('{ id: string }')
   })

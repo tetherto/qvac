@@ -27,6 +27,7 @@ const searchAPI = createFromSource(source, {
   sort: { enabled: false },
   async buildIndex(page) {
     const data = page.data as typeof page.data & {
+      names?: string[];
       structuredData?: StructuredData | (() => Promise<StructuredData>);
     };
     const structured =
@@ -40,7 +41,14 @@ const searchAPI = createFromSource(source, {
       title: page.data.title ?? page.url,
       description: page.data.description,
       tag: pageScopes(page.url),
-      structuredData: { headings: structured?.headings ?? [], contents: [] },
+      structuredData: {
+        headings: [
+          ...(structured?.headings ?? []),
+          // How each language calls it: a reader searches for `load_model`.
+          ...(data.names?.length ? [{ id: '', content: data.names.join(' · ') }] : []),
+        ],
+        contents: [],
+      },
     };
   },
 });

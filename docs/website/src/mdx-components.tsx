@@ -10,6 +10,7 @@ import { Cards } from 'fumadocs-ui/components/card';
 import { CustomTabs, CustomTabsItem } from "@/components/custom-tabs";
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 import { FeaturesInfographic } from "@/components/features-infographic";
+import { Reference } from "@/components/reference";
 import { SmartAnchor, SmartCard } from "@/components/mdx-smart-card";
 
 function WrapCode({ children }: { children: React.ReactNode }) {
@@ -71,6 +72,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     Accordion,
     Accordions,
     FeaturesInfographic,
+    Reference,
     ...StepComponents,
     ...components,
   };

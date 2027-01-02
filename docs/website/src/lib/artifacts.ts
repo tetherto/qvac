@@ -12,6 +12,7 @@
  */
 
 import type { InferPageType } from 'fumadocs-core/source';
+import type { GeneratedReference } from '@/lib/generated-reference';
 import { source } from '@/lib/source';
 import { collectionLines, type CollectionLines, type Line } from '@/lib/lines';
 import {
@@ -148,6 +149,7 @@ export function corpusHeader(
         collections: VersionedCollection[];
         pages: number;
         withheld: number;
+        references: GeneratedReference[];
       }
     | {
         kind: 'line';
@@ -155,6 +157,7 @@ export function corpusHeader(
         line: Line;
         pages: number;
         withheld: number;
+        references: GeneratedReference[];
       },
 ): string {
   const lines: string[] = [];
@@ -209,6 +212,12 @@ export function corpusHeader(
       scope.kind === 'line' ? 'the index above' : 'the line index that lists it';
     lines.push(
       `- ${scope.withheld} release-notes ${scope.withheld === 1 ? 'page is' : 'pages are'} withheld. Fetch one as its own page, from ${whereToFind}.`,
+    );
+  }
+
+  for (const { cards } of scope.references) {
+    lines.push(
+      `- The API reference is not here. It is complete, with one file for each function: ${cards.map(({ name, href }) => `${name} → ${href}`).join(', ')}.`,
     );
   }
 

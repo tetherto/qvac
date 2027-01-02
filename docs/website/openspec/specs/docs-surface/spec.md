@@ -15,7 +15,7 @@ The surface of a package SHALL hold each public symbol with its kind, its descri
 
 #### Scenario: An object with methods
 
-- **WHEN** a public function returns an object with methods, as `createRag` does
+- **WHEN** a public function, or a method of an object that it returns, returns an object with methods, as `createRag` and `rag.scoped` do
 - **THEN** each method is a symbol with its own signature, and with the form in which it is called, as `rag.search`
 - **AND** a method that is already a public function of the package is a reference to that function
 
@@ -211,3 +211,17 @@ A pull request that changes the code of a declared entry SHALL build that entry 
 
 - **WHEN** an entry reads a file of the repository that is outside its declared folders
 - **THEN** the report names the file
+
+### Requirement: CI reports new and changed symbols with no description
+
+A pull request that adds or changes a public symbol SHALL be told which of them have no description, and which of their parameters and fields have none. A symbol that the pull request does not change MUST NOT be in this list. The report MUST NOT block the pull request.
+
+#### Scenario: A new function with no description
+
+- **WHEN** a pull request adds a public function with no description
+- **THEN** the report names the function and its file
+
+#### Scenario: An old gap
+
+- **WHEN** a pull request changes one function, and another one has had no description since before
+- **THEN** the report of the pull request does not name the other one

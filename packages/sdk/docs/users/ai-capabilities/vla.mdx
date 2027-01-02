@@ -21,10 +21,10 @@ The same `vla()` interface drives multiple policy families that differ in (i) ho
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`vlaHparams()`](/sdk/reference/api#vlahparams) — to size your input buffers
-3. [`vla()`](/sdk/reference/api#vla)
-4. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`vlaHparams()`](/sdk/api/vla-hparams) — to size your input buffers
+3. [`vla()`](/sdk/api/vla)
+4. [`unloadModel()`](/sdk/api/unload-model)
 
 The SDK also exposes helpers to prepare the wire-format tensors expected by `vla()`:
 - `vlaPreprocessImage()`: prepares raw camera pixels into the image tensor `vla()` expects.
@@ -33,7 +33,7 @@ The SDK also exposes helpers to prepare the wire-format tensors expected by `vla
 
 These helpers are inlined client-side (no native binding required), so they work under Node, Bun, and Expo even without VLA prebuilds. The natural-language instruction must be tokenized on the consumer side using the model's tokenizer.
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 

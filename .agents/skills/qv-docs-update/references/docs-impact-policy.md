@@ -44,29 +44,17 @@ The feature/fix distinction is about intent and does not predict documentary imp
 
 ## Parameters — the case to get right
 
-A new parameter is rarely `GENERATED_DOCS_ONLY`. The generated API summary says so about itself, verbatim:
+The generated API reference has each parameter, in every language, with its type, its default and the description that the source gives it. It never says when to reach for the parameter in a task.
 
-```text
-> **Fields shown**: description, signature, throws, examples, deprecation, prototype.
-> **Fields intentionally omitted**: parameter descriptions, return field descriptions
-> (covered by IDE hover and `.d.ts` declarations).
->
-> This page is intentionally a high-level index.
-```
+If a user cannot use the feature without knowing the parameter, then it belongs on the capability page. That is the pattern `<sdk-line>/ai-capabilities/text-generation.mdx` already follows for its generation controls. Else the reference is enough, when the source describes the parameter. If the source does not, name the parameter in the report, so the developer adds its description to the source. Do not write in a page what the source must say.
 
-So the summary shows that the parameter exists, in the signature. It never says what the parameter means or when to reach for it.
+## `GENERATED_DOCS_ONLY`
 
-If a user cannot use the feature without knowing the parameter, then it belongs on the capability page. That is the pattern `<sdk-line>/ai-capabilities/text-generation.mdx` already follows for its generation controls. If the parameter is a tuning knob whose name and type say everything, then the summary is enough.
+Use it for three cases:
 
-## `GENERATED_DOCS_ONLY` — narrow by design
-
-Reserve it for three cases:
-
-- a change the API summary expresses in full, given the field list above;
+- a change that the API reference expresses in full: a signature, a type, a default, a described parameter that no page needs to explain, or an error;
 - a new symbol whose use needs no prose at all, which is rare;
 - refactored internal types with no effect on the observable contract.
-
-Revisit this section when the full deterministic API reference ships. The narrowness above follows from the summary being a high-level index today. Once per-parameter detail is generated, cases that are `DOCS_UPDATE_REQUIRED` now become legitimately `GENERATED_DOCS_ONLY`, and this policy will over-report.
 
 ## Deciding the state
 

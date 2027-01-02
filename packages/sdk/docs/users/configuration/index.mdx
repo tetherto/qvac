@@ -122,7 +122,7 @@ Model types (allowed keys): `llm` | `embeddings` | `whisper` | `parakeet` | `bci
 <Callout type="info">
   **Important:** for the exact config fields supported by each model type (key),
   see [`modelConfig` — `loadModel()` at `@qvac/sdk` API
-  reference](/sdk/reference/api#loadmodel).
+  reference](/sdk/api/load-model).
 </Callout>
 
 ### CPU polling for llama.cpp models
@@ -179,7 +179,7 @@ The `serve.models` field is a map of model aliases to model entries. Keys are th
 | `type`    | Model type: `llm` \| `embeddings` \| `whisper` \| `parakeet` \| `nmt` \| `tts` \| `ocr` \| `whispercpp-audio-translation` \| `diffusion`. | `string`  | Yes (if using `src`)                                   |
 | `default` | Use as the default model for its endpoint category.                                                                                       | `boolean` | No (`false`)                                           |
 | `preload` | Load the model at server startup. When `false`, it loads lazily on the first request that names it (cold start).                          | `boolean` | No (`true` for constant entries, `false` for explicit) |
-| `config`  | Model config overrides (same as [`modelConfig` in `loadModel()`](/sdk/reference/api#loadmodel)).                                          | `object`  | No                                                     |
+| `config`  | Model config overrides (same as [`modelConfig` in `loadModel()`](/sdk/api/load-model)).                                          | `object`  | No                                                     |
 
 Example:
 

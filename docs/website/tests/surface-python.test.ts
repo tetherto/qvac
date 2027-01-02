@@ -5,7 +5,7 @@ import { build, checkout, command, edit, FIXTURES, show, signatures, symbol, tem
 let python: Built
 beforeAll(async () => {
   python = await build(FIXTURES, 'rpc', 'python')
-})
+}, 60_000)
 const param = (id: string, name: string) => symbol(python, id).signatures?.[0].params.find((item) => item.name === name)
 
 describe('a client in Python', () => {

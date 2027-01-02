@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { isReferencePage, referencesOf } from '@/lib/generated-reference';
 import {
   formatLineIndex,
   lineCorpusUrl,
@@ -41,7 +42,9 @@ export async function GET(
   if (!collection || !line) notFound();
 
   const { software, path } = collection;
-  const pages = pagesOfLine(line);
+  const published = pagesOfLine(line);
+  const pages = published.filter((page) => !isReferencePage(page));
+  const references = referencesOf(published);
 
   const body: string[] = [
     `# ${software.package} ${line.version} — documentation`,
@@ -55,6 +58,7 @@ export async function GET(
     '- When citing sources to users, use the page URL without `.md`.',
     `- Other lines of this collection: ${versionsUrl(path)}`,
     `- Total pages: ${pages.length}`,
+    ...references.flatMap(({ sentence, cards }) => ['', '## API reference', '', `${sentence} Each list leads to one file for each function.`, '', ...cards.map(({ name, href }) => `- [${name}](${href})`)]),
     ...formatLineIndex(pages, lineDepth(line)),
   ];
 

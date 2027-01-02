@@ -21,11 +21,11 @@ It supports two modes — `txt2vid` (from a text prompt) and `img2vid` (animate 
 
 Use the following sequence of function calls:
 
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`video()`](/sdk/reference/api#video)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`video()`](/sdk/api/video)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ### `video()`
 
@@ -108,7 +108,7 @@ For models available as constants, see [SDK — Models](/sdk#models).
 
 ## Performance profiles
 
-[`loadModel()`](/sdk/reference/api#loadmodel) applies speed settings for some model and GPU combinations by default (`modelConfig.performanceProfile: "auto"`). Both video profiles need the full file layout, including the audio VAE (`audioVaeModelSrc`):
+[`loadModel()`](/sdk/api/load-model) applies speed settings for some model and GPU combinations by default (`modelConfig.performanceProfile: "auto"`). Both video profiles need the full file layout, including the audio VAE (`audioVaeModelSrc`):
 
 - **MiniMax-H3** (FL2VA, Q4_K): global flash attention on NVIDIA RTX 5090 (CUDA or Vulkan), DGX Spark (CUDA) and Apple M3 Ultra (Metal). Setting `flashAttention` yourself overrides it.
 - **LTX-2.3** (`LTX_2_3_22B_Q5_K_M` with `GEMMA_3_12B_Q4_K_XL`, `LTX_2_3_22B_DISTILLED_EMBEDDINGS_CONNECTORS`, `LTX_2_3_VIDEO_VAE` and `LTX_2_3_AUDIO_VAE`): F16 transformer weights on Apple M3 Ultra (Metal). It needs output limits of at most 512×320 and 97 frames, at least 96 GiB of physical memory with 76 GiB available at load, and weights kept on the GPU, so no `offloadToCpu` and no non-Metal `paramsBackend`. Setting `tensorTypeRules` yourself overrides it.
@@ -129,7 +129,7 @@ const modelId = await loadModel({
 });
 ```
 
-`loadModel()` rejects a config that sets only some of the limits. Once declared, the limits apply whether or not a profile is selected: a [`video()`](/sdk/reference/api#video) request above them fails before generation. The LTX profile uses about 26 GiB more memory and loads more slowly, so for a model that generates a single clip, load with `performanceProfile: "off"`.
+`loadModel()` rejects a config that sets only some of the limits. Once declared, the limits apply whether or not a profile is selected: a [`video()`](/sdk/api/video) request above them fails before generation. The LTX profile uses about 26 GiB more memory and loads more slowly, so for a model that generates a single clip, load with `performanceProfile: "off"`.
 
 Set `performanceProfile: "off"` to keep the default settings. Profiles also stay off when you set `maxVram`, `streamLayers`, `type`, `tensorTypeRules`, `vaeAutoCpuFallback`, `diffusionFlashAttention: false`, `device: "cpu"`, or a `backend` with per-module or multi-device assignments.
 

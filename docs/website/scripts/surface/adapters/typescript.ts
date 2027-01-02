@@ -383,7 +383,8 @@ class Reader {
       }
       const returnsDescription = signature.getJsDocTags().filter(({ name }) => name === 'returns' || name === 'return').map((tag) => ts.displayPartsToString(tag.text).trim())[0]
       const own = signatures.length > 1 ? ts.displayPartsToString(signature.getDocumentationComment(this.checker)).trim() : ''
-      return { ...(own && { description: own }), params, returns: this.type(signature.getReturnType(), stack), ...(returnsDescription && { returnsDescription }) }
+      const deprecated = signatures.length > 1 ? signature.getJsDocTags().filter(({ name }) => name === 'deprecated').map((tag) => deprecation(ts.displayPartsToString(tag.text).trim()))[0] : undefined
+      return { ...(own && { description: own }), ...(deprecated && { deprecated }), params, returns: this.type(signature.getReturnType(), stack), ...(returnsDescription && { returnsDescription }) }
     })
   }
 
@@ -393,12 +394,14 @@ class Reader {
     if (signatures.length > 1) {
       const first = item.signatures.find(({ description }) => description)?.description
       if (first) item.description = first
+      // A function is deprecated when no form of call is left.
+      if (!item.signatures.every(({ deprecated }) => deprecated)) delete item.deprecated
     }
     const throws = [...this.tags(symbol, 'throws'), ...this.tags(symbol, 'exception')].map((text) => {
       const [, type, description] = /^(?:\{([^}]+)\}\s*)?([\s\S]*)$/.exec(text) ?? []
       return { ...(type && { type }), ...(description && { description }) }
     })
-    if (throws.length > 0) item.throws = throws
+    if (throws.length > 0) item.throws = throws.filter((error, at) => throws.findIndex((other) => other.type === error.type && other.description === error.description) === at)
     const calls = this.calls(symbol)
     if (calls.length > 0) item.calls = calls
   }
@@ -647,6 +650,10 @@ class Reader {
     this.names.set(named, { id: item.id, name: item.name })
     this.returned.add(item.id)
     if (!known) this.pending.push(() => this.define(named, value, item.id))
+    // What its methods return is called in the same way: `rag.scoped(…).search(…)`.
+    for (const property of this.checker.getPropertiesOfType(value)) {
+      for (const signature of this.present(this.checker.getTypeOfSymbol(property)).type.getCallSignatures()) this.markReturned(signature.getReturnType())
+    }
   }
 
   /** A reader chooses only in what they give, so a union in a returned value has no choice. */

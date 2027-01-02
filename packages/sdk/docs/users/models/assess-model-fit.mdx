@@ -8,16 +8,16 @@ pageType: use-case
 
 ## Overview
 
-[`assessModelFit()`](/sdk/reference/api#assessmodelfit) answers one question before anything is downloaded: do these models fit in this device's memory when loaded together? For every model it runs the engine's own fitter, against the model where it is already on disk and otherwise against the registry's weightless description of it, tens of KB, the tensor list with no data section. Each fitter reports the memory its load takes on each device. The SDK sums that memory per device and compares the totals against what is free.
+[`assessModelFit()`](/sdk/api/assess-model-fit) answers one question before anything is downloaded: do these models fit in this device's memory when loaded together? For every model it runs the engine's own fitter, against the model where it is already on disk and otherwise against the registry's weightless description of it, tens of KB, the tensor list with no data section. Each fitter reports the memory its load takes on each device. The SDK sums that memory per device and compares the totals against what is free.
 
-It is **advisory**. It never downloads weights or loads a model, and it does not block [`loadModel()`](/sdk/reference/api#loadmodel), reserve memory, pick a model for you, or make any claim about speed.
+It is **advisory**. It never downloads weights or loads a model, and it does not block [`loadModel()`](/sdk/api/load-model), reserve memory, pick a model for you, or make any claim about speed.
 
 ## Functions
 
-1. [`assessModelFit()`](/sdk/reference/api#assessmodelfit) — describe the loads you are considering, as `loadModel()` takes them.
-2. [`downloadAsset()`](/sdk/reference/api#downloadasset) or [`loadModel()`](/sdk/reference/api#loadmodel) — fetch whichever model you picked.
+1. [`assessModelFit()`](/sdk/api/assess-model-fit) — describe the loads you are considering, as `loadModel()` takes them.
+2. [`downloadAsset()`](/sdk/api/download-asset) or [`loadModel()`](/sdk/api/load-model) — fetch whichever model you picked.
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Parameters
 
@@ -35,7 +35,7 @@ assessModelFit({
 
 ### `models`
 
-The models, at least one, assessed as if loaded at the same time. Each takes the same parameters as [`loadModel()`](/sdk/reference/api#loadmodel):
+The models, at least one, assessed as if loaded at the same time. Each takes the same parameters as [`loadModel()`](/sdk/api/load-model):
 
 - `modelSrc` — the model, as `loadModel()` takes it. A path on disk is read directly, and so is a catalog constant whose files are already downloaded to the models cache. Any other catalog constant resolves to the registry's weightless description of the model.
 - `modelType` — optional. The engine that would run the load, inferred from `modelSrc` when omitted, as `loadModel()` infers it. Required only where the source names no engine.
@@ -94,7 +94,7 @@ A model the SDK cannot size has `status: "unknown"`, no rows, empty `stats` and 
 
 ### Errors
 
-A load that [`loadModel()`](/sdk/reference/api#loadmodel) would refuse throws the same error: no plugin for the model type, or a config the plugin refuses. An engine fitter that cannot assess the load, such as a model it cannot read or an engine that fails to run it, throws `MODEL_FIT_REJECTED` with the underlying message. A companion file, such as a projector, VAE or codec, does not load on its own and fails this way; assess the model that loads it, with the companion in its `modelConfig`. A load that would start but cannot be sized is `unknown`.
+A load that [`loadModel()`](/sdk/api/load-model) would refuse throws the same error: no plugin for the model type, or a config the plugin refuses. An engine fitter that cannot assess the load, such as a model it cannot read or an engine that fails to run it, throws `MODEL_FIT_REJECTED` with the underlying message. A companion file, such as a projector, VAE or codec, does not load on its own and fails this way; assess the model that loads it, with the companion in its `modelConfig`. A load that would start but cannot be sized is `unknown`.
 
 ## Where verdicts are available
 
@@ -106,11 +106,11 @@ Everything else is `unknown`: `onnx-tts`, `ggml-vla`, a translation, classificat
 
 ## Load-time check
 
-Once the weights are on disk, [`loadModel()`](/sdk/reference/api#loadmodel) runs the same engine fitter against the real files and the resolved load settings before it loads, with the same calculation. The fitter runs in the SDK's worker process on every platform.
+Once the weights are on disk, [`loadModel()`](/sdk/api/load-model) runs the same engine fitter against the real files and the resolved load settings before it loads, with the same calculation. The fitter runs in the SDK's worker process on every platform.
 
 A fit that does not finish, because the fitter crashed or the process was killed, is retried on the next load with the same settings. A second one in a row resolves to `unknown` for a while. A fitter that does not return within 30 seconds resolves to `unknown` and the load continues. A fitter that rejects the load is logged and resolves to `unknown`, so the check never fails a load on its own. Cancelling a load during its fit stops it before the model loads. Verdicts appear on the SDK log stream as `[advisory-fit:…]` lines.
 
-[`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo) returns the outcome as `fitProbe`, in the same shape as an `assessModelFit()` result with one model: `verdict`, `pools`, and `models` holding the engine's own fit result.
+[`getLoadedModelInfo()`](/sdk/api/get-loaded-model-info) returns the outcome as `fitProbe`, in the same shape as an `assessModelFit()` result with one model: `verdict`, `pools`, and `models` holding the engine's own fit result.
 
 ### `modelFitPolicy`
 

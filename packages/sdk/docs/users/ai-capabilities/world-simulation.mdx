@@ -19,12 +19,12 @@ World simulation is hardware-intensive. With weights held in video memory (the d
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`worldCreateScene()`](/sdk/reference/api) — once per world
-3. [`worldStep()`](/sdk/reference/api) — repeatedly, one call per generated block
-4. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`worldCreateScene()`](/sdk/api) — once per world
+3. [`worldStep()`](/sdk/api) — repeatedly, one call per generated block
+4. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ### `worldCreateScene()`
 
@@ -109,7 +109,7 @@ world: {
 
 These live under `world` rather than at the top level. The flat `paramsBackend`, `maxVram`, `streamLayers` and `verbosity` accepted by image and video generation do not reach a walk session, so passing one in world mode fails at `loadModel()` and names the `world.*` field to use instead.
 
-[`assessModelFit()`](/sdk/reference/api#assessmodelfit) and the fit check in [`loadModel()`](/sdk/reference/api#loadmodel) size a walk when the load names a pre-built `sceneSrc`: they count the transformer, the decoder, the attention caches and the history a walk accumulates. `world.fitSteps` (default `100`) sets how many walk steps that estimate covers; it does not limit the walk. Scene creation is not part of the estimate, so a load without `sceneSrc` gets no engine estimate.
+[`assessModelFit()`](/sdk/api/assess-model-fit) and the fit check in [`loadModel()`](/sdk/api/load-model) size a walk when the load names a pre-built `sceneSrc`: they count the transformer, the decoder, the attention caches and the history a walk accumulates. `world.fitSteps` (default `100`) sets how many walk steps that estimate covers; it does not limit the walk. Scene creation is not part of the estimate, so a load without `sceneSrc` gets no engine estimate.
 
 ## Example
 

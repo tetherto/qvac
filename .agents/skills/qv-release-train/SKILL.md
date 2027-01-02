@@ -34,9 +34,6 @@ the per-package flow in `docs/gitflow.md`.
 - Make the workspace exclusion of the packages outside the train its own
   commit in the release PR ("Making a release" in `docs/ci/RELEASE-TRAIN.md`),
   and leave it out of the backmerge.
-- When the train moves `@qvac/sdk` to a new minor, regenerate its API summary
-  into the release PR and the backmerge (step 5 of `docs/ci/RELEASE-TRAIN.md`),
-  and confirm the page body changed, not only its title.
 - Open both PRs with `qv-sdk-pr-create`: one release PR, one backmerge, for the
   whole train.
 - Do not open the documentation pin PR yourself. Merging the release PR

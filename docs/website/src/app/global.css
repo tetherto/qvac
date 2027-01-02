@@ -352,3 +352,45 @@
   }
 }
 
+/* The fields of a generated reference. A page can have hundreds of them, so the
+   classes are here and not in each element. */
+.ref-fields {
+  margin-block: 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+}
+
+.ref-fields > div {
+  padding: 0.75rem 1rem;
+}
+
+.ref-fields > div + div {
+  border-top: 1px solid var(--color-fd-border);
+}
+
+.ref-fields > div > p {
+  margin-block: 0.25rem;
+}
+
+.ref-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.ref-field > b {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.875rem;
+}
+
+.ref-field > i {
+  font-size: 0.75rem;
+  font-style: normal;
+  color: var(--color-fd-muted-foreground);
+}
+
+.ref-type {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

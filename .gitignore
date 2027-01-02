@@ -57,8 +57,6 @@ plugins/*/changelog/*/announcement-post.txt
 .cursor/plans/
 .cursor/rules/dev-diary-local.mdc
 
-docs/website/scripts/api-docs/api-data.json
-
 # Per-job vcpkg downloads tree used by .github/actions/setup-vcpkg
 # (VCPKG_DOWNLOADS=$GITHUB_WORKSPACE/.vcpkg-downloads). Never commit.
 .vcpkg-downloads/

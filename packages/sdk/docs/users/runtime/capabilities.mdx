@@ -9,7 +9,7 @@ pageType: use-case
 
 ## Overview
 
-An app built and released separately from the runtime it talks to cannot assume which operations that runtime serves: the runtime may have been assembled with a reduced plugin set, or with plugins from another vendor. [`getRuntimeCapabilities()`](/sdk/reference/api#getruntimecapabilities) lists the capability contracts the runtime's registered plugins declare, so the app can check for the contracts it needs before it loads a model.
+An app built and released separately from the runtime it talks to cannot assume which operations that runtime serves: the runtime may have been assembled with a reduced plugin set, or with plugins from another vendor. [`getRuntimeCapabilities()`](/sdk/api/get-runtime-capabilities) lists the capability contracts the runtime's registered plugins declare, so the app can check for the contracts it needs before it loads a model.
 
 Each entry names a contract and its major version:
 

@@ -86,7 +86,7 @@ A [custom plugin](/sdk/configuration/plugins/write-custom-plugin) handler called
 - An entry for one capability replaces `default` field by field. `null` removes a default for that capability.
 - `load.loadMs` bounds model loads. It takes nothing from `capabilities.default`, and it is not set per capability: one loaded model can serve several capabilities.
 
-A request uses the entry of the contract that lists its operation: `diffusion()` uses `image-generation`, `video()` uses `video-generation`. [`invokePlugin()`](/sdk/reference/api#invokeplugin) uses the contract in which the model's plugin lists the invoked handler, which is how a third-party contract such as `acme.diarization` is configured. A handler that no contract lists uses `capabilities.default` alone.
+A request uses the entry of the contract that lists its operation: `diffusion()` uses `image-generation`, `video()` uses `video-generation`. [`invokePlugin()`](/sdk/api/invoke-plugin) uses the contract in which the model's plugin lists the invoked handler, which is how a third-party contract such as `acme.diarization` is configured. A handler that no contract lists uses `capabilities.default` alone.
 
 The configuration is checked for ID format when it is loaded. At startup the runtime logs a warning for each configured ID that no registered plugin provides.
 

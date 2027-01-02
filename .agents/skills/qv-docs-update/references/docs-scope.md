@@ -83,7 +83,7 @@ packages/** outside <sdk-line> and <cli-line>   # source is never edited
 
 The two collection globs deny every released line held in place. They cannot collide with the allowlist: the line this skill writes to is in its package, outside `content/docs/` entirely.
 
-`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API summary is produced from the SDK source by the generators in `docs/website/scripts/`, in every line, and the release-notes entry beside it is a link to that minor's GitHub release rather than a page. A hand-written patch there is overwritten when the next release PR regenerates it.
+`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API reference is generated from the source of the package when the website is built, at `/sdk/api`, and it has no file in the package. `reference/` has only the link to the GitHub release of the minor.
 
 `how-it-works.mdx` explains the architecture behind the SDK rather than how to use it. It moved into the SDK line from the old `about/` section and keeps that section's read-only status.
 

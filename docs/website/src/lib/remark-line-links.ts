@@ -1,6 +1,10 @@
 // Relative, not aliased: this module is part of `source.config.ts`'s import
 // graph, which the MDX config loader resolves outside the Next path aliases.
+import { existsSync } from 'node:fs'
+import * as path from 'node:path'
 import { versionOfFile } from './content-line'
+import { currentAddress } from './moved-pages'
+import { getCurrentLine, getDocumentedSoftware } from './versions'
 
 /**
  * Resolves an internal link into the documentation line of the page that
@@ -17,7 +21,8 @@ import { versionOfFile } from './content-line'
  * Only same-collection links move. A link to an unversioned page resolves
  * wherever that page lives, and a link to another versioned collection
  * resolves at that collection's current line, because no line of one
- * collection is pinned to a line of another.
+ * collection is pinned to a line of another. When the page has another address
+ * in that line, the link gets it (`moved-pages.ts`).
  *
  * Both link surfaces are covered, because the content uses both: Markdown
  * links, and the `href` of a JSX component such as Fumadocs' `<Card>`.
@@ -88,26 +93,45 @@ function splitSuffix(url: string): [string, string] {
   return at === -1 ? [url, ''] : [url.slice(0, at), url.slice(at)]
 }
 
-function walk(node: Node, line: Line): void {
+/** Whether the current line of a collection has a page at a version-less address. */
+export function hasCurrentPage(content: string, pathname: string): boolean {
+  const software = getDocumentedSoftware(pathname)
+  const line = software && getCurrentLine(software)
+  if (!line) return false
+  const page = path.join(content, software.path, line.folder, pathname.slice(software.path.length))
+  return existsSync(`${page}.mdx`) || existsSync(path.join(page, 'index.mdx'))
+}
+
+/** A link into another collection, at the address that its current line has. */
+export function resolveOther(url: string, filePath: string): string {
+  const normalized = filePath.replaceAll('\\', '/')
+  const at = normalized.lastIndexOf('content/docs/')
+  const software = getDocumentedSoftware(url.split(/[#?]/)[0])
+  if (at === -1 || !software || software.path === `/${versionOfFile(filePath)?.collection}`) return url
+  return currentAddress(url, (pathname) => hasCurrentPage(normalized.slice(0, at + 'content/docs'.length), pathname))
+}
+
+function walk(node: Node, resolve: (url: string) => string): void {
   if ((node.type === 'link' || node.type === 'definition') && node.url) {
-    node.url = resolveLink(node.url, line)
+    node.url = resolve(node.url)
   }
 
   for (const attribute of node.attributes ?? []) {
     if (attribute.name === 'href' && typeof attribute.value === 'string') {
-      attribute.value = resolveLink(attribute.value, line)
+      attribute.value = resolve(attribute.value)
     }
   }
 
   for (const child of node.children ?? []) {
-    walk(child, line)
+    walk(child, resolve)
   }
 }
 
 export default function remarkLineLinks() {
   return (tree: Node, file: { path?: string }) => {
-    const line = file.path ? lineOfFile(file.path) : null
-    if (!line) return
-    walk(tree, line)
+    const { path: filePath } = file
+    if (!filePath) return
+    const line = lineOfFile(filePath)
+    walk(tree, (url) => resolveOther(line ? resolveLink(url, line) : url, filePath))
   }
 }

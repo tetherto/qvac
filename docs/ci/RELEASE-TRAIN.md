@@ -97,21 +97,9 @@ native addon's copy has no prebuilds, so the train never links one (see
    git add pnpm-workspace.yaml pnpm-lock.yaml
    ```
 
-   When the train moves `@qvac/sdk` to a new minor, regenerate its API summary,
-   `packages/sdk/docs/users/reference/api.mdx`, from the source the release
-   ships, and carry it in both the release PR and the backmerge. A patch keeps
-   the summary of its minor, and the generator refuses a line already released.
-
-   ```bash
-   cd docs/website && bun run scripts/generate-api-docs.ts <sdk x.y.z> --force-extract
-   git diff --stat -- ../../packages/sdk/docs/users/reference/api.mdx
-   ```
-
-   The diff must change the page body, not only its title: a one-line diff
-   means TypeDoc did not re-run. The generator also points the line's
-   `Release Notes` sidebar entry (`reference/meta.json`) at the new minor's
-   GitHub release. When the release PR merges, the documentation pin lands on
-   the merge commit (step 6), so the published line carries the new summary.
+   The API reference of the documentation needs no step here: the site
+   generates it from the source of the commit that the documentation pin lands
+   on (step 6).
 
 6. Cut `release-train-<train>-<anchor version>` from `upstream/main`. Open the
    release PR into it from a head not named `release-*`, and the backmerge PR
@@ -129,9 +117,8 @@ native addon's copy has no prebuilds, so the train never links one (see
    - a patch release moves its minor's existing line to the train branch, and
      declares no line.
 
-   The pin lands on the commit the packages publish from, with the API summary
-   the release PR regenerated, and a release PR that is never merged opens no
-   pin PR. If the workflow did not run, dispatch it with the train branch.
+   The pin lands on the commit the packages publish from, and a release PR that
+   is never merged opens no pin PR. If the workflow did not run, dispatch it with the train branch.
    Report the PR's URL. The workflow builds the site
    with the new pins before it opens the PR, tags each pinned commit so it
    outlives the train branch, and opens the PR as the docs pin GitHub App, so

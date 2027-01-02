@@ -8,10 +8,10 @@ pageType: use-case
 
 ## Overview
 
-[Text generation](/sdk/ai-capabilities/text-generation) supports multimodal prompts. A user message in the [`completion()`](/sdk/reference/api#completion) history can mix text and media files, in the order you give them. You can include several images in the same message (e.g., to compare two images).
+[Text generation](/sdk/ai-capabilities/text-generation) supports multimodal prompts. A user message in the [`completion()`](/sdk/api/completion) history can mix text and media files, in the order you give them. You can include several images in the same message (e.g., to compare two images).
 
 Compared to text-only completion inference, the key differences are:
-- You must load a multimodal-capable LLM **and** its matching `projectionModelSrc` via [`loadModel()`](/sdk/reference/api#loadmodel).
+- You must load a multimodal-capable LLM **and** its matching `projectionModelSrc` via [`loadModel()`](/sdk/api/load-model).
 - A `user` message passes `content` as an ordered array of text and media parts (see [Ordered text and media](#ordered-text-and-media)).
 - Images larger than 50 megapixels (width × height) are rejected before decoding. To accept larger images, raise the limit at load time with `modelConfig.imageMaxMegapixels` (a positive integer, in millions of pixels).
 - Aside from the content parts, you still call `completion({ modelId, history, stream })` the same way and consume the same streaming output.
@@ -19,11 +19,11 @@ Compared to text-only completion inference, the key differences are:
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`completion()`](/sdk/reference/api#completion)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`completion()`](/sdk/api/completion)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 

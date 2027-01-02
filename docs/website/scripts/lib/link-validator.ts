@@ -18,6 +18,9 @@ import {
   getDocumentedSoftware,
 } from "../../src/lib/versions.js";
 import { stripMdxComments } from "../../src/lib/mdx-comments.js";
+import { referencePackages } from "../reference/load.js";
+import { FOLDER } from "../reference/publish.js";
+import { currentAddress } from "../../src/lib/moved-pages.js";
 
 const INTERNAL_LINK_PATTERNS = [
   /href="(\/[^"]*?)"/g,
@@ -119,9 +122,14 @@ function resolveLink(
   sourcePath: string,
   fileIndex: Set<string>,
 ): boolean {
-  return contentPathsOfLink(linkPath, sourcePath).some((contentPath) =>
-    hasPage(fileIndex, contentPath),
-  );
+  const built = (link: string) =>
+    contentPathsOfLink(link, sourcePath).some((contentPath) => hasPage(fileIndex, contentPath));
+  if (built(linkPath)) return true;
+  // A page of another collection can have another address in its current line:
+  // the build resolves it (src/lib/remark-line-links.ts).
+  const collection = getDocumentedSoftware(linkPath)?.path.slice(1);
+  if (!collection || sourcePath.startsWith(`${collection}/`)) return false;
+  return built(currentAddress(linkPath, built).split("#")[0]);
 }
 
 /**
@@ -170,6 +178,9 @@ export async function validateDevelopmentLine(
   ]);
   const versions = getDocumentedSoftware(`/${slug}`)?.versions ?? [];
   const broken: BrokenLink[] = [];
+  // The generated pages are not in the folder: the build of the website, which
+  // has them, checks the links to them.
+  const generated = referencePackages().some(({ name }) => name === path.basename(slug));
 
   for (const file of files) {
     const content = await fs.readFile(file, "utf-8");
@@ -185,7 +196,7 @@ export async function validateDevelopmentLine(
       // software's path the published path carries is dropped here.
       const resolved =
         own && !named
-          ? hasPage(lineIndex, rest.join("/"))
+          ? (generated && rest[0] === FOLDER) || hasPage(lineIndex, rest.join("/"))
           : // Prefixed with the collection so the reader counts as outside
             // every other one, which is how a cross-collection link resolves.
             resolveLink(linkPath, `${slug}/${source}`, docsIndex);

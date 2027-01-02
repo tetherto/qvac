@@ -282,8 +282,8 @@ Behaviour:
 - Omitted, current behaviour is unchanged.
 
 Generated coverage:
-- The API summary will list completion() with the new signature.
-- The API summary will NOT describe what maxTokens means. It omits parameter descriptions by design.
+- The API reference will list maxTokens in completion(), with its type, its default and the description that it has in the source.
+- The API reference will NOT say when to use maxTokens in a task.
 
 Documentary implication:
 maxTokens is essential to controlling output, so it belongs on the capability page, per the policy on essential parameters.
@@ -358,15 +358,15 @@ There are four routers, and their hits are unioned. R1, R2 and R4 are exact: eac
 | Router | Binding it resolves | Buckets it covers |
 | --- | --- | --- |
 | R1 | the literal `file=<rootDir>/…` directive in a fence | `examples` |
-| R2 | the `/sdk/reference/api#<symbol>` anchor | `api`, export diff |
+| R2 | the `/sdk/api/<symbol>` link | `api`, export diff |
 | R4 | the `` ### `qvac <command>` `` heading | `cli-command` |
 | R3 | [references/routing-map.yaml](references/routing-map.yaml) | everything else |
 
 Four router behaviours affect how you read the output:
 
 - R1 has no false-positive mode. No page inlines a full example. A TS example also routes the page that shows its transpiled `dist/**.js` counterpart.
-- R2 takes symbols from the barrel, not the filename. `completion-stream.ts` exports `completion`, so the anchor is `#completion` and never `#completionstream`. `rag.ts` exports nine functions and `transcribe.ts` exports two. Use the same rule when you write a link in a patch.
-- R2 also has a secondary pass for a symbol linked somewhere other than its anchor, reported as the weaker binding. `text-generation.mdx` links the text `` `batchCompletion()` `` to the batch-processing page instead of to its API anchor, and carries a paragraph on how that function shares `parallel` slots. That page is a real target even though the anchor is absent. A symbol mentioned in prose with no link at all is routed by nothing.
+- R2 takes symbols from the barrel, not the filename. `completion-stream.ts` exports `completion`, so the link is `/sdk/api/completion` and never `/sdk/api/completion-stream`. `rag.ts` exports nine functions and `transcribe.ts` exports two. Use the same rule when you write a link in a patch.
+- R2 also has a secondary pass for a symbol linked somewhere other than its page in the reference, reported as the weaker binding. `text-generation.mdx` links the text `` `batchCompletion()` `` to the batch-processing page instead of to its page in the reference, and carries a paragraph on how that function shares `parallel` slots. That page is a real target even though the link is absent. A symbol mentioned in prose with no link at all is routed by nothing.
 - R4 also routes the narrative sections that describe a command outside `## Reference`, and for `serve/` it adds the whole `<cli-line>/http-server/**` subtree. That subtree is in the CLI's line, not the SDK's: the HTTP server ships in the SDK and is documented under `qvac sdk serve`, and the two collections are versioned independently.
 - R3 runs per file, not per run. It picks up only the files the exact routers could not resolve. A commit that touches an example and a config module gets an R1 hit for the example, and R3 still runs for the config module. One file's exact hit never suppresses the fallback for another file.
 
@@ -391,7 +391,7 @@ DOCS_TARGETS — 2 pages, 3 targets
 
 <sdk-line>/ai-capabilities/text-generation.mdx
   1. Section: "Features"
-     Via:     R2 (completion -> /sdk/reference/api#completion)
+     Via:     R2 (completion -> /sdk/api/completion)
      Reason:  the list of generation controls is complete today and would
               become incomplete by omitting maxTokens.
      Action:  list maxTokens among the controls.
@@ -429,7 +429,7 @@ or the source change mixes scopes. The patches stand.
 
 6. For each entry in `new_capability_symbols[]`, classify the symbol by the rule in [States](#states), then run the matching subprocedure, below. If the symbol performs inference, run `NEW_CAPABILITY_PAGE`. Else run `NEW_MODELS_PAGE`.
 
-Both subprocedures also apply to a symbol the router could not place because **no page links its anchor yet**. R2 binds a page by the `/sdk/reference/api#<symbol>` link it already contains, so a public symbol that no prose page mentions routes to nothing and reaches `unrouted[]` whether or not it is new in this run. A symbol in that position, exported from the barrel and listed in the API summary, needs the page the routers found missing rather than a question to the developer. Confirm the absence before creating the page: search the development line, `<sdk-line>/`, for the symbol name and for its anchor, and treat a hit under `reference/` as no coverage, since the API summary is generated there. Search that line alone — a hit in a line already cut says the symbol was documented for a shipped release, not that the one being written covers it.
+Both subprocedures also apply to a symbol the router could not place because **no page links it yet**. R2 binds a page by the `/sdk/api/<symbol>` link it already contains, so a public symbol that no prose page mentions routes to nothing and reaches `unrouted[]` whether or not it is new in this run. A symbol in that position, exported from the barrel, needs the page the routers found missing rather than a question to the developer. Confirm the absence before creating the page: search the development line, `<sdk-line>/`, for the symbol name and for its link. The generated API reference is not a file of that folder, and it does not count as coverage. Search that line alone — a hit in a line already cut says the symbol was documented for a shipped release, not that the one being written covers it.
 
 7. For each entry in `unrouted[]` that is user-facing **and carries no `newSymbol`**, emit `HUMAN_INPUT_REQUIRED` for that source and ask which page covers the topic.
 
@@ -470,7 +470,7 @@ Match the patch to the change type:
 | New example using existing functions | Add a `###` subsection under `Examples`: one introductory sentence, then a complete `<Tabs>` block for the language files that exist. |
 | New essential parameter on an existing function | Document it on the capability page, as a `Features` bullet or as prose in the relevant section. Follow `text-generation.mdx`. |
 | Observable behaviour changed | Correct the stale statement in place. Do not rewrite the section. |
-| New function in an existing capability | Add it to the `Functions` list with a `/sdk/reference/api#<symbol>` link. |
+| New function in an existing capability | Add it to the `Functions` list with a `/sdk/api/<symbol>` link, where the symbol is in kebab-case. |
 | New flag on an existing CLI command | Document it inside that command's own `###` block in `<cli-line>/index.mdx`, following how the neighbouring flags are shown. |
 | New CLI command | Add a `` ### `qvac <command>` `` heading under `## Reference` in `<cli-line>/index.mdx`, matching the shape of the commands already there. Never a new page. |
 | New function that institutes a new capability | Run the `NEW_CAPABILITY_PAGE` subprocedure, below. |
@@ -625,7 +625,7 @@ frontmatter:  title, icon, description, schemaType: HowTo, pageType: use-case
 
 It is close to the capability skeleton and differs in two ways. There is no `## Models` section: the topic is about handling models, not about which ones a task supports. And the topic sections carry the page, so they are the bulk of it rather than an optional extra — `download-lifecycle.mdx` has five, `sharded-models.mdx` two.
 
-Open `## Overview` by naming the function and the question it answers for the user, then link the function to its API anchor. Do not open by naming an inference engine: that opening belongs to capability pages, which have one, and this topic does not.
+Open `## Overview` by naming the function and the question it answers for the user, then link the function to its page in the API reference. Do not open by naming an inference engine: that opening belongs to capability pages, which have one, and this topic does not.
 
 3. Append the slug to `<sdk-line>/models/meta.json`.
 
@@ -667,7 +667,7 @@ Routing:
 - <sdk-line>/ai-capabilities/text-generation.mdx  via R1 (example) -> section "Examples › Usage"
 
 Generated coverage:
-- The API summary covers the signature. It does not cover the parameter's meaning.
+- The API reference covers the signature, the default and the description of the parameter. It does not cover when to use it.
 
 Documentation updated:
 - <sdk-line>/ai-capabilities/text-generation.mdx (2 sections, +7 −2)

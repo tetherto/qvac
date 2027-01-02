@@ -21,6 +21,18 @@ export interface Session {
   /** Sends a text. */
   send(text: string, options?: { signal?: AbortSignal }): AsyncGenerator<string>
   close: typeof close
+  /** Starts a part of the session. */
+  part(name: string): Part
+}
+
+/** What a method returns, and no function does. */
+export interface Part {
+  /**
+   * Reads the part.
+   *
+   * @throws {OpenError} When the session is closed.
+   */
+  load(): Promise<string>
 }
 
 /**
@@ -55,7 +67,7 @@ export function configure(input: { verbose?: boolean; parser: ZodType }, setting
 
 /** Reads a number. */
 export function read(key: string): number
-/** Reads a list. */
+/** Reads a list. @deprecated Use {@link open} instead. */
 export function read(key: string[]): number[]
 export function read(key: string | string[]): number | number[] {
   return Array.isArray(key) ? [] : key.length

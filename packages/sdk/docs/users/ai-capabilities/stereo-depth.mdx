@@ -10,7 +10,7 @@ pageType: use-case
 
 Stereo depth uses a **GGML** inference engine ([`@qvac/classification-ggml`](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)) to run BridgeDepth. Load a model using `modelType: "ggml-stereo-depth"` and the path to its GGUF file as `modelSrc`.
 
-Pass the rectified left and right views of a stereo camera to [`estimateDisparity()`](/sdk/reference/api#estimatedisparity) as `left` and `right`, each a `Uint8Array` of either:
+Pass the rectified left and right views of a stereo camera to [`estimateDisparity()`](/sdk/api/estimate-disparity) as `left` and `right`, each a `Uint8Array` of either:
 * an encoded **JPEG or PNG** buffer; or
 * **raw RGB** bytes, with one shared `width`, `height`, and `channels: 3` for both views.
 
@@ -23,11 +23,11 @@ A pair larger than 1280 by 720 gets no extra detail, because the model computes 
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`estimateDisparity()`](/sdk/reference/api#estimatedisparity)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`estimateDisparity()`](/sdk/api/estimate-disparity)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 
@@ -45,7 +45,7 @@ BridgeDepth is not in the model registry yet, so there is no model constant. Con
 
 ## Cancellation
 
-Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "stereoDepth" })` for all matching calls.
+Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/api/cancel) to cancel that call, or `cancel({ modelId, kind: "stereoDepth" })` for all matching calls.
 
 Cancelling a queued call prevents native inference from starting. Cancelling an active call discards its result after native inference finishes and rejects with `InferenceCancelledError`. The next call waits until that work finishes.
 

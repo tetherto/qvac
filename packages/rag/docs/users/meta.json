@@ -5,7 +5,7 @@
   "pages": [
     "index",
     "migration",
-    "api-reference",
+    "api",
     "built-in-vector-store"
   ]
 }

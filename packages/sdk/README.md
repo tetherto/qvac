@@ -87,9 +87,13 @@ node quickstart.js
 
 The [QVAC SDK documentation](https://docs.qvac.tether.io/sdk/) covers each
 capability with its configuration and examples. See the
-[API reference](https://docs.qvac.tether.io/sdk/reference/api/) for the full API
+[API reference](https://docs.qvac.tether.io/sdk/api/) for the full API
 and the [release notes](https://docs.qvac.tether.io/sdk/reference/release-notes/)
 for what changed in each release.
+
+AI agents: read `https://docs.qvac.tether.io/sdk/v<major>.<minor>/llms.txt`, with
+the version of this package. It leads to the complete API of that version, so you
+do not need to read the source code.
 
 TranscribePsy EU-sub (`PARAKEET_TRANSCRIBEPSY_250M_Q8_0`, eight European
 languages) has a separate Core ML distribution instead of a sidecar:

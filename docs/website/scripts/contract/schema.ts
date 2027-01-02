@@ -111,12 +111,22 @@ export const pageTypeSchema = z
     'folder-entry': z.boolean().optional(),
     /** The sections repeat inside each entry of the page. */
     'per-entry': z.boolean().optional(),
+    /** The page is built from the surface of the package, so no file has it. */
+    generated: z.boolean().optional(),
+    /** The numbers that the generator of the page follows. */
+    limits: z.record(z.string(), z.object({ description: text, value: z.number().int().positive() }).strict()).optional(),
     sections: z.array(sectionSchema).default([]),
     /** Whether the page can have sections that are not listed. */
     'other-sections': z.boolean().default(true),
   })
   .strict()
   .superRefine((pageType, ctx) => {
+    if (pageType.limits && !pageType.generated) {
+      ctx.addIssue({ code: 'custom', path: ['limits'], message: 'only a page that is `generated` has limits' })
+    }
+    if (pageType.generated && (pageType.sections.length > 0 || pageType['one-per'])) {
+      ctx.addIssue({ code: 'custom', path: ['generated'], message: 'a page that is generated has no `sections` and no `one-per`' })
+    }
     const seen = new Set<string>()
     pageType.sections.forEach((section, index) => {
       for (const heading of [section.heading, ...(section.accepts ?? [])]) {

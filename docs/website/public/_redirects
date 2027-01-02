@@ -449,7 +449,18 @@
 /sdk/examples/utilities/write-custom-plugin/  /sdk/configuration/plugins/write-custom-plugin/  301
 
 # Section rename: /sdk/api → /sdk/reference/api
+# From the release that publishes the generated reference, it is the other way:
+# the reference is at /sdk/api, and /rag/api replaces /rag/api-reference.
+# @if-built /sdk/api/
+/sdk/reference/api/             /sdk/api/                             301
+/sdk/reference/api.md           /sdk/api.md                           301
+# @else
 /sdk/api/                       /sdk/reference/api/                   301
+# @end
+# @if-built /rag/api/
+/rag/api-reference/             /rag/api/                             301
+/rag/api-reference.md           /rag/api.md                           301
+# @end
 
 # Section rename: /http-server → /cli/http-server
 /http-server/   /cli/http-server/   301

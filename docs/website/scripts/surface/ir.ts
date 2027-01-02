@@ -11,6 +11,8 @@ export type Literal = string | number | boolean | null
 export interface Signature {
   /** Only when a function has several ways to be called. */
   description?: string
+  /** This form of call, when another one is not. */
+  deprecated?: Deprecation
   params: Param[]
   returns: TypeNode
   returnsDescription?: string
@@ -222,7 +224,7 @@ const param: z.ZodType<Param> = z
   })
   .strict()
 const signature: z.ZodType<Signature> = z
-  .object({ description: z.string().min(1).optional(), params: z.array(param), returns: typeNode, returnsDescription: z.string().optional(), async: z.boolean().optional(), throws: z.boolean().optional() })
+  .object({ description: z.string().min(1).optional(), deprecated: deprecated.optional(), params: z.array(param), returns: typeNode, returnsDescription: z.string().optional(), async: z.boolean().optional(), throws: z.boolean().optional() })
   .strict()
 
 const symbol: z.ZodType<SurfaceSymbol> = z

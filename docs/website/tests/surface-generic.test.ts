@@ -5,15 +5,15 @@ import { readPackages } from '../scripts/surface/build'
 
 const WEBSITE = path.resolve(import.meta.dirname, '..')
 
-it('no script of the surface names a package: to add one needs only data', () => {
+it.each(['surface', 'reference'])('no script of the %s names a package: to add one needs only data', (folder) => {
   const packages = readPackages(path.join(WEBSITE, 'versions'))
   expect(packages.length).toBeGreaterThan(0)
   const names = new Set(packages.flatMap((item) => [item.name, item.package, ...item.entries.flatMap(({ entry, sources }) => [entry, ...(sources ?? [])].flatMap((file) => [file, file.split('/')[1]]))]))
   const scopes = [...new Set(packages.map((item) => item.package.split('/')[0]))]
-  const dir = path.join(WEBSITE, 'scripts/surface')
+  const dir = path.join(WEBSITE, 'scripts', folder)
   const files = readdirSync(dir, { recursive: true, encoding: 'utf-8' }).filter((file) => /\.(ts|mjs|py)$/.test(file)).map((file) => path.join(dir, file))
-  expect(files.length).toBeGreaterThan(20)
-  for (const file of [...files, path.join(WEBSITE, 'scripts/build-surface.ts')]) {
+  expect(files.length).toBeGreaterThan(10)
+  for (const file of [...files, path.join(WEBSITE, `scripts/build-${folder}.ts`)]) {
     // A comment can use a real name as its example.
     const text = readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\/|^\s*(\/\/|#).*$|\s\/\/ .*$/gm, '')
     const strings = [...text.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`\n]*)`/g)].map((match) => match[1] ?? match[2] ?? match[3])

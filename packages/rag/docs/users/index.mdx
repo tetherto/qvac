@@ -11,7 +11,7 @@ pageType: index
 
 `@qvac/rag` is an npm package for retrieval-augmented generation on QVAC. It stores documents in a [Corestore](https://github.com/holepunchto/corestore) you provide, chunks them, embeds them through a port you supply, and retrieves the most relevant chunks by vector similarity. It runs on Bare and Node.js, and does not depend on `@qvac/sdk` or `@qvac/inference`.
 
-Building retrieval from the SDK alone — [`embed()`](/sdk/reference/api#embed) for vectors and [`createVectorIndex()`](/sdk/reference/api#createvectorindex) for nearest-neighbour search — leaves the document store, the chunking, and the query loop to you. `@qvac/rag` supplies all three, so `ingest()` and `search()` replace that plumbing. See [RAG with the SDK](/sdk/ai-capabilities/rag#turbovec-index-with-your-own-document-store) for the build-it-yourself path.
+Building retrieval from the SDK alone — [`embed()`](/sdk/api/embed) for vectors and [`createVectorIndex()`](/sdk/api/create-vector-index) for nearest-neighbour search — leaves the document store, the chunking, and the query loop to you. `@qvac/rag` supplies all three, so `ingest()` and `search()` replace that plumbing. See [RAG with the SDK](/sdk/ai-capabilities/rag#turbovec-index-with-your-own-document-store) for the build-it-yourself path.
 
 ## Key features
 
@@ -27,8 +27,8 @@ What the package adds on top of embedding and indexing vectors yourself:
 <Callout type="info">
   `@qvac/rag` is JavaScript and TypeScript only. For Python and Kotlin, use the
   [CLI vector stores](/cli/http-server#vector-stores) or build retrieval from the
-  SDK's [`embed()`](/sdk/reference/api#embed) and
-  [`createVectorIndex()`](/sdk/reference/api#createvectorindex). See the
+  SDK's [`embed()`](/sdk/api/embed) and
+  [`createVectorIndex()`](/sdk/api/create-vector-index). See the
   [TurboVec index](/sdk/ai-capabilities/rag#turbovec-index-with-your-own-document-store)
   and [external vector DB](/sdk/ai-capabilities/rag#external-vector-db) examples.
 </Callout>
@@ -124,5 +124,19 @@ await unloadModel({ modelId })
 
 <Callout type="success">
   Without a port, ingest precomputed vectors and search with `{ vector, spaceId }`
-  instead of `{ query }`. See the [API reference](/rag/api-reference) for details.
+  instead of `{ query }`. See the [API reference](/rag/api) for details.
 </Callout>
+
+## Benchmarks
+
+On Node, `@qvac/rag` scans all chunks on every search. At 100,000 chunks of 768 dimensions a scan takes about 1.3 s, against about 21 ms with the TurboVec index on Bare. Past that threshold, run on Bare.
+
+Benchmarks for one namespace of 100,000 chunks at 768 dimensions with `q8` storage, measured on an M-series Mac:
+
+| Path | Search p50 | Search p95 |
+|---|---|---|
+| Bare + TurboVec (cold open from snapshot) | ~21 ms | 26–29 ms |
+| Bare + TurboVec (rebuild from DB, no snapshot) | 21–23 ms | 24–31 ms |
+| Node (scan, no `@qvac/turbovec-ggml`) | ~1.3 s | 1.4–1.5 s |
+
+Pass `index.dir` so later opens load the snapshot instead of rebuilding.

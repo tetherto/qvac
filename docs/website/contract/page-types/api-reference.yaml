@@ -3,3 +3,18 @@ description: >
   the code, so the contract lists no section.
 required: true
 when: { interfaces: api }
+generated: true
+
+limits:
+  card-tokens:
+    description: >
+      The size from which a card is split, in tokens. A card is the Markdown file
+      of one function in one language, for AI agents. It is split only when the
+      code declares parts that the reader chooses from.
+    value: 3000
+  shared-type-symbols:
+    description: >
+      How many functions and objects use a type for it to be shared. A shared
+      type is described once, in the page of the types, and the others link to
+      it.
+    value: 5

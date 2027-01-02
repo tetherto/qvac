@@ -205,27 +205,6 @@ The check exists because the destination is resolved rather than named on the co
 - **THEN** it refuses, names the version and the line last cut, and writes nothing
 - **AND** it names the published folder to edit instead
 
-### Requirement: The cutoff regenerates the API summary of the version being released
-
-A cutoff SHALL regenerate the API summary of the line it is about to publish, by running the generator directly, before the cut copies that line into the collection. No other surface is a release's to write: the manifest and the redirects belong to the cut, and every remaining surface is derived at build time. Release notes SHALL NOT be rendered as a page; each line's sidebar entry is an external link to that minor's release.
-
-A minor release SHALL render the API summary. A patch release SHALL render nothing and cut nothing, because the public API is frozen at the minor boundary.
-
-#### Scenario: A minor renders the API summary
-
-- **WHEN** a minor release is documented
-- **THEN** the API summary of the line being published is rendered, before the cut copies it
-
-#### Scenario: A patch changes no documentation
-
-- **WHEN** a patch release is documented
-- **THEN** no page is rendered and no line is cut
-
-#### Scenario: A release does not touch the cut's inputs
-
-- **WHEN** a release is documented
-- **THEN** neither the version manifest nor the redirects are modified by the generator
-
 ### Requirement: The currency marker follows the cut
 
 Where a page states in its own text that it belongs to the current line, that statement SHALL be maintained by the cut, which is the only event that changes which line is current. A cut MUST clear the marker from the line it preserves and carry it, with the new line's number, onto the line it opens.
@@ -246,4 +225,3 @@ The development line SHALL carry no marker, since it is not published. A generat
 
 - **WHEN** a page of the development line is regenerated
 - **THEN** it carries no marker, and gains one only when the cut publishes it
-

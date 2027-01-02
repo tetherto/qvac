@@ -11,8 +11,8 @@ pageType: use-case
   `ragSearch`, and the rest) are removed in this version — the managed document
   store now lives in [`@qvac/rag`](/rag). Embeddings and the vector index stay
   in the SDK, so you can still build retrieval from
-  [`embed()`](/sdk/reference/api#embed) and
-  [`createVectorIndex()`](/sdk/reference/api#createvectorindex), as this page
+  [`embed()`](/sdk/api/embed) and
+  [`createVectorIndex()`](/sdk/api/create-vector-index), as this page
   shows. See the [migration guide](/rag/migration) to move off `rag*`.
 </Callout>
 
@@ -24,18 +24,18 @@ Compared to generating text embeddings only, the key differences are:
 
 - You must **persist embeddings** (vectors) alongside the original text (and optional metadata) in a vector store.
 - At query time, you **embed the query** and run **top‑K** vector search to fetch the most relevant documents/chunks.
-- You _typically_ pass the retrieved text to [`completion()`](/sdk/reference/api#completion) as context to ground the model's answer (this retrieval step is what makes it RAG).
+- You _typically_ pass the retrieved text to [`completion()`](/sdk/api/completion) as context to ground the model's answer (this retrieval step is what makes it RAG).
 
 ## Functions
 
-1. [`loadModel()`](/sdk/reference/api#loadmodel) (with `modelType: "embeddings"`)
-2. [`embed()`](/sdk/reference/api#embed) — generate vectors
+1. [`loadModel()`](/sdk/api/load-model) (with `modelType: "embeddings"`)
+2. [`embed()`](/sdk/api/embed) — generate vectors
 3. Optionally, index the vectors on-device:
-   - [`createVectorIndex()`](/sdk/reference/api#createvectorindex) — build a TurboVec index over your own documents
-   - [`loadVectorIndex()`](/sdk/reference/api#loadvectorindex) — reopen a saved TurboVec index
-4. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+   - [`createVectorIndex()`](/sdk/api/create-vector-index) — build a TurboVec index over your own documents
+   - [`loadVectorIndex()`](/sdk/api/load-vector-index) — reopen a saved TurboVec index
+4. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Pipeline
 
@@ -43,8 +43,8 @@ Create your RAG pipeline using [text embeddings](/sdk/ai-capabilities/text-embed
 
 Regarding vector storage, you may use:
 
-- **External vector DB:** use [`embed()`](/sdk/reference/api#embed) to generate vectors and store them wherever you want (e.g., MongoDB, LanceDB, ChromaDB, SQLite-Vector). Choose this when you need custom persistence, filtering, or integration with an existing database.
-- **Built-in TurboVec index with your own document store:** use [`embed()`](/sdk/reference/api#embed) for vectors and [`createVectorIndex()`](/sdk/reference/api#createvectorindex) for on-device nearest-neighbour search. QVAC indexes the vectors; your documents stay in whatever store you already have, and results come back as the ids you assigned. Snapshots can be saved and reopened with [`loadVectorIndex()`](/sdk/reference/api#loadvectorindex).
+- **External vector DB:** use [`embed()`](/sdk/api/embed) to generate vectors and store them wherever you want (e.g., MongoDB, LanceDB, ChromaDB, SQLite-Vector). Choose this when you need custom persistence, filtering, or integration with an existing database.
+- **Built-in TurboVec index with your own document store:** use [`embed()`](/sdk/api/embed) for vectors and [`createVectorIndex()`](/sdk/api/create-vector-index) for on-device nearest-neighbour search. QVAC indexes the vectors; your documents stay in whatever store you already have, and results come back as the ids you assigned. Snapshots can be saved and reopened with [`loadVectorIndex()`](/sdk/api/load-vector-index).
 
 <Callout type="info">
   **Important:** when using an external vector DB, make sure its schema matches
@@ -56,7 +56,7 @@ Regarding vector storage, you may use:
 
 Both options above leave the document store, the chunking, and the query loop to you. [`@qvac/rag`](/rag) is a separate npm package that supplies all three out of the box: it keeps documents in a Corestore, chunks and embeds them on ingest, and returns the matching chunks from a single `search()` call.
 
-It is JavaScript and TypeScript only, and it does not depend on `@qvac/sdk` — you pass embeddings in through a port, which can wrap the SDK's [`embed()`](/sdk/reference/api#embed). Choose it when you want a document store you don't have to build; stay on this page when you already have one, or when you work in Python or Kotlin. See the [RAG collection](/rag) for what it adds.
+It is JavaScript and TypeScript only, and it does not depend on `@qvac/sdk` — you pass embeddings in through a port, which can wrap the SDK's [`embed()`](/sdk/api/embed). Choose it when you want a document store you don't have to build; stay on this page when you already have one, or when you work in Python or Kotlin. See the [RAG collection](/rag) for what it adds.
 
 With this SDK, use `@qvac/rag` 0.15 or later. Earlier releases declare `@qvac/turbovec-ggml` `^0.12.0` or older, and this SDK's addons need `^0.13.0`.
 
@@ -119,7 +119,7 @@ A fresh TurboVec index attempts TQ+ calibration before encoding its first succes
 
 Staged search is off for every new or loaded index. Use `await index.setStagedSearch({ enabled: true })` to trade recall for faster queries, or pass `false` to score every vector. On supported hosts, staged search applies at 32,768 or more vectors and a dimension divisible by 32. Other dimensions, `TURBOVEC_Q3` storage, and indexes loaded from v3 snapshots retain the setting but search every vector. `index.stagedSearch` reports the setting, which is not saved in snapshots. Generic `F32`, `Q8`, and `Q4` storage reject staged search controls.
 
-Adds and searches run on one thread by default. Pass `threads`, from 1 to 256, to [`createVectorIndex()`](/sdk/reference/api#createvectorindex) to split their work across that many threads. Results are the same at any count. Every index in the SDK worker draws its extra threads from one shared pool, so a count above your CPU core count gains nothing. Snapshots don't save the count, so pass `threads` to [`loadVectorIndex()`](/sdk/reference/api#loadvectorindex) too. On a `TURBOVEC_Q4` index of 100,000 vectors with 768 dimensions, 8 threads made adds about 4 times faster and a batch search of 256 queries about 5 times faster.
+Adds and searches run on one thread by default. Pass `threads`, from 1 to 256, to [`createVectorIndex()`](/sdk/api/create-vector-index) to split their work across that many threads. Results are the same at any count. Every index in the SDK worker draws its extra threads from one shared pool, so a count above your CPU core count gains nothing. Snapshots don't save the count, so pass `threads` to [`loadVectorIndex()`](/sdk/api/load-vector-index) too. On a `TURBOVEC_Q4` index of 100,000 vectors with 768 dimensions, 8 threads made adds about 4 times faster and a batch search of 256 queries about 5 times faster.
 
 #### IVF search
 
@@ -187,7 +187,7 @@ A filtered search scores only the allowed vectors and never probes IVF lists, so
 
 `index.write({ path })` writes the whole index to a snapshot and flushes the file and its directory to disk before it resolves. Pass `durability: 'fast'` to skip those flushes. The file is still replaced atomically and survives a process crash, but a power loss soon after the write can lose it. Only TurboVec storage accepts `'fast'`. Generic `F32`, `Q8`, and `Q4` storage reject it.
 
-`index.sync({ path })` saves only what changed since the index last synced to that path, which costs much less than `write()` for an index you save often. The first sync to a path writes the whole file, and so does the first sync after calibration or a `setIvf()` build. Every sync is durable, and a crash at any point leaves the previous sync loadable. [`loadVectorIndex()`](/sdk/reference/api#loadvectorindex) opens a synced file like any other snapshot, and the loaded index keeps syncing to it incrementally. `sync()` needs TurboVec storage and rejects for indexes loaded from v3 snapshots.
+`index.sync({ path })` saves only what changed since the index last synced to that path, which costs much less than `write()` for an index you save often. The first sync to a path writes the whole file, and so does the first sync after calibration or a `setIvf()` build. Every sync is durable, and a crash at any point leaves the previous sync loadable. [`loadVectorIndex()`](/sdk/api/load-vector-index) opens a synced file like any other snapshot, and the loaded index keeps syncing to it incrementally. `sync()` needs TurboVec storage and rejects for indexes loaded from v3 snapshots.
 
 Use a single writer when converting a snapshot created by `write()` to incremental sync. If two handles load that snapshot before either syncs, both first syncs can succeed. The second replaces the first handle's changes. Once a handle has synced the file or loaded an already synced file, its next sync rejects if another writer has advanced the file. Reload the latest snapshot before applying further changes.
 

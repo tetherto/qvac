@@ -90,11 +90,23 @@ function fieldFrom(contract: Contract, list: string): string {
   return found[0]
 }
 
+/**
+ * Whether the collection declares the code that a generated page needs: an entry
+ * of `surface` for the value that the page type asks for, as `interfaces: api`.
+ */
+function hasCode(contract: Contract, collection: PackageCollection, type: PageType): boolean {
+  const entries = (collection.values.surface ?? []) as Record<string, unknown>[]
+  const [list, expected] = Object.entries(type.when ?? {})[0] ?? []
+  const field = Object.entries(contract.collection.fields.surface.fields ?? {}).find(([, { 'values-from': from }]) => from === `collection.${list}`)?.[0]
+  return field === undefined ? entries.length > 0 : entries.some((entry) => entry[field] === expected)
+}
+
 function requiredPages({ contract, collection, pages }: Input): Found[] {
   const missing: Found[] = []
   for (const [name, type] of contract.pageTypes) {
     if (!type.required || !applies(type, collection)) continue
     const ofType = pages.filter((page) => page.typeName === name)
+    if (type.generated && hasCode(contract, collection, type)) continue
     const why = type.when ? `A collection with ${describe(type.when)} needs` : 'Every collection of a package needs'
     const report = (what: string) => missing.push({ file: collection.file, line: 1, message: `Missing page: ${what}` })
     const onePer = type['one-per']

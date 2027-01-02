@@ -22,13 +22,12 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import nunjucks from 'nunjucks'
 
-const SCRIPT_DIR = path.resolve(
+const TEMPLATE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'scripts',
-  'api-docs',
+  'release-notes',
 )
-const TEMPLATE_DIR = path.join(SCRIPT_DIR, 'templates')
 
 function createEnv(): nunjucks.Environment {
   return new nunjucks.Environment(new nunjucks.FileSystemLoader(TEMPLATE_DIR), {
@@ -330,5 +329,44 @@ describe('insertion semantics — after the minor block', () => {
     expect(combined).toContain('New archived patch body.')
     expect(combined).toContain('Archived minor body.')
     expect(combined).toContain('Prior patch body.')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// release-notes-page.njk rendering
+// ---------------------------------------------------------------------------
+
+describe('release-notes-page template', () => {
+  const env = createEnv()
+
+  const releaseNotesArgs = {
+    pageTitle: 'SDK Release Notes — v0.9.x (latest)',
+    pageDescription: 'Release notes for QVAC SDK v0.9.1.',
+    overrides: [],
+    versions: [
+      {
+        version: '0.9.1',
+        packages: [{ pkg: 'sdk', body: '- Fixed a leak in the worker pool.' }],
+      },
+    ],
+  }
+
+  it('emits valid frontmatter with the page title and description', () => {
+    const mdx = env.render('release-notes-page.njk', releaseNotesArgs).trim()
+    expect(mdx).toMatch(/^---\ntitle: SDK Release Notes — v0\.9\.x \(latest\)\n/)
+    expect(mdx).toContain('description: Release notes for QVAC SDK v0.9.1.')
+  })
+
+  it('emits the sidebar title and icon the line layout expects', () => {
+    const mdx = env.render('release-notes-page.njk', releaseNotesArgs).trim()
+    expect(mdx).toContain('sidebarTitle: Release notes')
+    expect(mdx).toContain('icon: Tag')
+  })
+
+  it('renders one ## heading per version and one ### per package', () => {
+    const mdx = env.render('release-notes-page.njk', releaseNotesArgs).trim()
+    expect(mdx).toContain('## v0.9.1')
+    expect(mdx).toContain('### @qvac/sdk')
+    expect(mdx).toContain('- Fixed a leak in the worker pool.')
   })
 })
