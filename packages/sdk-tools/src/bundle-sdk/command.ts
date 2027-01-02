@@ -17,7 +17,10 @@ export function registerBundleCommand(program: Command): void {
     .option('-c, --config <path>', 'Config file path (default: auto-detect qvac.config.*)')
     .option('--sdk-path <path>', 'Path to SDK package (default: auto-detect in node_modules)')
     .addOption(
-      new Option('--target <target>', 'Where the worker runs')
+      new Option(
+        '--target <target>',
+        'Where the worker runs: bare-sidecar for Node.js and Electron, react-native for Expo, pear-runtime for Pear'
+      )
         .choices(['bare-sidecar', 'react-native', 'pear-runtime'])
         .default('bare-sidecar')
     )
@@ -28,33 +31,33 @@ export function registerBundleCommand(program: Command): void {
     )
     .option(
       '--host <host>',
-      'Host to bundle for (repeatable; default depends on --target)',
+      'Host to bundle for (repeatable; default: this machine, or every phone host for --target react-native)',
       collect,
       []
     )
     .option('--defer <module>', 'Defer a module (repeatable)', collect, [])
     .option(
       '--plugin <specifier>',
-      'Plugin to bundle, replacing the plugins of the config file (repeatable)',
+      'Plugin to bundle, named as in plugins of the config file, whose list the flags replace (repeatable)',
       collect,
       []
     )
     .option(
       '--other-worker <name=bundle>',
-      "Bundle of another worker of the app, checked against the SDK worker's native libraries (repeatable)",
+      'Bundle of another worker of the app (repeatable); fails with NATIVE_DEPENDENCY_CONFLICT when it and the SDK worker ship different native libraries under one name',
       collect,
       []
     )
     .option(
       '--other-worker-root <name=folder>',
-      'Folder another worker was bundled from, when it is not the project root (repeatable)',
+      'Folder another worker was bundled from, when it is not the project root (repeatable); without it, a worker whose packages are not installed under the project root fails with WorkerPackagesNotFoundError',
       collect,
       []
     )
     .addOption(
       new Option(
         '--ios-engine <engine>',
-        'Engine the worker runs with on iOS, for --target react-native (default: javascriptcore)'
+        'Engine the worker runs with on iOS, for --target react-native (default: javascriptcore); v8 needs the com.apple.developer.kernel.extended-virtual-addressing entitlement, which free Apple developer accounts cannot sign with'
       ).choices(IOS_ENGINES)
     )
     .option(
