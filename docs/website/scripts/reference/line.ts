@@ -10,6 +10,7 @@ import type { VersionsFile } from '../../src/lib/versions-file'
 import { buildReference } from './build'
 import { generatedType, hasReference, missingSurfaces, readInput, type PackageSurface } from './load'
 import { FOLDER, publish } from './publish'
+import { NOT_BUILT } from './not-built'
 
 export interface ReferenceOptions {
   /** Where the surfaces are. By default, where `npm run docs:surface` writes them. */
@@ -48,7 +49,7 @@ function placeholder(pages: string, pageType: string, command: string): void {
   mkdirSync(dir, { recursive: true })
   writeFileSync(
     path.join(dir, 'index.mdx'),
-    `---\ntitle: "API reference"\nsidebarTitle: "API"\nicon: "BookA"\ndescription: "Not built in this preview."\npageType: ${JSON.stringify(pageType)}\n---\n\nThis preview has no API reference, because the public surface of the package was not built. To build it:\n\n\`\`\`bash\n${command}\n\`\`\`\n`,
+    `---\ntitle: "API reference"\nsidebarTitle: "API"\nicon: "BookA"\ndescription: "Not built in this preview."\npageType: ${JSON.stringify(pageType)}\n---\n\n${NOT_BUILT} To build it:\n\n\`\`\`bash\n${command}\n\`\`\`\n`,
   )
 }
 

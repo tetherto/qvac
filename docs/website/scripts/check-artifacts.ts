@@ -49,6 +49,7 @@ import {
   type Collection,
   type Scope,
 } from './lib/artifact-leakage.js';
+import { notBuiltReferences } from './reference/not-built';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(SCRIPT_DIR, '..', 'out');
@@ -295,6 +296,15 @@ async function main() {
     );
   }
 
+  /** True when a URL is a page of a reference that this preview was built without. */
+  const notBuilt = notBuiltReferences(OUT_DIR);
+  function intoNotBuiltReference(url: string): boolean {
+    return notBuilt.some((reference) => url.startsWith(`${reference}/`));
+  }
+  for (const url of notBuilt) {
+    notes.push(`the links to the pages of ${url} are not resolved — the reference is not built`);
+  }
+
   const { found, missing } = artifacts(collections, served);
   for (const url of missing) {
     problems.push(`missing artifact: ${url}`);
@@ -392,7 +402,7 @@ async function main() {
       checkedUrls += 1;
       const reason = leakReason(link, scope, collections);
       if (reason) problems.push(`${url}.md references ${link}, which ${reason}`);
-      if (!served.has(normalize(link))) {
+      if (!served.has(normalize(link)) && !intoNotBuiltReference(link)) {
         problems.push(`${url}.md references ${link}, which the build does not serve`);
       }
     }
