@@ -77,7 +77,8 @@ for (const modelType of PERF_MODEL_TYPES) {
 
     test(
       `Multiple consecutive transcriptions ${testLabel} should work without errors`,
-      { timeout: 600000, skip: NO_GPU && deviceConfig.useGPU },
+      // Mobile is covered by parakeet-mobile-perf-tdt-cpu/gpu.
+      { timeout: 600000, skip: isMobile || (NO_GPU && deviceConfig.useGPU) },
       async (t) => {
         const NUM_TRANSCRIPTIONS = 3
         const loggerBinding = setupJsLogger(binding)

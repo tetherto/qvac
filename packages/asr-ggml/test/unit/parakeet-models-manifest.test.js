@@ -7,7 +7,7 @@
 // runs under brittle-bare without a prebuild.
 //
 // It fails loudly if:
-//   - documentation or other non-key metadata is added to the hashed manifest,
+//   - non-key metadata is added to a parakeet entry (top-level keys: whisper-models-manifest),
 //   - the manifest schema drifts (missing s3Path / malformed sha256 / bytes),
 //   - the staged set no longer matches the expected desktop GGUFs, or
 //   - a manifest filename or its S3 date prefix is not referenced by
@@ -65,17 +65,8 @@ function loadManifest() {
   return { ...manifest, models }
 }
 
-test('manifest: contains only cache-key-bearing fields', (t) => {
+test('manifest: parakeet entries contain only cache-key-bearing fields', (t) => {
   const manifest = loadManifest()
-  t.alike(
-    Object.keys(manifest).sort(),
-    ['cacheEpoch', 'models', 'sidecars'],
-    'top level excludes prose and unrelated metadata'
-  )
-  t.ok(
-    Number.isInteger(manifest.cacheEpoch) && manifest.cacheEpoch > 0,
-    'cacheEpoch is a positive integer'
-  )
   for (const [name, entry] of Object.entries(manifest.models)) {
     t.is(typeof entry.s3Path, 'string', `${name}: source is s3`)
   }

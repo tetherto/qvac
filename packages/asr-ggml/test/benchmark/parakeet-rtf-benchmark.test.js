@@ -38,7 +38,7 @@ const {
   bytesToMb,
   summarizeRunMemory,
   RECLAIM_SETTLE_MS
-} = require('../integration/parakeet-memory-usage.js')
+} = require('../integration/memory-usage.js')
 const { checkCoremlLane, resolveActiveBackend } = require('./coreml-lane.js')
 
 const platform = detectPlatform()
