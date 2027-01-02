@@ -14,6 +14,9 @@ inputs:
   cache-bucket:
     description: S3 bucket of the Linux arm64 SDK cache; the job holds the credentials
     default: ""
+  fallback-bucket:
+    description: Bucket tried after a miss in cache-bucket; untrusted runs only, where their own uploads go
+    default: ""
 
 outputs:
   upload-archive:
@@ -33,4 +36,5 @@ runs:
         ARCH: ${{ inputs.arch }}
         SDK_ROOT: ${{ inputs.sdk-root }}
         CACHE_BUCKET: ${{ inputs.cache-bucket }}
+        FALLBACK_BUCKET: ${{ inputs.fallback-bucket }}
       run: node "$GITHUB_ACTION_PATH/setup-vulkan.mjs"

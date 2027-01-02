@@ -84,16 +84,20 @@ async function install(env, version) {
   if (env.ARCH !== 'arm64') return { sdk: join(home, 'x86_64') }
   const key = `vulkan-sdk-cache/linux-arm64-${version === 'latest' ? sdkVersionFromReadme(readFileSync(join(home, 'README.txt'), 'utf8')) : version}.tar.gz`
   const archive = join(env.RUNNER_TEMP, 'vulkan-arm64-cache.tar.gz')
-  try {
-    run('aws', ['s3', 'cp', `s3://${env.CACHE_BUCKET}/${key}`, archive])
-    run('tar', ['xzf', archive, '-C', home])
-    return { sdk: join(home, 'aarch64'), cacheHit: true, key }
-  } catch {
-    run('./vulkansdk', ['--maxjobs'], { cwd: home })
-    run('tar', ['czf', archive, 'aarch64'], { cwd: home })
-    return { sdk: join(home, 'aarch64'), cacheHit: false, key, archive }
+  for (const bucket of cacheBuckets(env)) {
+    try {
+      run('aws', ['s3', 'cp', `s3://${bucket}/${key}`, archive])
+      run('tar', ['xzf', archive, '-C', home])
+      return { sdk: join(home, 'aarch64'), cacheHit: true, key }
+    } catch {}
   }
+  run('./vulkansdk', ['--maxjobs'], { cwd: home })
+  run('tar', ['czf', archive, 'aarch64'], { cwd: home })
+  return { sdk: join(home, 'aarch64'), cacheHit: false, key, archive }
 }
+
+// The release cache first, then an untrusted run's own uploads.
+export const cacheBuckets = (env) => [...new Set([env.CACHE_BUCKET, env.FALLBACK_BUCKET].filter(Boolean))]
 
 // Where the self-hosted images ship an SDK; a hosted runner has neither and installs one.
 export const IMAGE_ROOTS = { 'linux-x64': '/opt/vulkansdk/x86_64', 'windows-x64': 'C:\\VulkanSDK' }

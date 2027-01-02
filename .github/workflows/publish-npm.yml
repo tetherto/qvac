@@ -159,6 +159,7 @@ jobs:
     uses: ./.github/workflows/_build.yml
     secrets: inherit
     with:
+      trusted: true
       rows: ${{ toJSON(fromJSON(needs.select.outputs.matrices)['build:providers']) }}
 
   build:
@@ -172,6 +173,7 @@ jobs:
     uses: ./.github/workflows/_build.yml
     secrets: inherit
     with:
+      trusted: true
       rows: ${{ toJSON(fromJSON(needs.select.outputs.matrices).build) }}
 
   # The platform package sizes of a package whose publish metadata sets maxTarballBytes, on the run page before the npm

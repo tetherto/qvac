@@ -145,6 +145,7 @@ jobs:
     uses: ./.github/workflows/_build.yml
     secrets: inherit
     with:
+      trusted: true
       rows: ${{ toJSON(fromJSON(needs.select.outputs.matrices)['build:providers']) }}
       reuse: true
 
@@ -160,6 +161,7 @@ jobs:
     uses: ./.github/workflows/_build.yml
     secrets: inherit
     with:
+      trusted: true
       rows: ${{ toJSON(fromJSON(needs.select.outputs.matrices).build) }}
 
   # cpp:build writes the vcpkg caches on a trusted run; cpp:tests runs too, as the old warmer's dispatch did.

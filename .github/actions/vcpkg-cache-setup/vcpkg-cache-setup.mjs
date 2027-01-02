@@ -17,11 +17,17 @@ import { pathToFileURL } from 'node:url'
 
 const SAFE = /^[A-Za-z0-9/_.-]+$/
 
-export function s3Sources({ bucket, platform, arch }) {
+// Release builds restore from cache-bucket, so only a trusted run writes it. An untrusted run reads it to stay warm and
+// writes only dev-bucket, which no trusted run reads; without a separate dev-bucket it fails rather than writing.
+export function s3Sources({ bucket, platform, arch, trusted = false, devBucket = '' }) {
   if (!bucket) throw new Error('cache-bucket is required for s3 mode')
   for (const v of [platform, arch])
     if (!SAFE.test(v || '')) throw new Error(`invalid platform/arch: ${v}`)
-  return `clear;x-aws,s3://${bucket}/vcpkg-cache/${platform}-${arch}/,readwrite`
+  const prefix = `vcpkg-cache/${platform}-${arch}/`
+  if (trusted) return `clear;x-aws,s3://${bucket}/${prefix},readwrite`
+  if (!devBucket) throw new Error('an untrusted s3 run needs dev-bucket')
+  if (devBucket === bucket) throw new Error('dev-bucket must not be the release cache bucket')
+  return `clear;x-aws,s3://${bucket}/${prefix},read;x-aws,s3://${devBucket}/${prefix},readwrite`
 }
 
 export function hostCandidates(env) {
@@ -67,7 +73,13 @@ function main(env) {
   let lines
   if (env.MODE === 's3') {
     lines = [
-      `VCPKG_BINARY_SOURCES=${s3Sources({ bucket: env.CACHE_BUCKET, platform: env.PLATFORM, arch: env.ARCH })}`
+      `VCPKG_BINARY_SOURCES=${s3Sources({
+        bucket: env.CACHE_BUCKET,
+        platform: env.PLATFORM,
+        arch: env.ARCH,
+        trusted: env.TRUSTED === 'true',
+        devBucket: env.DEV_BUCKET
+      })}`
     ]
   } else {
     const cacheDir = cacheDirFor(env.GITHUB_WORKSPACE, env.WORKDIR)
