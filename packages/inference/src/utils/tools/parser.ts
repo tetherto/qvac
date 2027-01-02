@@ -264,8 +264,7 @@ function splitJsonFrames(
   function afterThinking(from: number) {
     if (from >= lastThinkClose) return from
     LEADING_THINKING.lastIndex = from
-    LEADING_THINKING.test(text)
-    return LEADING_THINKING.lastIndex
+    return from + (LEADING_THINKING.exec(text)?.[0].length ?? 0)
   }
   for (let m = markup.exec(text); m; m = markup.exec(text)) {
     const [, think, hermes, value, edge, object] = m
