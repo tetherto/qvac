@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import type { ViewLink } from './reference-view';
+import type { ReferenceView, ViewLink } from './reference-view';
 
 /**
  * The generated references, as the agent artifacts need them.
@@ -37,6 +37,25 @@ export const isReferencePage = (page: PageLike): boolean => referenceFile(page) 
 const fromWebsite = (file: string) => path.join(process.cwd(), file);
 
 export const referenceMarkdown = (file: string): string => readFileSync(fromWebsite(file), 'utf-8');
+
+/** How what a package has starts: `tool serve` with `tool`, and `/v1/models` with `/v1/`. */
+export interface Starts {
+  commands: string[];
+  endpoints: string[];
+}
+
+/** What the generator says of a line, or nothing for a line that has no generated reference. */
+export function startsOfLine(slug: string, version: string): Starts | undefined {
+  const file = fromWebsite(path.join('.lines', slug, version, '.reference', 'starts.json'));
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf-8')) as Starts) : undefined;
+}
+
+/** What a page shows: its data is beside its Markdown, in the folder `pages`. */
+export function referenceView(page: PageLike): ReferenceView | undefined {
+  const file = referenceFile(page);
+  if (!file) return undefined;
+  return JSON.parse(readFileSync(fromWebsite(file.replace('/cards/', '/pages/').replace(/\.md$/, '.json')), 'utf-8')) as ReferenceView;
+}
 
 /** The references that some pages belong to, each one once. */
 export function referencesOf(pages: readonly PageLike[]): GeneratedReference[] {

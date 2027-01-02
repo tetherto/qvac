@@ -44,13 +44,13 @@ While a reader is inside a documentation line, Search and the AI Assistant SHALL
 
 #### Scenario: Another versioned collection is reachable at its current line
 
-- **WHEN** a reader on an SDK `v0.18` page searches for something the CLI documents
-- **THEN** the CLI's current line is returned, and no older CLI line is
+- **WHEN** a reader on an SDK `v0.18` page searches for something the SDK tools document
+- **THEN** the current line of the SDK tools is returned, and no older one is
 
 #### Scenario: The model provider is found where it is documented
 
 - **WHEN** a reader searches for the model provider or the OpenAI-compatible server
-- **THEN** the CLI collection's HTTP-server pages are returned, carrying the CLI's collection attribute
+- **THEN** the HTTP-server pages of the SDK tools collection are returned, carrying its collection attribute
 
 #### Scenario: An assistant request path that cannot carry the filter is not shipped
 
@@ -84,4 +84,3 @@ A query issued through the site's programmatic retrieval surface SHALL be able t
 
 - **WHEN** results are returned
 - **THEN** each states the collection and line it came from
-

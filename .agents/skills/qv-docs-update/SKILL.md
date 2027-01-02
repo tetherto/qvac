@@ -367,7 +367,7 @@ Four router behaviours affect how you read the output:
 - R1 has no false-positive mode. No page inlines a full example. A TS example also routes the page that shows its transpiled `dist/**.js` counterpart.
 - R2 takes symbols from the barrel, not the filename. `completion-stream.ts` exports `completion`, so the link is `/sdk/api/completion` and never `/sdk/api/completion-stream`. `rag.ts` exports nine functions and `transcribe.ts` exports two. Use the same rule when you write a link in a patch.
 - R2 also has a secondary pass for a symbol linked somewhere other than its page in the reference, reported as the weaker binding. `text-generation.mdx` links the text `` `batchCompletion()` `` to the batch-processing page instead of to its page in the reference, and carries a paragraph on how that function shares `parallel` slots. That page is a real target even though the link is absent. A symbol mentioned in prose with no link at all is routed by nothing.
-- R4 also routes the narrative sections that describe a command outside `## Reference`, and for `serve/` it adds the whole `<cli-line>/http-server/**` subtree. That subtree is in the CLI's line, not the SDK's: the HTTP server ships in the SDK and is documented under `qvac sdk serve`, and the two collections are versioned independently.
+- R4 also routes the narrative sections that describe a command outside `## Reference`, and for `serve/` it adds the whole `<cli-line>/http-server/**` subtree. That subtree is in the line of the SDK tools, not the SDK's: the HTTP server ships in the SDK and is documented under `qvac sdk serve`, and the two collections are versioned independently.
 - R3 runs per file, not per run. It picks up only the files the exact routers could not resolve. A commit that touches an example and a config module gets an R1 hit for the example, and R3 still runs for the config module. One file's exact hit never suppresses the fallback for another file.
 
 A `pages: []` entry in the routing map is a positive declaration that a path is intentionally not documented. It is why a file can be unrouted without becoming a question.
@@ -471,8 +471,8 @@ Match the patch to the change type:
 | New essential parameter on an existing function | Document it on the capability page, as a `Features` bullet or as prose in the relevant section. Follow `text-generation.mdx`. |
 | Observable behaviour changed | Correct the stale statement in place. Do not rewrite the section. |
 | New function in an existing capability | Add it to the `Functions` list with a `/sdk/api/<symbol>` link, where the symbol is in kebab-case. |
-| New flag on an existing CLI command | Document it inside that command's own `###` block in `<cli-line>/index.mdx`, following how the neighbouring flags are shown. |
-| New CLI command | Add a `` ### `qvac <command>` `` heading under `## Reference` in `<cli-line>/index.mdx`, matching the shape of the commands already there. Never a new page. |
+| New flag on an existing CLI command | The generated CLI reference has it, from its description in the source. Write it in the command's own `###` block in `<cli-line>/index.mdx` only when it changes how to use the command. Never add a table of options. |
+| New CLI command | Add a `` ### `qvac <command>` `` heading under `## Reference` in `<cli-line>/index.mdx`, matching the shape of the commands already there: what it is for, an example, and the link to its page in the generated reference, `/sdk-tools/cli/<command>`. No table of options. Never a new page. |
 | New function that institutes a new capability | Run the `NEW_CAPABILITY_PAGE` subprocedure, below. |
 | New function that institutes a new model-lifecycle topic | Run the `NEW_MODELS_PAGE` subprocedure, below. |
 

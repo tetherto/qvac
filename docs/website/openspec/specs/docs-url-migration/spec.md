@@ -21,6 +21,11 @@ Every internal link between documentation pages SHALL point at the target's new 
 - **WHEN** a page in an older line links to an Ecosystem page, or to the CLI
 - **THEN** the link resolves to that page as published, unprefixed by the reader's line
 
+#### Scenario: A published version links to an address that moved
+
+- **WHEN** a published version of the SDK links to `/cli/http-server`
+- **THEN** the built page links to `/sdk-tools/http-server`, and the text of that version does not change
+
 #### Scenario: No link survives the rename pointing at the old collection
 
 - **WHEN** all internal links across the content and the site source are extracted
@@ -111,30 +116,6 @@ Authors SHALL keep writing internal links as version-less absolute paths — `/s
 - **WHEN** a line is cut and the two folders are compared
 - **THEN** no difference between them is a link rewrite
 
-### Requirement: The collection rename reclaims addresses instead of redirecting them
-
-The rename SHALL cost no reader a URL, and SHALL add no redirect for an address no reader was ever served. `/provider/**` and `/sdk/cli` exist only on the unreleased branch, so the rename retires them outright: a rule for them would assert a history the site does not have. `/cli` and `/cli/http-server/**`, by contrast, are addresses production serves today, and the rename returns the pages to them. The rules the collections reorganization generated to send those addresses to `/provider` MUST therefore be removed rather than reversed, so no request is answered by a loop and no rule is shadowed by the page that now occupies its source.
-
-#### Scenario: Reclaimed addresses are served rather than redirected
-
-- **WHEN** `/cli`, `/cli/http-server`, `/cli/http-server/connection`, or `/cli/http-server/integration` is requested
-- **THEN** the page is served without a redirect
-
-#### Scenario: An address that was never published gets no rule
-
-- **WHEN** the redirect rules are read
-- **THEN** none of them has a `/provider/**` or `/sdk/cli` address as its source
-
-#### Scenario: No rule survives that points into the renamed collection
-
-- **WHEN** the redirect rules are replayed against the built site
-- **THEN** no rule resolves into `/provider`, and no rule's source is a live page
-
-#### Scenario: The rename costs no page its redirect budget
-
-- **WHEN** the pre-move and pre-versioning URL inventories are replayed
-- **THEN** every URL still resolves within the redirect budget its inventory allows
-
 ### Requirement: The site root resolves to the Ecosystem overview
 
 The former site index becomes the Ecosystem collection overview, so the root path SHALL redirect there rather than 404 or serve a duplicate of that content.
@@ -191,3 +172,45 @@ When a page moves from one collection to another, every address the site serves 
 - **THEN** its version-less address redirects to the new collection
 - **AND** its line-scoped addresses get no rule, because the site never served them
 
+### Requirement: A collection that changes its address keeps its links
+
+When a collection changes its address, each address that it had SHALL redirect, in one hop, to the same page at the new one. This MUST hold for the page, for its Markdown file, and for the versions that the collection had at the old address. A version that is no longer published MUST redirect to the current one. The old address and its versions MUST be values of the collection, and no rule MUST be written by hand for each version.
+
+#### Scenario: A page of the old address
+
+- **WHEN** `/cli/http-server/connection` or `/cli/http-server/connection.md` is requested
+- **THEN** the site redirects once, to the same page in `/sdk-tools`
+
+#### Scenario: A version of the old address
+
+- **WHEN** a page under `/cli/v0.24` is requested, and v0.24 is published in `/sdk-tools`
+- **THEN** the site redirects to the same page of v0.24 there, also when v0.24 is not the current version
+
+#### Scenario: A version of the old address that is not published
+
+- **WHEN** a page under `/cli/v0.22` or an older version is requested
+- **THEN** the site redirects to the same page of the current version of `/sdk-tools`
+
+### Requirement: An old address can belong to another collection
+
+When another collection takes the old address, its pages SHALL be served there, and MUST win over a redirect. An address that it does not have MUST still redirect to the collection that left. Until it has a published version, the address itself MUST redirect too. The page that takes the address MUST have the anchors of the old one that our pages, or the code of a package, link to.
+
+#### Scenario: Before the first version of the new collection
+
+- **WHEN** `/cli` is requested, and `@qvac/cli` has no published documentation
+- **THEN** the site redirects to `/sdk-tools`
+
+#### Scenario: After the first version of the new collection
+
+- **WHEN** `/cli` is requested, and `@qvac/cli` has published documentation
+- **THEN** its page is served, and `/cli/http-server` still redirects to `/sdk-tools/http-server`
+
+#### Scenario: An old anchor
+
+- **WHEN** a reader opens `/cli#qvac-sdk-serve`, and the short page is published
+- **THEN** the reader arrives at the entry of `serve`, which links to its page
+
+#### Scenario: Both collections had the same version number
+
+- **WHEN** `@qvac/cli` publishes a version whose number the old collection also had
+- **THEN** its pages are served, and not redirected

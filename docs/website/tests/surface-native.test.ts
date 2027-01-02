@@ -7,7 +7,7 @@ let kotlin: Built
 let swift: Built
 beforeAll(async () => {
   ;[kotlin, swift] = await Promise.all([build(FIXTURES, 'rpc', 'kotlin'), build(FIXTURES, 'rpc', 'swift')])
-})
+}, 60_000)
 
 const own = ({ symbols }: Built) => symbols.filter(({ id }) => !/type:(Open|Read|Describe|Node)/.test(id)).map(({ id }) => id.split('/')[1])
 

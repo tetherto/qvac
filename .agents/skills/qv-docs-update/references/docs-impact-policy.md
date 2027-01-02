@@ -22,7 +22,7 @@ Terminology: the reader of these docs is a **user**. Reserve "consumer" for soft
 | New or changed model family, model type, or `modelSrc` layout | `## Models` sections enumerate these. |
 | New or changed configuration key, or its accepted values or default | `<sdk-line>/configuration/index.mdx` documents keys in a table, so an omission shows as an incomplete enumeration. |
 | New, changed, or deleted example file | Pages reference examples by literal path and introduce them with a sentence describing what the script does. |
-| New CLI command, subcommand, or flag, or a change to visible output | Each command has its own heading in `<cli-line>/index.mdx`. |
+| New CLI command, subcommand, or flag, or a change to visible output | Each command has its own heading in `<cli-line>/index.mdx`. Its options are in the generated CLI reference, at `/sdk-tools/cli`. |
 | A deprecation | Users need to know before removal, not at removal. |
 
 ## Does not count as impact
@@ -53,6 +53,7 @@ If a user cannot use the feature without knowing the parameter, then it belongs 
 Use it for three cases:
 
 - a change that the API reference expresses in full: a signature, a type, a default, a described parameter that no page needs to explain, or an error;
+- a command or an option that the CLI reference expresses in full: its flags, accepted values, default and description;
 - a new symbol whose use needs no prose at all, which is rare;
 - refactored internal types with no effect on the observable contract.
 

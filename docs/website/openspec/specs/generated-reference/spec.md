@@ -1,7 +1,7 @@
 # generated-reference Specification
 
 ## Purpose
-The generated reference of an API: the pages that people read and the cards that agents read, built from the public surface of a package. It covers what each one holds, how they are split, how a reader finds them, and where they are published. It does not cover how the facts are read from the code: see `docs-surface`.
+The generated reference of an API or of the commands of a package: the pages that people read and the cards that agents read, built from its public surface. It covers what each one holds, how they are split, how a reader finds them, and where they are published. It does not cover how the facts are read from the code: see `docs-surface`.
 
 ## Requirements
 ### Requirement: Every public function and object has a page
@@ -41,6 +41,15 @@ A page of a function SHALL show the languages that have it, and only them, with 
 
 - **WHEN** a reader opens a page of RAG
 - **THEN** there is no selector
+
+### Requirement: A page has a table of contents
+
+A generated page SHALL have a table of contents with its sections: the parameters, what is returned, the errors, each form of call, each choice, each method of an object and each type. With several languages, it MUST hold only the sections of the language that the page shows. Each item MUST lead to one heading of the page.
+
+#### Scenario: A reader changes the language
+
+- **WHEN** a reader of the page of `loadModel` chooses Python
+- **THEN** the table of contents has `load_model`, and no section of TypeScript
 
 ### Requirement: The reference lists and groups what has no page
 
@@ -125,12 +134,17 @@ A card SHALL be split only when it passes the limit of the contract and the code
 
 ### Requirement: Each reader finds the reference
 
-The sidebar SHALL have one closed entry for the reference, whose link is the index. The search MUST find a page by the name of the function in any language. Each card and each index MUST say that it is the complete public API of its version, generated from the source code, so that the reader does not need to read that code. The README of a published package with several languages MUST lead to the `llms.txt` of the installed version.
+The sidebar SHALL have one closed entry for the reference, whose link is the index. The search MUST find a page by the name of the function in any language, and by a command in each form in which a person can write it. Each card and each index MUST say that it is the complete public API, or the complete list of public commands, of its version, generated from the source code, so that the reader does not need to read that code. The README of a published package with several languages MUST lead to the `llms.txt` of the installed version.
 
 #### Scenario: A search by the name in Python
 
 - **WHEN** a reader searches for `load_model`
 - **THEN** the page `load-model` is in the results
+
+#### Scenario: A search for a command
+
+- **WHEN** a reader searches for `qvac sdk storage remove-app`, or for `qvac-sdk storage remove-app`
+- **THEN** the page `storage` is in the results
 
 #### Scenario: An agent in a project
 
@@ -167,9 +181,80 @@ One command SHALL build the reference of a collection from its surfaces, for a p
 
 ### Requirement: The reference grows without changing what exists
 
-Adding a language SHALL need only an adapter of the surface and a writer of its signatures. Adding a package whose languages are supported SHALL need only the values of its collection.
+Adding a language SHALL need only an adapter of the surface and a writer of its signatures. Adding an interface SHALL need only a model of what it has: the place of the files, the sidebar, the search and the lists for agents are the same for all. Adding a package whose interfaces and languages are supported SHALL need only the values of its collection.
+
+#### Scenario: A package with two references
+
+- **WHEN** a package has the interfaces `api` and `cli`, and both are generated
+- **THEN** each reference has its address, its entry in the sidebar and its index
 
 #### Scenario: Another package
 
 - **WHEN** the reference is built for a package that is not in this project, as a test
 - **THEN** it is built with no change in a script
+
+### Requirement: Every public command has a place in the reference
+
+The reference of a collection with the interface `cli` SHALL have an index and one page for each top-level command, at the address of the interface followed by the name of the command, as `/sdk-tools/cli/serve`. The subcommands MUST be in the page of their command, each one with an anchor. A command that the help hides MUST NOT be in the reference. The index MUST list every command and subcommand, with its link and one sentence.
+
+#### Scenario: A command with subcommands
+
+- **WHEN** a reader opens `/sdk-tools/cli/storage`
+- **THEN** the page has `storage` and its subcommands `remove-app`, `remove-model` and `remove-partials`
+
+#### Scenario: A command is added in the code
+
+- **WHEN** a version adds a top-level command
+- **THEN** its reference has a page for it, with no change in a script or in the contract
+
+#### Scenario: A hidden command
+
+- **WHEN** the code hides a command or an option from the help
+- **THEN** the reference does not have it
+
+### Requirement: The page of a command says everything that the code declares
+
+The page of a command and its card SHALL have, for the command and for each subcommand: how to write it, its description, whether it is deprecated, and every argument and option with its flags, accepted values, default and description. They MUST say when a value is required, and when an option can be repeated. They MUST come from the same data. They MUST say that exit codes are not part of the reference, and MUST NOT guess one.
+
+#### Scenario: An agent reads the card of a command
+
+- **WHEN** an agent reads `/sdk-tools/cli/serve.md`
+- **THEN** it finds every public option of `serve`, and does not need another file to write the command
+
+#### Scenario: An option with fixed values
+
+- **WHEN** an option accepts only some values, as `--target` of `bundle`
+- **THEN** the page and the card list all of them, and the default
+
+#### Scenario: A deprecated command
+
+- **WHEN** the code says that a command is deprecated
+- **THEN** the page and the card say so, with the text that names what to use
+
+### Requirement: A command is written as the reader types it
+
+When another package forwards to the package of the reference, a command SHALL be written in the form of that package first, and in the form of its own program beside it. The words MUST come from the values of the collections, and no script MUST name a program.
+
+#### Scenario: The two forms
+
+- **WHEN** a reader opens the page of `serve`
+- **THEN** the page shows `qvac sdk serve` as the main form, and `qvac-sdk serve` beside it
+
+#### Scenario: No package forwards
+
+- **WHEN** the reference is built for a package to which no other one forwards
+- **THEN** each command has only the form of its own program
+
+### Requirement: No page repeats the options by hand
+
+A page of the working tree MUST NOT have a table of the commands or of the options of a package whose CLI reference is generated. It SHALL link to the generated page. A fact that only such a table has MUST go to the code of the command before the table is removed.
+
+#### Scenario: The explanation of a command
+
+- **WHEN** a reader opens the section of `serve` in a page written by hand
+- **THEN** it has the explanations, the examples and the exit codes, and a link to the options
+
+#### Scenario: A text that only the table has
+
+- **WHEN** a table says that `--ios-engine v8` needs an entitlement, and the code does not say it
+- **THEN** the description in the code says it, and the reference shows it

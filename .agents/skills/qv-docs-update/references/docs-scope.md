@@ -16,7 +16,7 @@ Never edit anything under `packages/**` outside a documentation root (`packages/
 
 ## Collections, and the one line this skill writes to
 
-The site is partitioned into collections: one per documented product (`sdk/`, `cli/`, and every other software with a versions file under `docs/website/versions/`), plus `ecosystem/` and `resources/`. Each product publishes one **documentation line** per released version.
+The site is partitioned into collections: one per documented product (`sdk/`, `sdk-tools/`, and every other software with a versions file under `docs/website/versions/`), plus `ecosystem/` and `resources/`. Each product publishes one **documentation line** per released version.
 
 The line still being written lives in the product's package, at its **documentation root**: the first of the `paths` its versions file declares, `packages/<package>/docs/users/`. On `main` it documents the version not yet released. A production build never renders it; `npm run dev` previews it at `/<collection>/preview/`.
 
@@ -25,14 +25,13 @@ packages/sdk/docs/users/          being written — the next release, preview on
 content/docs/sdk/(v0.26)/         released, held in place — answers /sdk/…
 content/docs/sdk/v0.25/           released, held in place — answers /sdk/v0.25/…
 packages/sdk-tools/docs/users/    being written
-content/docs/cli/(v0.22)/         released, held in place — answers /cli/…
 ```
 
 A line released after its software moved its documentation into its package is not under `content/docs/` in git: the build materializes it from the commit its versions file pins.
 
 **This skill writes to the documentation root and to nothing else.** It documents the working tree, which is the release not yet published. Every released line documents a version that already shipped, so adding a new parameter to `sdk/(v0.25)/` would assert that the shipped 0.25 had it. Released lines stay editable by hand for corrections; that is a human decision and never this skill's.
 
-`<sdk-line>` and `<cli-line>` below stand for the documentation roots. `route-docs-targets.ts` and `check-capability-parity.ts` read them from the versions files and exit 2 if a collection declares none. `collect-source-changes.sh` reads only `packages/**`, leaves the documentation roots out of the source change set, and never needs them.
+`<sdk-line>` and `<cli-line>` below stand for the documentation roots of the SDK (`packages/sdk/docs/users/`) and of the SDK tools, which hold the commands (`packages/sdk-tools/docs/users/`). `@qvac/cli` only forwards to them: its one short page, in `packages/cli/docs/users/`, is out of scope. `route-docs-targets.ts` and `check-capability-parity.ts` read them from the versions files and exit 2 if a collection declares none. `collect-source-changes.sh` reads only `packages/**`, leaves the documentation roots out of the source change set, and never needs them.
 
 ## Allowlist — freely editable
 
@@ -73,7 +72,7 @@ Never reorder, rewrite, or remove an existing entry in any of the three. That is
 
 ```text
 docs/website/content/docs/sdk/**               # released lines
-docs/website/content/docs/cli/**               # released lines
+docs/website/content/docs/sdk-tools/**         # released lines
 <sdk-line>/reference/**                        # generated deterministically
 <sdk-line>/how-it-works.mdx
 docs/website/content/docs/ecosystem/**         # except the grid append above
@@ -83,7 +82,7 @@ packages/** outside <sdk-line> and <cli-line>   # source is never edited
 
 The two collection globs deny every released line held in place. They cannot collide with the allowlist: the line this skill writes to is in its package, outside `content/docs/` entirely.
 
-`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API reference is generated from the source of the package when the website is built, at `/sdk/api`, and it has no file in the package. `reference/` has only the link to the GitHub release of the minor.
+`reference/**` gets an explicit entry because it is the most tempting wrong answer. The API reference and the CLI reference are generated from the source of the package when the website is built, at `/sdk/api` and `/sdk-tools/cli`, and they have no file in the package. `reference/` has only the link to the GitHub release of the minor.
 
 `how-it-works.mdx` explains the architecture behind the SDK rather than how to use it. It moved into the SDK line from the old `about/` section and keeps that section's read-only status.
 

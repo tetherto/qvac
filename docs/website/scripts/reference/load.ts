@@ -45,6 +45,10 @@ export function readSurfaces(item: PackageSurface, surfaces: string, of: string)
   return entriesOf(item, of).map(({ id, entry }) => ({ entry, surface: JSON.parse(readFileSync(fileOf(item, surfaces, id), 'utf-8')) as Surface }))
 }
 
+/** Every surface of the package that was built, of any interface. */
+export const readBuilt = (item: PackageSurface, surfaces: string): Surface[] =>
+  item.entries.map(({ id }) => fileOf(item, surfaces, id)).filter((file) => existsSync(file)).map((file) => JSON.parse(readFileSync(file, 'utf-8')) as Surface)
+
 export function readInput(item: PackageSurface, options: { surfaces: string; version: string; base: string; limits?: Limits }): Input {
   return { package: item.package, version: options.version, base: options.base, entries: readSurfaces(item, options.surfaces, 'api'), limits: options.limits ?? apiLimits() }
 }

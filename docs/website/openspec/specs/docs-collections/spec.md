@@ -19,12 +19,17 @@ The documentation content SHALL be partitioned into collections. Each collection
 
 ### Requirement: Collections introduced by this change
 
-The site SHALL provide exactly four collections: `ecosystem`, `sdk`, `cli`, and `resources`. The `app` and `research` collections anticipated by the target information architecture MUST NOT be created by this change. A collection MUST be named after what it holds, so a collection is renamed when what it holds changes.
+The site SHALL provide these collections: `ecosystem`, `sdk`, `sdk-tools`, `cli`, `rag`, and `resources`. A collection of a package MUST appear only when the package has a published version. The `app` and `research` collections anticipated by the target information architecture MUST NOT be created by this change. A collection MUST be named after what it holds, so a collection is renamed when what it holds changes.
 
-#### Scenario: Only the four agreed collections exist
+#### Scenario: Only the agreed collections exist
 
 - **WHEN** the top-level folders under `content/docs` are listed
-- **THEN** they are exactly `ecosystem`, `sdk`, `cli`, and `resources`
+- **THEN** each one is `ecosystem`, `sdk`, `sdk-tools`, `cli`, `rag`, or `resources`
+
+#### Scenario: A package with no published documentation
+
+- **WHEN** `@qvac/cli` has a page in the working tree, and no version with documentation
+- **THEN** its collection is in the preview, and not on the website
 
 #### Scenario: Deferred collections are absent
 
@@ -120,31 +125,6 @@ The `resources` collection SHALL NOT be versioned, and MUST therefore be the hom
 - **THEN** it describes the material the collection now holds
 - **AND** it offers the Recipes section of the main website in place of the former undifferentiated link to it
 
-### Requirement: CLI collection composition
-
-The `cli` collection SHALL hold the material about installing and using `@qvac/cli`, the whole tool rather than one of its features. It MUST be composed from the CLI page the SDK collection gives up, which becomes the collection overview, and the HTTP-server pages, which document the model provider as one of the tool's functions. Because the collection is versioned, those pages MUST live inside a documentation-line folder rather than directly under the collection.
-
-#### Scenario: The CLI page becomes the collection overview
-
-- **WHEN** a documentation line of the `cli` collection is enumerated
-- **THEN** its index is the former `sdk/<line>/cli.mdx`, covering installation, the command reference, and each function of the tool
-
-#### Scenario: The CLI collection holds the HTTP-server pages
-
-- **WHEN** a documentation line of the `cli` collection is enumerated
-- **THEN** it contains the HTTP-server index, connection, and integration pages
-- **AND** they are reached from the overview rather than from a second overview of their own
-
-#### Scenario: Every CLI page sits inside a line
-
-- **WHEN** the `cli` collection folder is enumerated
-- **THEN** every page under it sits inside a documentation-line folder
-
-#### Scenario: CLI sections without existing content are not authored
-
-- **WHEN** the `cli` collection is enumerated
-- **THEN** it contains no page for the anticipated Configuration, API reference, or Troubleshooting sections, because no existing page covers them
-
 ### Requirement: Ecosystem collection composition
 
 The `ecosystem` collection SHALL hold what QVAC publishes: the Software Inventory of the released packages and the add-on catalogue, entered from an overview. It MUST NOT hold material that documents no distributable, so the project's vision and its launch announcement leave the published set rather than moving with it, and the page on how the SDK works moves to the SDK. Retiring a page from this collection does not put its subject out of reach: where the subject is published elsewhere, the collection MUST reach it by a departure rather than by holding a page for it.
@@ -172,3 +152,30 @@ The `ecosystem` collection SHALL hold what QVAC publishes: the Software Inventor
 - **THEN** it offers the project's vision as a departure to the main website
 - **AND** no page for it is restored to this collection
 
+### Requirement: SDK tools collection composition
+
+The `sdk-tools` collection SHALL hold the documentation of `@qvac/sdk-tools`: what each tool does, the pages of the HTTP server, and the generated reference of its commands. Every page MUST be inside a version of that package. Each tool MUST be reached from the index of the collection.
+
+#### Scenario: The pages of the tools
+
+- **WHEN** a version of the `sdk-tools` collection is enumerated
+- **THEN** it has the index, and the HTTP server with its connection and integration pages
+
+#### Scenario: A version from before the reference
+
+- **WHEN** a reader opens v0.24
+- **THEN** it has the text that it was published with, and no generated reference
+
+### Requirement: CLI collection is the command that runs the tools
+
+The `cli` collection SHALL hold the documentation of `@qvac/cli`, in one short page: what the command `qvac` is, how to install it, the list of the commands that it runs, and what happens with the commands of old versions. It MUST lead to the `sdk-tools` collection for each command, and MUST NOT describe an option.
+
+#### Scenario: A reader looks for a command
+
+- **WHEN** a reader opens `/cli` and looks for `qvac sdk serve`
+- **THEN** the page has a link to the page of `serve` in `/sdk-tools`
+
+#### Scenario: A script uses an old command
+
+- **WHEN** a reader runs `qvac serve` with a recent version, and it fails
+- **THEN** the page says that the command is now `qvac sdk serve`

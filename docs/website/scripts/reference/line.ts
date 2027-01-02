@@ -8,9 +8,10 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import type { VersionsFile } from '../../src/lib/versions-file'
-import { writeReference } from './files'
+import { DATA, writeReference } from './files'
 import { modelsOf, type ReferenceModel } from './interfaces'
-import { forwardsTo, generatedType, missingSurfaces, type PackageSurface } from './load'
+import { forwardsTo, generatedType, missingSurfaces, readBuilt, type PackageSurface } from './load'
+import { startsOf } from './starts'
 
 export interface ReferenceOptions {
   /** Where the surfaces are. By default, where `npm run docs:surface` writes them. */
@@ -68,6 +69,7 @@ export function referenceFor(line: Line, target: Target, options: ReferenceOptio
   const label = `${line.slug} ${line.version}`
   const surfaces = options.surfaces ?? path.join(target.websiteRoot, '.surface')
   const command = `npm run docs:surface -- --package ${name}`
+  const forwards = forwardsTo(item.package, options.collections ?? [])
   const done = models.flatMap((model) => {
     const { name: pageType } = generatedType(model.interface)
     // Its page was written in the line.
@@ -80,9 +82,13 @@ export function referenceFor(line: Line, target: Target, options: ReferenceOptio
     }
     const current = line.folder.startsWith('(')
     const base = `/${line.slug}${current ? '' : `/${line.version}`}/${model.interface}`
-    const files = model.build(item, { surfaces, version: line.version, base, forwards: forwardsTo(item.package, options.collections ?? []) })
+    const files = model.build(item, { surfaces, version: line.version, base, forwards })
     writeReference(files, { ...target, website: target.websiteRoot, folder: model.interface, pageType })
     return [`${label}: ${model.title} with ${files.pages.length} pages and ${files.cards.size} cards`]
   })
-  return done.join('\n') || undefined
+  if (done.length === 0) return undefined
+  const file = path.join(target.snapshot, DATA, 'starts.json')
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify(startsOf(readBuilt(item, surfaces), forwards), null, 2)}\n`)
+  return done.join('\n')
 }

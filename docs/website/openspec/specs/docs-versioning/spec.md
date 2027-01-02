@@ -4,12 +4,12 @@ How the site publishes documentation at more than one version. What a documentat
 ## Requirements
 ### Requirement: Each versioned collection tracks one package
 
-Versioning SHALL be a property of a collection, not of the site. The SDK and CLI collections MUST be versioned; Ecosystem and Resources MUST NOT. A versioned collection MUST track exactly one package, and its line numbers MUST be that package's major and minor: the SDK tracks `@qvac/sdk`, and the CLI tracks `@qvac/sdk-tools`, which took over the commands it documents from `@qvac/cli` and continues its versions. A versioned collection MUST be named after the package it tracks, so that the thing being versioned and the thing being named are the same; the CLI collection keeps the name it had under `@qvac/cli`.
+Versioning SHALL be a property of a collection, not of the site. The collections of packages MUST be versioned: the SDK, the SDK tools, the CLI and RAG; Ecosystem and Resources MUST NOT. A versioned collection MUST track exactly one package, and its line numbers MUST be that package's major and minor: the SDK tracks `@qvac/sdk`, the SDK tools track `@qvac/sdk-tools`, the CLI tracks `@qvac/cli`, and RAG tracks `@qvac/rag`. A versioned collection MUST be named after the package it tracks, so that the thing being versioned and the thing being named are the same.
 
 #### Scenario: Versioned collections carry a line, unversioned ones do not
 
 - **WHEN** the published site is enumerated
-- **THEN** every SDK and CLI page belongs to a documentation line
+- **THEN** every page of a package belongs to a documentation line
 - **AND** no Ecosystem or Resources page belongs to a documentation line
 
 #### Scenario: A line number matches its package release
@@ -22,9 +22,9 @@ Versioning SHALL be a property of a collection, not of the site. The SDK and CLI
 - **WHEN** a versioned collection is enumerated
 - **THEN** its name identifies the package its lines follow, not a feature of that package
 
-#### Scenario: The CLI is one collection across its functions
+#### Scenario: The SDK tools are one collection across their functions
 
-- **WHEN** the CLI collection is enumerated
+- **WHEN** the SDK tools collection is enumerated
 - **THEN** the model provider, SDK bundling, configuration, and the requirements check are documented inside the same collection and the same documentation line
 - **AND** no function of the tool creates a collection or a line of its own
 
@@ -176,7 +176,7 @@ Because the Resources collection is not versioned, each entry SHALL declare its 
 
 ### Requirement: A versioned collection publishes every line it has cut
 
-A versioned collection SHALL publish the current line and every line a previous cut produced, with no upper bound. A line that has been published MUST NOT be removed, unpublished, or collapsed into another because a newer one was cut. A documentation line is the only record of how a released version behaved, and the readers who need it are the ones pinned to that version, so age is not a reason to withdraw it.
+A versioned collection SHALL publish the current line and every line a previous cut produced, with no upper bound. A line that has been published MUST NOT be removed, unpublished, or collapsed into another because a newer one was cut. Only a person MAY retire a line, by moving it to the retired ones in the values of the collection, and its addresses MUST then redirect to the current line. A documentation line is the only record of how a released version behaved, and the readers who need it are the ones pinned to that version, so age is not a reason to withdraw it.
 
 The cost is accepted rather than avoided: every cut adds that collection's whole page tree to the published set, to the search index, to the line's isolated agent corpus, and to the per-page Markdown twins. Nothing in the build is sized by the number of lines, so the cost grows in proportion and not in steps.
 
@@ -186,10 +186,10 @@ The cost is accepted rather than avoided: every cut adds that collection's whole
 - **THEN** the SDK publishes `(v0.20)`, `v0.19`, and `v0.18`
 - **AND** `v0.19` is what the collection's version-less paths served before the cut
 
-#### Scenario: The CLI publishes three lines
+#### Scenario: A person retires a line
 
-- **WHEN** the content tree is enumerated after the CLI is cut to `0.14`
-- **THEN** the CLI publishes `(v0.14)`, `v0.13`, and `v0.12`
+- **WHEN** the values of the SDK tools have v0.23 and v0.22 as retired
+- **THEN** neither is published, and their addresses redirect to the current line
 
 #### Scenario: A cut pushes no line out
 
@@ -211,4 +211,3 @@ The cost is accepted rather than avoided: every cut adds that collection's whole
 
 - **WHEN** a collection publishing more than two lines renders its switcher
 - **THEN** every declared line is offered, in the order the manifest lists them
-

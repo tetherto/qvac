@@ -100,13 +100,22 @@ function bare(text: string): string {
   return text.trim().replace(/\.$/, '');
 }
 
-/** Every page description, read from the published line and collection indexes. */
+/** The entities that a description can have in the HTML of its page. */
+const ENTITIES: Record<string, string> = { '&quot;': '"', '&#x27;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+
+/**
+ * Every page description, read from the published indexes, and from the HTML of
+ * the pages: the indexes do not list the pages of a generated reference.
+ */
 async function descriptions(dir: string): Promise<Set<string>> {
   const found = new Set<string>();
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const entryPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       for (const description of await descriptions(entryPath)) found.add(description);
+    } else if (entry.isFile() && entry.name === 'index.html') {
+      const match = /<meta name="description" content="([^"]*)"/.exec(await fs.readFile(entryPath, 'utf8'));
+      if (match) found.add(bare(match[1].replace(/&(?:quot|#x27|lt|gt|amp);/g, (entity) => ENTITIES[entity])));
     } else if (entry.isFile() && entry.name === 'llms.txt') {
       for (const line of (await fs.readFile(entryPath, 'utf8')).split('\n')) {
         const match = /^- \[[^\]]*\]\([^)]*\): (.+)$/.exec(line.trim());
