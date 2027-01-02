@@ -92,14 +92,6 @@ export function referenceDirFor(
   return path.join(development, "reference");
 }
 
-/** Absolute path to the API summary page of `version`'s line. */
-export function apiPageFor(
-  version: string | SemVer,
-  root: string = DOCS_WEBSITE_DIR,
-): string {
-  return path.join(referenceDirFor(version, root), "api.mdx");
-}
-
 /** Absolute path to the release notes page of `version`'s line. */
 export function releaseNotesPageFor(
   version: string | SemVer,

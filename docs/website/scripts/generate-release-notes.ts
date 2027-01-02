@@ -330,8 +330,7 @@ async function main() {
   const templateDir = resolve(
     websiteDir,
     "scripts",
-    "api-docs",
-    "templates",
+    "release-notes",
   );
   nunjucks.configure(templateDir, {
     autoescape: false,

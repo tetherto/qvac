@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
-  apiPageFor,
   referenceDirFor,
   releaseNotesPageFor,
 } from '../scripts/lib/release-shared';
@@ -78,11 +77,10 @@ describe('a collection with a development line', () => {
     );
   });
 
-  it('names both pages inside it', () => {
-    expect(apiPageFor(coming, root)).toBe(
-      join(referenceDirFor(coming, root), 'api.mdx'),
+  it('names the page inside it', () => {
+    expect(releaseNotesPageFor(coming, root)).toBe(
+      join(referenceDirFor(coming, root), 'release-notes.mdx'),
     );
-    expect(releaseNotesPageFor(coming, root)).toContain('release-notes.mdx');
   });
 
   it('refuses the line last cut, which the site serves', () => {
@@ -113,9 +111,8 @@ describe('a collection with a development line', () => {
     );
   });
 
-  it('refuses through both page helpers, not only the folder', () => {
+  it('refuses through the page helper, not only the folder', () => {
     const shipped = releaseOf(current.version);
-    expect(() => apiPageFor(shipped, root)).toThrow(/Refusing to write/);
     expect(() => releaseNotesPageFor(shipped, root)).toThrow(/Refusing to write/);
   });
 });

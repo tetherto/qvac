@@ -1014,31 +1014,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:065ed85bed21c3833b192f5b458ee5cf189ce597919c933c9b29c381378121cc",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "extractTypeProperties#1"
-      },
-      "summary": "extractTypeProperties#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 2543,
-        "column": 1
-      },
-      "measurement": {
-        "value": 37,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
       "fingerprint": "quality-v1:06669323acad6bbdfb368d1fc40ac5d218ee4dba3c596384707f7c852cef59ab",
       "detector": "structure",
       "rule": "modified-complexity",
@@ -1061,31 +1036,6 @@
         "unit": "branches",
         "advisoryThreshold": 20,
         "highThreshold": 35
-      }
-    },
-    {
-      "fingerprint": "quality-v1:06ee9dfc77673bff6ce10bb20b55562dd8d69ad402f81493ac5020ec8b8f6ebc",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "symbol": "parseSampleProse#1"
-      },
-      "summary": "parseSampleProse#1 in docs/website/scripts/api-docs/sample-parser.ts exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "line": 130,
-        "column": 8
-      },
-      "measurement": {
-        "value": 110,
-        "unit": "code lines",
-        "advisoryThreshold": 100,
-        "highThreshold": 200
       }
     },
     {
@@ -5061,31 +5011,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:2a8d0283e6b5da813184058fba4317b3fc321202bd09159c9390276f68f4f10a",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "applySampleProseToObject#1"
-      },
-      "summary": "applySampleProseToObject#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 1355,
-        "column": 1
-      },
-      "measurement": {
-        "value": 25,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
       "fingerprint": "quality-v1:2b4c2d4f2748edc2fd09c1546e047d52764224a736a8f2f888c6045d8ab21d6b",
       "detector": "structure",
       "rule": "function-lines",
@@ -5280,31 +5205,6 @@
       },
       "measurement": {
         "value": 39,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
-      "fingerprint": "quality-v1:2cf8a94469ec02d3b2fae4cf8c4baa8e875a261c05c297388a9a581f6ad39266",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "buildApiFunction#1"
-      },
-      "summary": "buildApiFunction#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 427,
-        "column": 1
-      },
-      "measurement": {
-        "value": 48,
         "unit": "branches",
         "advisoryThreshold": 20,
         "highThreshold": 35
@@ -6270,31 +6170,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:359d8803db4f51e834900884817847894fc6f0610cb16dafce5ba50cd6168164",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "extractApiObjects#1"
-      },
-      "summary": "extractApiObjects#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 921,
-        "column": 1
-      },
-      "measurement": {
-        "value": 21,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
       "fingerprint": "quality-v1:35a6d54b158839d1ef59a414a93a7252aba062d460572cb64c03878177adc9f0",
       "detector": "structure",
       "rule": "file-lines",
@@ -7053,31 +6928,6 @@
         "unit": "branches",
         "advisoryThreshold": 15,
         "highThreshold": 25
-      }
-    },
-    {
-      "fingerprint": "quality-v1:3b8f8338327a4eec9f42c277c2e948b5fed1979118d1385563a169d6c5cfea0e",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "buildApiFunction#1 > rawOverloads > map callback#1"
-      },
-      "summary": "buildApiFunction#1 > rawOverloads > map callback#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 580,
-        "column": 65
-      },
-      "measurement": {
-        "value": 32,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -10504,31 +10354,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:5b3d82b785d8e690393215ea568d574d5c64caa3ac3ec6da18b9bf01d762f3cd",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "expandTsType#1"
-      },
-      "summary": "expandTsType#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 2199,
-        "column": 1
-      },
-      "measurement": {
-        "value": 30,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
       "fingerprint": "quality-v1:5b49da16097e719a580cb2b617560298750cd1ae6225ea12f06d9d16a28828d3",
       "detector": "dependencies",
       "rule": "runtime-cycle",
@@ -13337,31 +13162,6 @@
         "unit": "branches",
         "advisoryThreshold": 15,
         "highThreshold": 25
-      }
-    },
-    {
-      "fingerprint": "quality-v1:74150eab7bcfea404c565c01031926cafc58f8a684adc2a6c828a63339654397",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "mergeSampleProseIntoFunction#1"
-      },
-      "summary": "mergeSampleProseIntoFunction#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 1260,
-        "column": 1
-      },
-      "measurement": {
-        "value": 34,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -16240,31 +16040,6 @@
         "unit": "code lines",
         "advisoryThreshold": 100,
         "highThreshold": 200
-      }
-    },
-    {
-      "fingerprint": "quality-v1:8c1d500041fbe7d271dbefd1bffbf83e45b035f7cdac6a0917b1b259f7b77a1f",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "symbol": "parseSampleProse#1"
-      },
-      "summary": "parseSampleProse#1 in docs/website/scripts/api-docs/sample-parser.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "line": 130,
-        "column": 8
-      },
-      "measurement": {
-        "value": 45,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -20245,31 +20020,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:b133d1a9309aa158535f54686222eaea29ab6307bb87a0e25549acef69bb6e24",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "buildApiFunction#1"
-      },
-      "summary": "buildApiFunction#1 in docs/website/scripts/api-docs/extract.ts exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 427,
-        "column": 1
-      },
-      "measurement": {
-        "value": 333,
-        "unit": "code lines",
-        "advisoryThreshold": 100,
-        "highThreshold": 200
-      }
-    },
-    {
       "fingerprint": "quality-v1:b1b7134b7ee779d7854afbb81cb69a7d3b6fc981c96ad97821c282d686c519a7",
       "detector": "structure",
       "rule": "function-lines",
@@ -20513,31 +20263,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:b39d5cfe42b5ecfeaa1b536ab69cb04b07fa4df85bea5f6d9aabd0596359b1d0",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "symbol": "parseMethodSection#1"
-      },
-      "summary": "parseMethodSection#1 in docs/website/scripts/api-docs/sample-parser.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/sample-parser.ts",
-        "line": 302,
-        "column": 1
-      },
-      "measurement": {
-        "value": 21,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
-      }
-    },
-    {
       "fingerprint": "quality-v1:b42a8fcd3f3a0e9676acb54bd7f475d82ded9a7c6a37e38c97f3b7082871d487",
       "detector": "structure",
       "rule": "nesting-depth",
@@ -20658,31 +20383,6 @@
         "unit": "code lines",
         "advisoryThreshold": 50,
         "highThreshold": 100
-      }
-    },
-    {
-      "fingerprint": "quality-v1:b584a39e21dcb3c19ca6917a892226cba2b53a84318e65f39468ac65044d37a2",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "buildApiFunction#1 > expandedParams > map callback#1"
-      },
-      "summary": "buildApiFunction#1 > expandedParams > map callback#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 462,
-        "column": 19
-      },
-      "measurement": {
-        "value": 38,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -21004,31 +20704,6 @@
         "unit": "code lines",
         "advisoryThreshold": 50,
         "highThreshold": 100
-      }
-    },
-    {
-      "fingerprint": "quality-v1:b7c8b6a1267c10880b1ffd66179ba8bf4afadbd80a9ff9684009a4a00e1691c7",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "high",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/audit-tsdoc.ts",
-        "symbol": "auditTsDoc#1"
-      },
-      "summary": "auditTsDoc#1 in docs/website/scripts/api-docs/audit-tsdoc.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/audit-tsdoc.ts",
-        "line": 61,
-        "column": 8
-      },
-      "measurement": {
-        "value": 69,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -21426,30 +21101,6 @@
       }
     },
     {
-      "fingerprint": "quality-v1:bc1fcae968f543f0955a953e8ad5354970d46883fb835abd44b6ef0073425184",
-      "detector": "structure",
-      "rule": "file-lines",
-      "category": "size",
-      "severity": "high",
-      "subject": {
-        "kind": "file",
-        "path": "docs/website/scripts/api-docs/extract.ts"
-      },
-      "summary": "docs/website/scripts/api-docs/extract.ts exceeds the file-lines threshold",
-      "remediation": "Split the file along cohesive responsibilities while preserving its public contract.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 814,
-        "column": 1
-      },
-      "measurement": {
-        "value": 1933,
-        "unit": "code lines",
-        "advisoryThreshold": 600,
-        "highThreshold": 1000
-      }
-    },
-    {
       "fingerprint": "quality-v1:bc63ffa684edaf6d6f0cfad94aff6f6778d9adfb6cfa0d4dba33163ffdf3e017",
       "detector": "structure",
       "rule": "file-lines",
@@ -21520,56 +21171,6 @@
         "unit": "code lines",
         "advisoryThreshold": 300,
         "highThreshold": 500
-      }
-    },
-    {
-      "fingerprint": "quality-v1:be96a547addcb1738b9486404f88cd7e47a2b91f08c24497554f69644ee15e4a",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/tests/api-docs-rendering.test.ts",
-        "symbol": "describe \"single-page template\" callback#1"
-      },
-      "summary": "describe \"single-page template\" callback#1 in docs/website/tests/api-docs-rendering.test.ts exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/tests/api-docs-rendering.test.ts",
-        "line": 173,
-        "column": 34
-      },
-      "measurement": {
-        "value": 113,
-        "unit": "code lines",
-        "advisoryThreshold": 100,
-        "highThreshold": 200
-      }
-    },
-    {
-      "fingerprint": "quality-v1:bf27d1ad9b02f385388170b347584573bb4c0bd40f4d2518fe33642469b645f0",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "getResolvableTypeName#1"
-      },
-      "summary": "getResolvableTypeName#1 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 2664,
-        "column": 1
-      },
-      "measurement": {
-        "value": 24,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {
@@ -22451,31 +22052,6 @@
       },
       "measurement": {
         "value": 136,
-        "unit": "code lines",
-        "advisoryThreshold": 100,
-        "highThreshold": 200
-      }
-    },
-    {
-      "fingerprint": "quality-v1:c75cebdb226e76985f24ff0046a79be7b45869d7dc09ea3b4c40fdaf66ac6691",
-      "detector": "structure",
-      "rule": "function-lines",
-      "category": "size",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/audit-tsdoc.ts",
-        "symbol": "auditTsDoc#1"
-      },
-      "summary": "auditTsDoc#1 in docs/website/scripts/api-docs/audit-tsdoc.ts exceeds the function-lines threshold",
-      "remediation": "Extract named steps or separate responsibilities without obscuring control flow.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/audit-tsdoc.ts",
-        "line": 61,
-        "column": 8
-      },
-      "measurement": {
-        "value": 121,
         "unit": "code lines",
         "advisoryThreshold": 100,
         "highThreshold": 200
@@ -27009,31 +26585,6 @@
         "unit": "code lines",
         "advisoryThreshold": 50,
         "highThreshold": 100
-      }
-    },
-    {
-      "fingerprint": "quality-v1:f08027c467482287f5472e5aa62fc627955c6213561096d4bbba0a04debe315e",
-      "detector": "structure",
-      "rule": "modified-complexity",
-      "category": "complexity",
-      "severity": "advisory",
-      "subject": {
-        "kind": "function",
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "symbol": "buildApiFunction#1 > <anonymous>#2"
-      },
-      "summary": "buildApiFunction#1 > <anonymous>#2 in docs/website/scripts/api-docs/extract.ts exceeds the modified-complexity threshold",
-      "remediation": "Simplify conditions or extract independently testable decisions.",
-      "primaryLocation": {
-        "path": "docs/website/scripts/api-docs/extract.ts",
-        "line": 761,
-        "column": 26
-      },
-      "measurement": {
-        "value": 31,
-        "unit": "branches",
-        "advisoryThreshold": 20,
-        "highThreshold": 35
       }
     },
     {

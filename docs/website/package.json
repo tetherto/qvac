@@ -12,12 +12,9 @@
     "start": "next start",
     "serve": "http-server out -p 8080 -c-1",
     "postinstall": "patch-package && fumadocs-mdx",
-    "docs:generate": "bun run scripts/run-docs-generate.ts",
     "docs:contract": "bun run scripts/check-contract.ts",
     "docs:surface": "bun run scripts/build-surface.ts",
     "docs:reference": "bun run scripts/build-reference.ts",
-    "docs:audit-tsdoc": "bun run scripts/api-docs/audit-tsdoc.ts",
-    "docs:generate-api": "bun run scripts/generate-api-docs.ts",
     "docs:generate-release-notes": "bun run scripts/generate-release-notes.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -81,8 +78,6 @@
     "postcss": "^8.5.10",
     "remark-code-import": "^1.2.0",
     "tailwindcss": "^4.3.3",
-    "typedoc": "^0.28.17",
-    "typedoc-plugin-zod": "^1.4.3",
     "typescript": "^5.9.2",
     "vitest": "^4.0.18"
   }
