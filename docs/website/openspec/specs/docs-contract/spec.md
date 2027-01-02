@@ -135,7 +135,7 @@ Each page of a package SHALL declare `pageType` in its frontmatter, one of the f
 
 ### Requirement: Every package has an entry page and the reference of each interface
 
-The collection of a package SHALL have an `index`, and one reference for each of its `interfaces`: `api-reference` for `api`, `cli-reference` for `cli`, `http-api-reference` for `http-api`. The reference of an interface that the package does not have is not allowed.
+The collection of a package SHALL have an `index`, and one reference for each of its `interfaces`: `api-reference` for `api`, `cli-reference` for `cli`, `http-api-reference` for `http-api`. The reference of an interface that the package does not have is not allowed. When the contract says that a page type is generated, the collection has that reference if an entry of `surface` covers the interface, and the check MUST NOT look for its file.
 
 #### Scenario: A package has commands and endpoints
 
@@ -151,6 +151,16 @@ The collection of a package SHALL have an `index`, and one reference for each of
 
 - **WHEN** a collection with only the interface `api` has a page of type `cli-reference`
 - **THEN** the check reports it under the rule `page-allowed`
+
+#### Scenario: A generated reference
+
+- **WHEN** a collection has the interface `api`, an entry of `surface` covers it, and no file of that type exists
+- **THEN** the check reports nothing about it
+
+#### Scenario: A generated reference with no code declared
+
+- **WHEN** a collection has the interface `api`, and no entry of `surface` covers it
+- **THEN** the check reports the missing page under the rule `page-required`
 
 ### Requirement: Installation and Quickstart live in the entry page
 
@@ -328,3 +338,12 @@ Each interface of a collection, and each language in `clients`, SHALL have an en
 
 - **WHEN** the check runs on the SDK, the CLI and RAG
 - **THEN** it reports no interface and no language without code
+
+### Requirement: The contract holds the limits of a card
+
+The page type of a generated reference SHALL declare the size from which a card is split, in tokens, and the number of symbols from which a shared type becomes a link. Each one MUST have a description.
+
+#### Scenario: A reader looks for the limits
+
+- **WHEN** a person opens the page type `api-reference` in the contract
+- **THEN** both numbers are there: 3,000 tokens and 5 symbols
