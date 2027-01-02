@@ -55,7 +55,7 @@ export function configure(input: { verbose?: boolean; parser: ZodType }, setting
 
 /** Reads a number. */
 export function read(key: string): number
-/** Reads a list. */
+/** Reads a list. @deprecated Use {@link open} instead. */
 export function read(key: string[]): number[]
 export function read(key: string | string[]): number | number[] {
   return Array.isArray(key) ? [] : key.length

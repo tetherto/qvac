@@ -38,6 +38,11 @@ describe('the symbols of a module', () => {
     expect(symbol(kit, 'fn:read').signatures?.map(({ description }) => description)).toEqual(['Reads a number.', 'Reads a list.'])
   })
 
+  it('are deprecated only when no form of call is left', () => {
+    expect(symbol(kit, 'fn:read').deprecated).toBeUndefined()
+    expect(symbol(kit, 'fn:read').signatures?.map(({ deprecated }) => deprecated)).toEqual([undefined, { message: 'Use {@link open} instead.', replacement: 'open' }])
+  })
+
   it('show how to call the method of an object', () => {
     expect(symbol(kit, 'object:Session')).toMatchObject({ members: ['object:Session.send', 'fn:close'] })
     expect(symbol(kit, 'object:Session.send')).toMatchObject({ call: 'session.send', description: 'Sends a text.' })
