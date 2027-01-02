@@ -53,6 +53,7 @@ export function getPageImage(page: InferPageType<typeof source>) {
 
 const OG_FALLBACKS: Record<string, string> = {
   '/sdk': '/og-sdk-main.png',
+  '/sdk-tools': '/og-cli.png',
   '/cli': '/og-cli.png',
   '/rag': '/og-welcome.png',
 };

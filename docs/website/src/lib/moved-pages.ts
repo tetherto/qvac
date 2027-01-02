@@ -14,6 +14,12 @@ const MOVED: readonly { from: string; to: string }[] = [
   { from: '/rag/api-reference', to: '/rag/api' },
 ]
 
+/** What a link needs to know about a collection that changed its address. */
+interface Collection {
+  path: string
+  former?: readonly { path: string; versions: readonly string[] }[]
+}
+
 const inside = (pathname: string, page: string) => pathname === page || pathname.startsWith(`${page}/`)
 
 /**
@@ -30,6 +36,33 @@ export function currentAddress(url: string, hasPage: (pathname: string) => boole
     if (inside(clean, to) && !hasPage(to) && hasPage(from)) {
       const symbol = clean.slice(to.length + 1).replaceAll('-', '')
       return symbol && !symbol.includes('/') ? `${from}#${symbol}` : from
+    }
+  }
+  return url
+}
+
+/**
+ * The address that a page has after its collection changed its own.
+ *
+ * A published line keeps the links that it was written with. A page of the
+ * collection that left means its own pages. Any other page means them too,
+ * unless the collection that took the address has the page.
+ */
+export function formerAddress(
+  url: string,
+  collections: readonly Collection[],
+  hasPage: (pathname: string) => boolean,
+  from: { collection: string; version: string } | null,
+): string {
+  const [, pathname, suffix] = /^([^#?]*)(.*)$/s.exec(url) as unknown as [string, string, string]
+  const clean = pathname.replace(/\/$/, '')
+  for (const { path: now, former = [] } of collections) {
+    for (const { path: old, versions } of former) {
+      if (!inside(clean, old)) continue
+      // A page of the collection that is at the address now links to itself.
+      if (from?.collection === old.slice(1)) return url
+      const own = from?.collection === now.slice(1) && versions.includes(from.version)
+      return own || !hasPage(clean) ? `${now}${clean.slice(old.length)}${suffix}` : url
     }
   }
   return url

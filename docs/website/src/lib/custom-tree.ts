@@ -164,8 +164,8 @@ function ecosystemChildren(
       name: 'Products',
     },
     ...intoCollection('SDK', '/sdk/', 'Code'),
-    ...intoCollection('CLI', '/cli/', 'Terminal'),
-    ...intoCollection('Model provider', '/cli/http-server/connection/', 'Server'),
+    ...intoCollection('SDK tools', '/sdk-tools/', 'Wrench'),
+    ...intoCollection('Model provider', '/sdk-tools/http-server/connection/', 'Server'),
     ...intoCollection('RAG', '/rag/', 'ScanSearch'),
     offSite('Assistant app', 'https://qv.ac', 'MonitorPlay'),
     {
@@ -294,9 +294,9 @@ const DECLARED_COLLECTIONS: Collection[] = [
     path: '/sdk',
   },
   {
-    name: 'CLI',
-    description: 'Install the CLI and use every function of the tool',
-    path: '/cli',
+    name: 'SDK tools',
+    description: 'The commands and the HTTP server of @qvac/sdk-tools',
+    path: '/sdk-tools',
   },
   {
     name: 'RAG',

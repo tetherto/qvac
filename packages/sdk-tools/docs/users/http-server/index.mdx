@@ -87,7 +87,7 @@ qvac sdk configure           # interactive: pick models by capability or search
 qvac sdk configure --yes     # non-interactive: chat + transcription starter
 ```
 
-`qvac sdk configure` searches the SDK's model catalog, previews the exact `serve.models` entry it will write, and merges into an existing `qvac.config.json` — see [`qvac sdk configure`](/cli#qvac-sdk-configure) for the full reference.
+`qvac sdk configure` searches the SDK's model catalog, previews the exact `serve.models` entry it will write, and merges into an existing `qvac.config.json` — see [`qvac sdk configure`](/sdk-tools#qvac-sdk-configure) for the full reference.
 
 <Callout type="info">
 **Prefer to write it by hand?** Any of `qvac.config.{json,js,mjs,ts}` works. `qvac sdk configure` only writes JSON; skip it and author the file yourself if you want a `.js` or `.ts` config, or if you need to set fields beyond `serve.models` (such as `plugins`, `cacheDirectory`, or `serve.cors`) at the same time. See [Configuration — `ServeConfig`](/sdk/configuration#serveconfig) for the full schema. Minimal example:
@@ -134,7 +134,7 @@ curl http://localhost:11435/v1/chat/completions \
 
 Models are declared in `qvac.config.*` under the `serve.models` key. The server can only load models listed under this key — requests for unlisted models return 404. Each key in `serve.models` is a **model alias** — the name that HTTP clients use in the `model` field of their requests. For the full schema of `serve.models`, see [Configuration — `ServeConfig`](/sdk/configuration#serveconfig).
 
-<Card href="/cli/http-server/connection" title="Connect AI tools">
+<Card href="/sdk-tools/http-server/connection" title="Connect AI tools">
   Learn how to use the HTTP server as a local model provider for AI tools that support OpenAI-compatible API.
 </Card>
 
@@ -219,7 +219,7 @@ An `sdcpp-generation` model serves one operation, chosen by `config.mode`: `diff
 
 To create a client, you can use any OpenAI-compatible AI SDK provider, such as [Vercel AI SDK](https://ai-sdk.dev). For a better developer experience, use our npm package `@qvac/ai-sdk-provider`.
 
-<Card href="/cli/http-server/integration" title="Use @qvac/ai-sdk-provider">
+<Card href="/sdk-tools/http-server/integration" title="Use @qvac/ai-sdk-provider">
   Vercel AI SDK provider for QVAC: introspection of supported models, automatic configuration, branded export, and more.
 </Card>
 
@@ -641,7 +641,7 @@ llama.cpp load with a verdict, empty otherwise. An `unknown` entry carries a `re
 it has no verdict, and so does a `does-not-fit` from a shared pool, naming the pool. A row's `id`
 is the PCI bus ID where the backend reports one, so the same GPU matches across engines.
 
-[`qvac sdk fit`](/cli#qvac-sdk-fit) answers the same question from the terminal, with the same answer for
+[`qvac sdk fit`](/sdk-tools#qvac-sdk-fit) answers the same question from the terminal, with the same answer for
 the same input.
 
 ```bash

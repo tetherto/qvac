@@ -79,13 +79,13 @@ any system compatible with the OpenAI REST API can point to
 This is what makes QVAC usable as a local model provider: any tool that already speaks that API can point at it and run against models on your own machine, with no code change.
 
 <Cards>
-  <Card href="/cli/http-server" title="HTTP server">
+  <Card href="/sdk-tools/http-server" title="HTTP server">
     Run a local HTTP server that exposes an OpenAI-compatible API.
   </Card>
-  <Card href="/cli/http-server/connection" title="Connect AI tools to QVAC">
+  <Card href="/sdk-tools/http-server/connection" title="Connect AI tools to QVAC">
     Use the HTTP server as a local model provider for AI tools that support OpenAI-compatible API.
   </Card>
-  <Card href="/cli/http-server/integration" title="Integrate with the OpenAI-compatible server">
+  <Card href="/sdk-tools/http-server/integration" title="Integrate with the OpenAI-compatible server">
     Use the npm package @qvac/ai-sdk-provider to create a client for the HTTP server.
   </Card>
 </Cards>
@@ -112,7 +112,7 @@ See [`qvac sdk doctor`](#qvac-sdk-doctor) for every check, the exit codes, and t
 
 ## Model fit check
 
-The `qvac sdk fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/cli/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
+The `qvac sdk fit` command tells you whether a model, or a whole stack loaded together, fits this machine's memory before you download anything. It runs each engine's own fitter against the registry's weightless description of the model, and gives the same answer as [`POST /qvac/v1/models/fit`](/sdk-tools/http-server#post-qvacv1modelsfit) and the SDK's [`assessModelFit()`](/sdk/models/assess-model-fit).
 
 ```bash
 qvac sdk fit QWEN3_8B_INST_Q4_K_M QWEN3_600M_INST_Q4 --set QWEN3_8B_INST_Q4_K_M:ctxSize=0
@@ -228,9 +228,9 @@ The Qwen3-TTS starter names the 1.7B Base talker and its projector (`qwen3TtsCod
 
 Single-artifact modalities, including chat, embedding, transcription, image, and decision, are runnable as written. Text-to-speech is emitted as a best-effort example with a `referenceAudioSrc` placeholder. Set it to a real `.wav` and see the linked TTS docs to finish. Runs in a terminal; for non-TTY use `--yes` / `--modality`.
 
-The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac sdk serve --openai` and use the [Decisions endpoint](/cli/http-server#decisions) to answer predicate, choice, and score questions about text.
+The Decision starter selects `LAYA_MULTILINGUAL_322M_Q8_0`. Start it with `qvac sdk serve --openai` and use the [Decisions endpoint](/sdk-tools/http-server#decisions) to answer predicate, choice, and score questions about text.
 
-See [HTTP server — Configuration](/cli/http-server#configuration) for the shape of the `serve.models` entries this command writes.
+See [HTTP server — Configuration](/sdk-tools/http-server#configuration) for the shape of the `serve.models` entries this command writes.
 
 ### `qvac sdk openai spec`
 

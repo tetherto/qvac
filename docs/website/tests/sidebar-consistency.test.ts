@@ -204,21 +204,21 @@ describe('sidebar-consistency', () => {
     // the roots are searched in declaration order and the first page node
     // matching the pathname decides which root, and so which sidebar, the page
     // renders under. Ecosystem is declared first and points into the SDK and
-    // the CLI, so a departure written without its trailing slash would win the
+    // the SDK tools, so a departure written without its trailing slash would win the
     // match for its own target and render that page under Ecosystem's sidebar.
     //
     // The slash is what makes a departure unmatchable: `searchPath` normalizes
     // the pathname it is given but not the URL it reads off the node.
     const tree = { $id: 'root', name: 'docs', children: buildCustomTree(linePageTree()) }
 
-    // `/sdk` and `/cli` are root indexes, which this stub tree carries. The
+    // `/sdk` and `/sdk-tools` are root indexes, which this stub tree carries. The
     // model-provider page comes from a line's `meta.json`, which the stub
     // leaves empty, so it resolves to nothing here — and nothing is the right
     // answer: what must never happen is that it resolves under Ecosystem.
     const targets: Array<[string, string, boolean]> = [
       ['/sdk', 'SDK', true],
-      ['/cli', 'CLI', true],
-      ['/cli/http-server/connection', 'CLI', false],
+      ['/sdk-tools', 'SDK tools', true],
+      ['/sdk-tools/http-server/connection', 'SDK tools', false],
     ]
 
     it.each(targets)('%s is never captured by a departure', (url, collection, carried) => {

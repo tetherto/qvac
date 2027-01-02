@@ -87,7 +87,7 @@ The following table lists all supported configuration options for `qvac.config.*
 | `rpcInitTimeoutMs` | Timeout in milliseconds for the worker to start when the SDK initializes, from launch until it has applied this configuration. Raise on slow storage or embedded hardware where the first worker start legitimately exceeds the default. | `number` | No | `60000` |
 | `deadlines` | Limits the runtime enforces on requests: the wait for a model (`queueMs`), time without progress (`idleMs`) and total run (`runMs`), set per capability contract ID under `capabilities`, and model load time under `load.loadMs`. A call can shorten a limit with `rpcOptions.deadline` and cannot lengthen it. See [Deadlines](/sdk/runtime/deadlines). | `object` | No | — (nothing bounded) |
 | `deviceDefaults` | Override loaded model config for specific devices. First matching pattern wins. Use it to optimize for different hardware. | [`DevicePattern[]`](#devicepattern) | No | — |
-| `serve` | Configuration for the [HTTP server](/cli/http-server). | [`ServeConfig`](#serveconfig) | No | — |
+| `serve` | Configuration for the [HTTP server](/sdk-tools/http-server). | [`ServeConfig`](#serveconfig) | No | — |
 
 ### `DevicePattern`
 
@@ -169,7 +169,7 @@ The `serve.models` field is a map of model aliases to model entries. Keys are th
 
 <Callout type="success">
   **Tip:** you can generate or extend `serve.models` interactively with [`qvac sdk
-  configure`](/cli#qvac-sdk-configure) instead of writing entries by hand.
+  configure`](/sdk-tools#qvac-sdk-configure) instead of writing entries by hand.
 </Callout>
 
 | Field     | Description                                                                                                                               | Type      | Required                                               |
@@ -217,7 +217,7 @@ Optional OpenAI-adapter settings. Currently only `audio.speech` is configurable:
 | Field                        | Description                                                                                                                                                                                                                                    | Type                     | Required | Default   |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------- | --------- |
 | `audio.speech.defaultVoice`  | Voice id used by `/v1/audio/speech` when the request omits `voice`. Set to `null` to make `voice` strictly required (otherwise the route returns `400 missing_voice`).                                                                         | `string \| null`         | No       | `"alloy"` |
-| `audio.speech.voices`        | Map from OpenAI `voice` strings to `serve.models` aliases (case-insensitive keys). Lets clients keep using OpenAI voice names while the server routes them to QVAC TTS aliases. See [HTTP server — `POST /v1/audio/speech`](/cli/http-server). | `Record<string, string>` | No       | —         |
+| `audio.speech.voices`        | Map from OpenAI `voice` strings to `serve.models` aliases (case-insensitive keys). Lets clients keep using OpenAI voice names while the server routes them to QVAC TTS aliases. See [HTTP server — `POST /v1/audio/speech`](/sdk-tools/http-server). | `Record<string, string>` | No       | —         |
 | `audio.speech.maxInputChars` | Hard cap on the `input` length (characters) accepted by `/v1/audio/speech`. Set to `null` to disable. Matches OpenAI's documented limit and bounds memory usage since the route buffers the full WAV before responding.                        | `number \| null`         | No       | `4096`    |
 
 Example:

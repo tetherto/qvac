@@ -73,6 +73,32 @@ export function retiredRules(software: readonly DocumentedSoftware[] = DOCUMENTE
 }
 
 /**
+ * The addresses a collection had before, each one leading to the same page at
+ * the one it has now. They come after the rules of the published lines, so
+ * another collection that took the address serves its own pages there, and only
+ * what it does not have leads here. A static file also wins over a splat; the
+ * index does not have one, so its rule says when it is true.
+ */
+export function formerRules(software: readonly DocumentedSoftware[] = DOCUMENTED_SOFTWARE): string[] {
+  return software.flatMap((entry) =>
+    (entry.former ?? []).flatMap(({ path: old, versions }) => [
+      ...versions.flatMap((version) => {
+        const kept = entry.versions.some(({ folder }) => folder === version)
+        const line = `${old}/${version}`
+        const to = kept ? `${entry.path}/${version}` : entry.path
+        return [rule(`${line}/`, `${to}/`, '301'), rule(line, `${to}/`, '301'), rule(`${line}.md`, `${to}.md`, '301'), rule(`${line}/*`, `${to}/:splat`, '301')]
+      }),
+      `# @if-built ${old}/`,
+      ELSE,
+      rule(`${old}/`, `${entry.path}/`, '301'),
+      rule(`${old}.md`, `${entry.path}.md`, '301'),
+      END,
+      rule(`${old}/*`, `${entry.path}/:splat`, '301'),
+    ]),
+  )
+}
+
+/**
  * Expands both markers of a redirects file. Throws when a marker is missing,
  * because a file without one would silently publish lines the CDN cannot
  * serve.
@@ -90,7 +116,7 @@ export function expandLineRedirects(
   return lines
     .flatMap((text) => {
       if (text.trim() === PUBLISHED_MARKER) return publishedRules(software)
-      if (text.trim() === RETIRED_MARKER) return retiredRules(software)
+      if (text.trim() === RETIRED_MARKER) return [...retiredRules(software), ...formerRules(software)]
       return [text]
     })
     .join('\n')

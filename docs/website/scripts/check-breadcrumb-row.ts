@@ -105,7 +105,8 @@ interface Label {
  */
 const SDK_LINES = cutLineFolders('/sdk', 2);
 const [SDK_LINE] = SDK_LINES;
-const [CLI_LINE] = cutLineFolders('/cli');
+// Each collection can have only its current line.
+const TOOLS_LINES = cutLineFolders('/sdk-tools');
 
 /**
  * Pages whose trail must lead to a named collection index, at several depths,
@@ -127,8 +128,8 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
     leadsTo: `/sdk/${line}`,
     depth: 3,
   })),
-  { page: 'cli/http-server', leadsTo: '/cli/', depth: 2 },
-  { page: `cli/${CLI_LINE}/http-server`, leadsTo: `/cli/${CLI_LINE}`, depth: 2 },
+  { page: 'sdk-tools/http-server', leadsTo: '/sdk-tools/', depth: 2 },
+  ...TOOLS_LINES.map((line) => ({ page: `sdk-tools/${line}/http-server`, leadsTo: `/sdk-tools/${line}`, depth: 2 })),
   { page: 'ecosystem/addons/llm-llamacpp', leadsTo: '/ecosystem/', depth: 3 },
   { page: 'resources/tutorials/electron', leadsTo: '/resources/', depth: 2 },
 ];
@@ -140,11 +141,11 @@ const EXPECTED_TRAILS: { page: string; leadsTo: string; depth: number }[] = [
  */
 const TRAILLESS = [
   'sdk',
-  'cli',
+  'sdk-tools',
   'ecosystem',
   'resources',
   `sdk/${SDK_LINE}`,
-  `cli/${CLI_LINE}`,
+  ...TOOLS_LINES.map((line) => `sdk-tools/${line}`),
 ];
 
 /** The span of a built page between its article and its heading. */

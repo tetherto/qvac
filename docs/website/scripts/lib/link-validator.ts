@@ -16,11 +16,12 @@ import {
   DOCUMENTED_SOFTWARE,
   getCurrentLine,
   getDocumentedSoftware,
+  versionOfFolder,
 } from "../../src/lib/versions.js";
 import { stripMdxComments } from "../../src/lib/mdx-comments.js";
 import { referencePackages } from "../reference/load.js";
 import { FOLDER } from "../reference/publish.js";
-import { currentAddress } from "../../src/lib/moved-pages.js";
+import { currentAddress, formerAddress } from "../../src/lib/moved-pages.js";
 
 const INTERNAL_LINK_PATTERNS = [
   /href="(\/[^"]*?)"/g,
@@ -127,6 +128,10 @@ function resolveLink(
   if (built(linkPath)) return true;
   // A page of another collection can have another address in its current line:
   // the build resolves it (src/lib/remark-line-links.ts).
+  const [folder, line = ""] = sourcePath.split("/");
+  const version = versionOfFolder(line);
+  const now = formerAddress(linkPath, DOCUMENTED_SOFTWARE, built, { collection: folder, version });
+  if (now !== linkPath && built(now)) return true;
   const collection = getDocumentedSoftware(linkPath)?.path.slice(1);
   if (!collection || sourcePath.startsWith(`${collection}/`)) return false;
   return built(currentAddress(linkPath, built).split("#")[0]);
