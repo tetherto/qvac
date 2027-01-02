@@ -232,10 +232,12 @@ async function runVlmImagePerf(t, modelDef, imageCase) {
     )
 
     const lowerOutput = lastOutput.toLowerCase()
-    const matched = imageCase.keywords.some((k) => new RegExp(`\\b${k}\\b`, 'i').test(lowerOutput))
+    const found = imageCase.keywords.filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(lowerOutput))
+    const minKeywords = imageCase.minKeywords || 1
     t.ok(
-      matched,
-      `${perfLabel} output should mention one of ${imageCase.keywords.join(', ')}: "${lastOutput.slice(0, 150)}"`
+      found.length >= minKeywords,
+      `${perfLabel} output should mention at least ${minKeywords} of ${imageCase.keywords.join(', ')} ` +
+        `(found: ${found.join(', ') || 'none'}): "${lastOutput.slice(0, 150)}"`
     )
   } finally {
     await inference.unload().catch(() => {})
