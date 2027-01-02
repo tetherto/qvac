@@ -158,6 +158,8 @@ curl -sS http://localhost:11435/qvac/v1/chat/batch \
 | 400  | `invalid_tool_choice`        | `tool_choice` names no declared tool                        |
 | 400  | `invalid_reasoning_effort`   | A prompt's `reasoning_effort` can't be applied to the model |
 | 400  | `unsupported_image_content`  | An image is not a PNG or JPEG data URL                      |
+| 400  | `image_too_large`            | An image is over the model's `imageMaxMegapixels` limit     |
+| 400  | `invalid_image`              | An image is corrupt or could not be decoded                 |
 | 400  | `invalid_model_type`         | Alias is not a `chat` model                                 |
 | 400  | `context_length_exceeded`    | The batch does not fit the context window                   |
 | 404  | `model_not_found`            | Unknown alias                                               |

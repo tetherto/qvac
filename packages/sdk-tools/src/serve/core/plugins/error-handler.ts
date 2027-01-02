@@ -168,6 +168,15 @@ const REASONING_EFFORT_RENDER_FAILED =
 // The add-on refuses scores on a model that cannot give them, such as one
 // loaded for speculative decoding. The message says why and passes through.
 const TOP_LOGPROBS_REJECTED = 'generationParams.top_logprobs'
+// The add-on refuses an image over the model's imageMaxMegapixels limit. The
+// message gives the size and the limit, and passes through.
+const IMAGE_TOO_LARGE = /^\[ImagePixelLimit\] Image \d+ x \d+ exceeds the /
+// The add-on cannot read the image: its dimensions are unknown, or decoding
+// the pixels failed. The message says which, and passes through.
+const IMAGE_UNREADABLE = [
+  '[ImagePixelLimit] Unsupported or corrupt image',
+  '[MtmdLlm] Failed to load media'
+]
 
 // SDK errors a client can act on, rather than a server fault.
 export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
@@ -192,6 +201,12 @@ export function sdkErrorAsHttp(err: unknown): HttpError | undefined {
     }
     if (err.message.startsWith(TOP_LOGPROBS_REJECTED)) {
       return new HttpError(400, 'invalid_logprobs', err.message)
+    }
+    if (IMAGE_TOO_LARGE.test(err.message)) {
+      return new HttpError(400, 'image_too_large', err.message.trim())
+    }
+    if (IMAGE_UNREADABLE.some((prefix) => err.message.startsWith(prefix))) {
+      return new HttpError(400, 'invalid_image', err.message.trim())
     }
   }
   return undefined
