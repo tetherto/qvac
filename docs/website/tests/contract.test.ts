@@ -119,6 +119,8 @@ sections:
   it.each([
     ['a section listed twice', 'sections: [{ heading: Setup, required: true }, { heading: Install, accepts: [setup], required: true }]', /"setup" is listed twice/],
     ['a condition on no field', 'sections: [{ heading: Models, required: true, when: { models: true } }]', /page-types\/demo\.yaml[\s\S]*Models\.when.*"models"/],
+    ['limits without `generated`', 'limits: { card: { description: D, value: 1 } }', /page-types\/demo\.yaml[\s\S]*limits/],
+    ['a generated page with sections', 'generated: true\nsections: [{ heading: A, required: true }]', /page-types\/demo\.yaml[\s\S]*generated/],
     ['an unknown key', 'section: []', /page-types\/demo\.yaml[\s\S]*section/],
     ['one page per something that is not a list', 'one-per: path', /one-per: "path"/],
   ])('rejects %s', (_, line, message) => {
