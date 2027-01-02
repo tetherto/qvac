@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Reference } from '../scripts/reference/build'
-import type { Choice, TypeNode } from '../scripts/surface/ir'
+import type { Choice, SurfaceSymbol, TypeNode } from '../scripts/surface/ir'
 import { cardOf, fn, fromSource, literal, long, make, object, ref, string, type } from './reference-helpers'
 import { checkout } from './surface-helpers'
 
@@ -87,6 +87,28 @@ describe('the cards', () => {
     expect(cardOf(reference, 'run')).toContain('run(id: string): string')
     expect(reference.report.undescribed).toEqual(['fn:run.id'])
   })
+})
+
+describe('a value that can be absent', () => {
+  const absent: TypeNode = { kind: 'primitive', name: 'undefined' }
+  const maybe: TypeNode = { kind: 'union', of: [absent, string] }
+
+  it('is said in what is returned, and not twice in an optional field', () => {
+    const run = fn('run', {}, { signatures: [{ params: [{ name: 'speed', type: maybe, optional: true }], returns: { kind: 'external', name: 'Promise', args: [maybe] } }] })
+    expect(cardOf(make([run]), 'run')).toContain('run(speed?: string): Promise<string | undefined>')
+  })
+})
+
+it('writes the other arguments of a function as the language does', () => {
+  const log = fn('log', { '...args': { kind: 'array', items: string } })
+  expect(cardOf(make([log]), 'log')).toContain('log(...args: string[]): string')
+})
+
+it('has no card for a type that is only a name of the platform', () => {
+  const reference = make([fn('run', { data: ref('type:Buffer') }), type('Buffer', { kind: 'external', name: 'Buffer' })])
+  expect(cardOf(reference, 'run')).toContain('run(data: Buffer): string')
+  expect(cardOf(reference, 'run')).not.toContain('type Buffer')
+  expect(reference.types).toEqual([])
 })
 
 describe('a shared type', () => {
@@ -189,6 +211,14 @@ describe('the split of a long card', () => {
     expect(filesOf(reference)).toEqual(['session', 'session/send', 'session/stop', 'session/wait'])
     expect(cardOf(reference, 'session')).toContain('[send](/made/api/session/send.md)')
     expect(reference.pages).toHaveLength(1)
+  })
+
+  it('never gives the name of the choice to another type', () => {
+    const open = fn('open', { engine: { kind: 'union', of: [literal('text'), literal('image'), literal('sound')] }, config })
+    const other = fn('open', { config: object(long('other')) }).signatures as NonNullable<SurfaceSymbol['signatures']>
+    const text = cardOf(make([{ ...open, signatures: [...(open.signatures ?? []), ...other] }]), 'open')
+    expect(text).toContain('config: Config)')
+    expect(text).not.toMatch(/^type Config = /m)
   })
 
   it('has the same parts in every language', () => {

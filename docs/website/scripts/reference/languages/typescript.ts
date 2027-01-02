@@ -2,7 +2,7 @@ import type { Expr, FieldDoc, SignatureDoc } from '../doc'
 import type { Language } from '../language'
 
 const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name))
-const field = ({ name, optional, type }: FieldDoc) => `${key(name)}${optional ? '?' : ''}: ${expr(type)}`
+const field = ({ name, optional, type }: FieldDoc) => (name.startsWith('...') ? `${name}: ${expr(type)}` : `${key(name)}${optional ? '?' : ''}: ${expr(type)}`)
 
 const params = ({ params: own }: SignatureDoc) => own.map(field).join(', ')
 const group = (type: Expr): string => (['union', 'all', 'function'].includes(type.kind) ? `(${expr(type)})` : expr(type))

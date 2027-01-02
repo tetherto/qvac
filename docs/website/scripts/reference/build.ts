@@ -3,7 +3,7 @@ import { indexOf } from '../surface/ids'
 import { typesOf, type Literal, type Surface, type SurfaceSymbol, type TypeNode } from '../surface/ir'
 import { card, complete, tokensOf, type Head } from './card'
 import { partWith } from './choices'
-import { Declarer, functionKey, isError, reachedFrom, type FoundChoice, type Places } from './declare'
+import { Declarer, functionKey, isAlias, isError, reachedFrom, type FoundChoice, type Places } from './declare'
 import type { EntryDoc, Link, PageDoc, PartsDoc, TypeDoc } from './doc'
 import { listCards } from './indexes'
 import type { Language } from './language'
@@ -117,7 +117,7 @@ export function buildReference(input: Input): Reference {
         if (id !== at.object?.id) uses.set(id, (uses.get(id) ?? 0) + 1)
       }
     }
-    const isType = (symbol: SurfaceSymbol | undefined): symbol is SurfaceSymbol => symbol !== undefined && ['type', 'class', 'object'].includes(symbol.kind) && !isError(symbol, side.index)
+    const isType = (symbol: SurfaceSymbol | undefined): symbol is SurfaceSymbol => symbol !== undefined && ['type', 'class', 'object'].includes(symbol.kind) && !isError(symbol, side.index) && !isAlias(symbol)
     const objects = new Map(units.flatMap((unit) => (unit.sides.get(side.client)?.object ? [[unit.sides.get(side.client)?.object?.id as string, unit.slug] as const] : [])))
     const shared = new Map<string, string>()
     const inList = new Set<string>()

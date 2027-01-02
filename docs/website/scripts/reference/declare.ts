@@ -38,6 +38,16 @@ const isAbsent = (type: TypeNode): boolean =>
 
 const isNullType = (type: TypeNode): boolean => (type.kind === 'literal' && type.value === null) || (type.kind === 'primitive' && (type.name === 'undefined' || type.name === 'null'))
 
+/** An optional field says by itself that its value can be absent. */
+const present = (type: TypeNode): TypeNode => {
+  if (type.kind !== 'union' || type.choice || type.written) return type
+  const of = type.of.filter((part) => !isAbsent(part))
+  return of.length === 1 ? of[0] : { ...type, of }
+}
+
+/** A name for a type of the language, or of its platform: `type Buffer = Buffer` says nothing. */
+export const isAlias = (symbol: SurfaceSymbol | undefined): boolean => symbol?.type?.kind === 'external' && !symbol.type.args && symbol.type.name === symbol.name
+
 /** Whether a type is generated from the contract: nobody wrote it in the code. */
 const isGenerated = (type: TypeNode, index: Index): boolean => type.kind === 'ref' && index.get(type.id) !== undefined && !index.get(type.id)?.source
 
@@ -206,8 +216,10 @@ export class Declarer {
 
   private union(type: Extract<TypeNode, { kind: 'union' }>, hint: string, owner: string, input: boolean): Expr {
     const written = type.written && { written: type.written }
-    const of = type.of.filter((part) => !isAbsent(part))
-    if (of.length === 0) return { kind: 'primitive', name: 'undefined' }
+    // A value that can be absent is a fact, and the reader sees it after the others.
+    const given = type.of.filter((part) => !isAbsent(part))
+    if (given.length === 0) return { kind: 'primitive', name: 'undefined' }
+    const of = type.of.some((part) => part.kind === 'primitive' && part.name === 'undefined') ? [...given, { kind: 'primitive', name: 'undefined' } as const] : given
     const choice = type.choice
     if (type.written?.name) {
       const doc: TypeDoc = { name: type.written.name, invented: false }
@@ -244,6 +256,7 @@ export class Declarer {
     const symbol = this.places.index.get(id)
     if (!symbol) return { kind: 'opaque', text: shown(id.replace(/^.*:/, '')) }
     const name = shown(symbol.name)
+    if (isAlias(symbol)) return { kind: 'external', name }
     const place = this.places.shared.get(id)
     // A type of the same card.
     if (place === '') return { kind: 'named', name }
@@ -280,7 +293,8 @@ export class Declarer {
       if (type.index) doc.also = [...(doc.also ?? []), { kind: 'map', key: this.expr(type.index.key, name, name, input), value: this.expr(type.index.value, singular(name), name, input) }]
     } else if (type) {
       const choice = input && isChoice(type) ? this.chosen(type, name, true) : undefined
-      doc.type = choice ?? this.expr(type.written ? { ...type, written: undefined } : type, name, name, input)
+      // Its parts are in other cards, and the card says where.
+      if (!choice) doc.type = this.expr(type.written ? { ...type, written: undefined } : type, name, name, input)
     }
     const constructors = symbol.kind === 'class' || symbol.kind === 'object' ? (symbol.signatures ?? []) : []
     const fields = new Map((doc.fields ?? []).map((field) => [field.name, field]))
@@ -323,7 +337,8 @@ export class Declarer {
     return fields
       .filter((field) => !isAbsent(field.type))
       .map((field) => {
-        const own = input ? lifted(field.type) : field.type
+        const given = field.optional ? present(field.type) : field.type
+        const own = input ? lifted(given) : given
         const bare = own.kind === 'union' && !own.choice ? own.of.filter((part) => !isNullType(part)) : []
         const target = bare.length === 1 && isChoice(bare[0]) ? bare[0] : own
         const siblings = fields.some(({ name }) => isChoice(target) && plain(name) === plain(target.choice.by))
@@ -360,7 +375,12 @@ export class Declarer {
       const missing = choice.values.flatMap((values, at) => (known.values.some((own) => own.some((value) => values.includes(value))) || (values.length === 0 && known.values.some((own) => own.length === 0)) ? [] : [at]))
       this.parts.set(key, { ...known, values: [...known.values, ...missing.map((at) => choice.values[at])], of: [...known.of, ...missing.map((at) => type.of[at])] })
     } else this.parts.set(key, found)
-    return { kind: 'named', name: pascal(name) }
+    return this.partName(found)
+  }
+
+  /** No type of the card can have the name of a choice that is in other cards: the reader would take it for the choice. */
+  private partName({ key, name }: FoundChoice): Expr {
+    return { kind: 'named', name: this.claim(pascal(name), { kind: 'opaque', text: key, reason: 'choice' }, '').name }
   }
 
   /** The parts of a choice that has its own cards, in a place where nothing says which one it is. */
@@ -369,7 +389,7 @@ export class Declarer {
     for (const found of this.parts.values()) {
       if (plain(found.name) !== plain(name)) continue
       const parts = new Set(found.of.map((part) => canonical(part)))
-      if (type.of.filter((part) => !isNullType(part)).every((part) => parts.has(canonical(part)))) return { kind: 'named', name: pascal(name) }
+      if (type.of.filter((part) => !isNullType(part)).every((part) => parts.has(canonical(part)))) return this.partName(found)
     }
     return undefined
   }
