@@ -305,6 +305,14 @@ function toHex(bytes: Uint8Array | null | undefined): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Creates a RAG instance on a Corestore. Call `ready()` on it before any other
+ * method.
+ *
+ * @returns The RAG instance, not open yet.
+ * @throws {QvacErrorRAG} `INVALID_INPUT` if `corestore` is missing, or an option is invalid.
+ * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if `embeddings` is given and the runtime has no `crypto` implementation.
+ */
 export function createRag(options: CreateRagOptions): Rag {
   const corestore = options?.corestore
   if (!corestore || typeof corestore.get !== 'function') {
