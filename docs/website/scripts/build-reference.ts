@@ -5,14 +5,17 @@
  *   npm run docs:surface -- --package <name>
  *   npm run docs:reference -- --package <name>
  *
+ * `--built` takes every package whose surface is there. `--github` also writes
+ * the report in the summary of the job.
+ *
  * It writes the cards and a report in `.reference/<name>/`. The website builds
  * the same thing when it materializes its lines.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { parseArgs } from 'node:util'
 import { buildReference } from './reference/build'
-import { readInput, referencePackages, WEBSITE } from './reference/load'
+import { missingSurfaces, readInput, referencePackages, WEBSITE } from './reference/load'
 import { reportText } from './reference/report'
 
 export interface Result {
@@ -27,6 +30,8 @@ export function run(argv: readonly string[]): Result {
       args: [...argv],
       options: {
         package: { type: 'string', multiple: true },
+        built: { type: 'boolean', default: false },
+        github: { type: 'boolean', default: false },
         versions: { type: 'string', default: path.join(WEBSITE, 'versions') },
         surfaces: { type: 'string', default: path.join(WEBSITE, '.surface') },
         out: { type: 'string', default: path.join(WEBSITE, '.reference') },
@@ -37,7 +42,7 @@ export function run(argv: readonly string[]): Result {
     const unknown = (values.package ?? []).filter((name) => !packages.some((item) => item.name === name))
     if (unknown.length > 0) return { code: 2, stdout: '', stderr: `no package with an API has this name: ${unknown.join(', ')}. There are: ${packages.map(({ name }) => name).join(', ')}` }
     const texts: string[] = []
-    for (const item of packages.filter(({ name }) => !values.package || values.package.includes(name))) {
+    for (const item of packages.filter((one) => (!values.package || values.package.includes(one.name)) && !(values.built && missingSurfaces(one, values.surfaces).length > 0))) {
       const reference = buildReference(readInput(item, { surfaces: values.surfaces, version: values.version, base: `/${item.name}/api` }))
       const dir = path.join(values.out, item.name)
       // Only what this command wrote before.
@@ -50,7 +55,9 @@ export function run(argv: readonly string[]): Result {
       writeFileSync(path.join(dir, 'report.txt'), `${reportText(reference, Infinity)}\n`)
       texts.push(reportText(reference))
     }
-    return { code: 0, stdout: texts.join('\n\n'), stderr: '' }
+    const stdout = texts.join('\n\n')
+    if (values.github && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## API reference\n\n\`\`\`text\n${stdout}\n\`\`\`\n`)
+    return { code: 0, stdout, stderr: '' }
   } catch (error) {
     return { code: 1, stdout: '', stderr: (error as Error).message }
   }

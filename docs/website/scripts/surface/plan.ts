@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Says which entries CI builds for a change, as the rows of a matrix: the ones
- * that read a file of it. Everything is built when the reader itself changes.
+ * of each package that reads a file of it. They go together, because the
+ * reference of a package shows its languages in one page. Everything is built
+ * when the reader or the generator of the reference changes.
  *
  * Usage: git diff --name-only HEAD^1 | bun scripts/surface/plan.ts [--all]
  *
@@ -17,6 +19,9 @@ const ROOT = path.resolve(WEBSITE, '../..')
 
 /** A change in one of these can change every surface. */
 const READER = ['docs/website/scripts/surface/', 'docs/website/scripts/build-surface.ts', 'docs/website/package.json', '.github/workflows/docs-surface.yml']
+
+/** A change in one of these can change every reference, and no surface. */
+const GENERATOR = ['docs/website/scripts/reference/', 'docs/website/scripts/build-reference.ts', 'docs/website/src/components/reference/', 'docs/website/contract/page-types/']
 
 export interface Row {
   /** The arguments of the command: `--package` and `--entry`. */
@@ -42,17 +47,16 @@ export function plan(root: string, changed: readonly string[] | 'all'): Plan {
       return surface ? [{ name: path.basename(file, '.json'), package: own, entries: surface }] : []
     })
   const reader = changed === 'all' || changed.some((file) => READER.some((place) => file.startsWith(place)))
+  const everything = reader || (changed as readonly string[]).some((file) => GENERATOR.some((place) => file.startsWith(place)))
   const values = (name: string) => `${path.relative(root, versions).split(path.sep).join('/')}/${name}.json`
   const touched = (item: Package, folders: readonly string[]) =>
     // A page of documentation is not read.
-    reader || (changed as readonly string[]).some((file) => file === values(item.name) || (!/\.mdx?$/.test(file) && folders.some((folder) => file === folder || file.startsWith(`${folder}/`))))
+    everything || (changed as readonly string[]).some((file) => file === values(item.name) || (!/\.mdx?$/.test(file) && folders.some((folder) => file === folder || file.startsWith(`${folder}/`))))
   return {
     reader,
-    rows: packages.flatMap((item) =>
-      item.entries
-        .filter((entry) => touched(item, needs(item, entry).flatMap((needed) => sourcesOf(root, needed))))
-        .map((entry) => ({ package: item.name, entry: entry.id, npm: item.package })),
-    ),
+    rows: packages
+      .filter((item) => item.entries.some((entry) => touched(item, needs(item, entry).flatMap((needed) => sourcesOf(root, needed)))))
+      .flatMap((item) => item.entries.map((entry) => ({ package: item.name, entry: entry.id, npm: item.package }))),
   }
 }
 

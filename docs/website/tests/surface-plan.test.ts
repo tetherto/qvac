@@ -27,10 +27,15 @@ beforeAll(() => {
 const rows = (...changed: string[]) => plan(root, changed).rows.map((row) => `${row.package}/${row.entry}`)
 
 describe('the plan of CI', () => {
-  it('builds what reads a changed file, and the clients that are linked to it', () => {
+  it('builds every entry of a package that reads a changed file, for its reference', () => {
     expect(rows('packages/two/src/a.ts')).toEqual(['two/js'])
-    expect(rows('packages/one-python/src/a.py')).toEqual(['one/python'])
+    expect(rows('packages/one-python/src/a.py')).toEqual(['one/js', 'one/python'])
     expect(rows('packages/one/src/a.ts')).toEqual(['one/js', 'one/python'])
+  })
+
+  it('builds every package when the generator of the reference changes', () => {
+    expect(rows('docs/website/scripts/reference/card.ts')).toEqual(['one/js', 'one/python', 'two/js'])
+    expect(plan(root, ['docs/website/scripts/reference/card.ts']).reader).toBe(false)
   })
 
   it('builds nothing for other files', () => {

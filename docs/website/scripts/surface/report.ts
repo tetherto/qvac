@@ -1,4 +1,5 @@
 /** What a person needs to know about a surface: how big it is, and its gaps. */
+import { CALLED, newGaps } from './gaps'
 import { indexOf } from './ids'
 import { typesOf, walk, type Note, type Source, type Surface, type SurfaceSymbol } from './ir'
 
@@ -16,13 +17,12 @@ export interface Report {
   symbols: number
   unresolved: Gap[]
   undescribed: string[]
+  /** What is new or changed and has no description. Absent: there is nothing to compare with. */
+  gaps?: Gap[]
   /** Functions of a client with no equal in the first entry. `null`: the entry is not linked. */
   unlinked: string[] | null
   notes: Note[]
 }
-
-/** What a reader calls, so it needs a text of its own. */
-const CALLED = new Set(['fn', 'method', 'object', 'class', 'command', 'endpoint'])
 
 /** Where the unresolved types are: the symbol, and the path of fields to the type. */
 function unresolved(symbol: SurfaceSymbol): Gap[] {
@@ -36,7 +36,7 @@ function unresolved(symbol: SurfaceSymbol): Gap[] {
   })
 }
 
-export function report(name: string, surface: Surface, linked: boolean): Report {
+export function report(name: string, surface: Surface, linked: boolean, before?: Pick<Surface, 'symbols'>): Report {
   const index = indexOf(surface)
   const shown = surface.symbols.filter((symbol) => symbol.exported)
   return {
@@ -46,6 +46,7 @@ export function report(name: string, surface: Surface, linked: boolean): Report 
     symbols: shown.length,
     unresolved: [...index.values()].flatMap(unresolved),
     undescribed: shown.filter((symbol) => CALLED.has(symbol.kind) && !symbol.description).map(({ id }) => id),
+    ...(before && { gaps: newGaps(before, surface) }),
     unlinked: linked
       ? shown.filter((symbol) => (symbol.kind === 'fn' || symbol.kind === 'method') && !symbol.same).map(({ id }) => id)
       : null,
@@ -64,6 +65,7 @@ function grouped(lines: readonly string[]): string[] {
 
 function sections(item: Report): [string, string[]][] {
   return [
+    ['New or changed here, with no description', (item.gaps ?? []).map(({ id, message, source }) => `${id}  ${message}${place(source)}`)],
     ['Not resolved', grouped(item.unresolved.map(({ id, message, source }) => `${id}  ${message}${place(source)}`))],
     ['Not linked', item.unlinked ?? []],
     ['Notes', item.notes.map(({ kind, message, id, source }) => `${kind}: ${id ? `${id} ` : ''}${message}${place(source)}`)],

@@ -28,3 +28,12 @@ it('offers only the packages that have an API', () => {
   const root = checkout()
   expect(run(['--versions', path.join(root, 'versions'), '--package', 'tool'])).toMatchObject({ code: 2, stderr: expect.stringContaining('There are: kit, rpc') })
 })
+
+it('builds every package whose surface is there, and no other', async () => {
+  const root = checkout()
+  const surfaces = temporary()
+  const out = temporary()
+  expect((await command(root, surfaces, '--package', 'rpc')).code).toBe(0)
+  expect(run(['--versions', path.join(root, 'versions'), '--surfaces', surfaces, '--out', out, '--built'])).toMatchObject({ code: 0, stdout: expect.stringContaining('@demo/rpc') })
+  expect(existsSync(path.join(out, 'kit'))).toBe(false)
+}, 60_000)
