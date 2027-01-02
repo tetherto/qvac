@@ -309,14 +309,14 @@ jobs:
 
       - name: Determine dist-tag
         id: dist-tag
-        uses: tetherto/qvac-actions/npm-dist-tag-determination@096b1cfbd1d95399ae64d37f55cc16fd7a43314e # 0.4.0
+        uses: tetherto/qvac-actions/npm-dist-tag-determination@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           workdir: ${{ env.PKG_DIR }}/shared
           tag: ${{ inputs.npm_tag }}
 
       - name: Publish to NPM Package Registry
         id: publish
-        uses: tetherto/qvac-actions/publish-library-to-npm@096b1cfbd1d95399ae64d37f55cc16fd7a43314e # 0.4.0
+        uses: tetherto/qvac-actions/publish-library-to-npm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           tag: ${{ steps.dist-tag.outputs.tag }}
           workdir: ${{ env.PKG_DIR }}/shared
@@ -512,14 +512,14 @@ jobs:
 
       - name: Determine dist-tag
         id: dist-tag-2
-        uses: tetherto/qvac-actions/npm-dist-tag-determination@096b1cfbd1d95399ae64d37f55cc16fd7a43314e # 0.4.0
+        uses: tetherto/qvac-actions/npm-dist-tag-determination@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           workdir: ${{ env.PKG_DIR }}/client
           tag: ${{ inputs.npm_tag }}
 
       - name: Publish to NPM Package Registry
         id: publish
-        uses: tetherto/qvac-actions/publish-library-to-npm@096b1cfbd1d95399ae64d37f55cc16fd7a43314e # 0.4.0
+        uses: tetherto/qvac-actions/publish-library-to-npm@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           tag: ${{ steps.dist-tag-2.outputs.tag }}
           workdir: ${{ env.PKG_DIR }}/client
