@@ -42,6 +42,10 @@ BridgeDepth is not in the model registry yet, so there is no model constant. Con
 * Statistics: `stats` exposes `totalTime` in milliseconds, `weightBytes`, `cpuFallbackNodes`, and `backendId`. Backend IDs are CPU=0, Metal=1, CUDA=2, Vulkan=3, OpenCL=4, and other=99.
 * Plugin: when bundling a plugin subset, include `@qvac/sdk/ggml-stereo-depth/plugin` or `PLUGIN_STEREO_DEPTH`. The default SDK worker includes it.
 
+## Errors
+
+Import these errors from `@qvac/sdk` and check them with `instanceof`. If the model ID is unknown, `estimateDisparity()` throws `ModelNotFoundError`. If the loaded model cannot estimate disparity, it throws `ModelOperationNotSupportedError`. A malformed worker reply, such as a disparity map with the wrong byte length, causes `InvalidResponseError`.
+
 ## Cancellation
 
 Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "stereoDepth" })` for all matching calls.

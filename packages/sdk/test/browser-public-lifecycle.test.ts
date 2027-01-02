@@ -28,6 +28,7 @@ class FakeWorker extends EventTarget {
   closeFailures: number
   closeCrash: boolean
   closeRequests = 0
+  reply: unknown = { type: 'heartbeat', number: 1 }
   // What reached this worker, in order: RPC frames and close requests.
   readonly received: Array<'rpc' | 'close'> = []
   terminated = false
@@ -54,8 +55,7 @@ class FakeWorker extends EventTarget {
     }
     this.server = new RPC(createWorkerPortStream(workerPort), (req: RPC.IncomingRequest) => {
       const message = JSON.parse(decodeUtf8(req.data!)) as { type?: string }
-      const response =
-        message.type === '__init_config' ? { success: true } : { type: 'heartbeat', number: 1 }
+      const response = message.type === '__init_config' ? { success: true } : this.reply
       req.reply(JSON.stringify(response), 'utf8')
     })
   }
@@ -146,6 +146,25 @@ mock.module('#rpc', { namedExports: browserRPC })
 const { close } = await import('@/client/rpc/rpc-client')
 const { heartbeat } = await import('@/client/api/heartbeat')
 const { mountBrowserFile } = await import('@/client/api/mount-browser-file')
+const { estimateDisparity, InvalidResponseError } = await import('@/index')
+
+test('estimateDisparity wraps malformed worker replies in InvalidResponseError', async () => {
+  await heartbeat()
+  FakeWorker.instances.at(-1)!.reply = {
+    type: 'estimateDisparity',
+    width: 1,
+    height: 1,
+    disparity: 'AQ=='
+  }
+  try {
+    await assert.rejects(
+      estimateDisparity({ modelId: 'm', left: Uint8Array.of(1), right: Uint8Array.of(2) }),
+      (error) => error instanceof InvalidResponseError
+    )
+  } finally {
+    await close()
+  }
+})
 
 test('public close recovers from a worker crash during persistence 20x', async () => {
   for (let iteration = 0; iteration < 20; iteration++) {
