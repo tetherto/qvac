@@ -2,6 +2,7 @@ import { getPageImage, source } from '@/lib/source';
 import {
   DocsBody,
   DocsPage,
+  type DocsPageProps,
   DocsTitle,
   DocsDescription,
 } from 'fumadocs-ui/page';
@@ -11,6 +12,9 @@ import { getMDXComponents } from '@/mdx-components';
 import { SmartAnchor } from '@/components/mdx-smart-card';
 import type { AnchorHTMLAttributes } from "react";
 import { CopyPageButton, ViewOptions } from '@/components/page-actions';
+import { ReferencePage } from '@/components/reference/page';
+import { referenceView } from '@/lib/generated-reference';
+import { sectionsOf } from '@/lib/reference-toc';
 import { BreadcrumbRow } from '@/components/breadcrumb-row';
 import {
   DOCS_SITE_ORIGIN,
@@ -50,6 +54,11 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
   const tocMaxDepth = page.data.tocMaxDepth ?? 5;
   const filteredToc = page.data.toc?.filter(item => item.depth >= 2 && item.depth <= tocMaxDepth) || [];
 
+  // The text of a generated page is not in its MDX file, and neither are its sections.
+  const view = referenceView(page);
+  const PageLayout = (props: Omit<DocsPageProps, 'toc'>) =>
+    view ? <ReferencePage sections={sectionsOf(view)} {...props} /> : <DocsPage toc={filteredToc} {...props} />;
+
   const isHomePage = !params.slug || params.slug.length === 0;
   // Breadcrumb ancestors are resolved against the page tree so folders with
   // no `index.mdx` are collapsed out of the trail instead of emitting a
@@ -71,7 +80,7 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(block) }}
         />
       ))}
-      <DocsPage toc={filteredToc} slots={{ breadcrumb: BreadcrumbRow }} tableOfContent={{ style: "clerk" }} tableOfContentPopover={{ style: "clerk" }} full={page.data.full}>
+      <PageLayout slots={{ breadcrumb: BreadcrumbRow }} tableOfContent={{ style: "clerk" }} tableOfContentPopover={{ style: "clerk" }} full={page.data.full}>
       <DocsTitle>
         <TitleText title={page.data.title} style={page.data.titleStyle as any} />
       </DocsTitle>
@@ -101,7 +110,7 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
           })}
         />
       </DocsBody>
-    </DocsPage>
+    </PageLayout>
     </>
   );
 }

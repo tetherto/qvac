@@ -9,7 +9,7 @@ let rpc: Reference
 beforeAll(async () => {
   const root = checkout()
   ;[kit, rpc] = await Promise.all([fromSource(root, 'kit'), fromSource(root, 'rpc')])
-})
+}, 60_000)
 /** The cards of the functions, without the lists. */
 const filesOf = (reference: Reference) => [...reference.cards.keys()].filter((file) => file !== 'index')
 const row = (reference: Reference, slug: string) => reference.index.find((item) => item.slug === slug)

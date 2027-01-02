@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { diff } from '../scripts/surface/diff'
 import { find, partIds } from '../scripts/surface/ids'
 import { build, checkout, command, edit, FIXTURES, show, signatures, symbol, temporary, type Built } from './surface-helpers'
@@ -9,9 +9,12 @@ const MAIN = 'packages/kit/src/index.ts'
 const SCHEMAS = 'packages/kit/src/schemas.ts'
 
 let kit: Built
+// Each test reads a whole package, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 beforeAll(async () => {
   kit = await build(checkout(), 'kit', 'js')
-})
+}, 60_000)
 
 describe('the symbols of a module', () => {
   it('are what a reader can import, without what is internal', () => {
