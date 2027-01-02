@@ -1,8 +1,14 @@
 import {
   cancel,
+  CAPABILITY_CONTRACTS,
+  CapabilityNotGrantedError,
+  capabilityPermissions,
+  completion,
+  deleteCache,
   getLoadedModelInfo,
   heartbeat,
   InferenceCancelledError,
+  KvCacheSeedSourceNotFoundError,
   ModelLeasedError,
   openSession,
   SessionInvalidatedError,
@@ -21,6 +27,10 @@ import {
   sessionConfigHashSeparatesModels,
   sessionReloadRefusedWhileLeased,
   sessionLastLeaseUnloadKeepsRuntime,
+  sessionKvCacheIsPrivate,
+  sessionGrantRefusesClearStorage,
+  sessionGrantRefusesRemoteRecording,
+  sessionGrantRefusesNetworkPath,
   sessionTests
 } from '../../../../catalog/session-tests.js'
 
@@ -52,8 +62,24 @@ interface ReloadParams {
   reloadConfig: Record<string, unknown>
 }
 
+interface KvCacheParams {
+  prompt: string
+  cacheKey: string
+  sharingDependency: string
+}
+
 interface DependencyParams {
   dependency: string
+}
+
+interface RemoteRecordingParams {
+  text: string
+  referenceText: string
+  referenceAudioSrc: string
+}
+
+interface NetworkPathParams {
+  audioPath: string
 }
 
 const SYSTEM_PROMPT = 'You are a helpful assistant. Answer briefly.'
@@ -95,6 +121,20 @@ async function observe(
   return { text, contentEvents, stopReason }
 }
 
+// `null` when `call` failed for lack of `permission`, else what happened instead.
+async function unexpectedOutcome(
+  call: () => Promise<unknown>,
+  permission: string
+): Promise<string | null> {
+  try {
+    await call()
+    return 'the call was not refused'
+  } catch (err) {
+    if (err instanceof CapabilityNotGrantedError && err.required === permission) return null
+    return `expected CapabilityNotGrantedError for ${permission}, got ${describeError(err)}`
+  }
+}
+
 async function leaseCount(modelId: string): Promise<number | undefined> {
   const info = await getLoadedModelInfo({ modelId })
   return info.leaseCount
@@ -112,7 +152,11 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
     [sessionDiffusionSharedModel.testId]: this.diffusionSharedModel.bind(this),
     [sessionConfigHashSeparatesModels.testId]: this.configHashSeparatesModels.bind(this),
     [sessionReloadRefusedWhileLeased.testId]: this.reloadRefusedWhileLeased.bind(this),
-    [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this)
+    [sessionLastLeaseUnloadKeepsRuntime.testId]: this.lastLeaseUnloadKeepsRuntime.bind(this),
+    [sessionKvCacheIsPrivate.testId]: this.kvCachePrivate.bind(this),
+    [sessionGrantRefusesClearStorage.testId]: this.clearStorageRefused.bind(this),
+    [sessionGrantRefusesRemoteRecording.testId]: this.remoteRecordingRefused.bind(this),
+    [sessionGrantRefusesNetworkPath.testId]: this.networkPathRefused.bind(this)
   } as never
 
   // Two sessions hold the same model as the owner does: three leases.
@@ -335,6 +379,78 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
       }
     }
     return { passed: true, output: 'calls after close() fail locally with SessionInvalidatedError' }
+  }
+
+  // `promptTokens` counts the prompt tokens the addon did not take from a cache,
+  // so a session that reached the owner's cache would report fewer than a cold run.
+  async kvCachePrivate(params: KvCacheParams, _expectation: Expectation): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('llm')
+    const sharing = await this.resources.loadParams(params.sharingDependency)
+    const { cacheKey } = params
+    const ownerOnlyKey = `${cacheKey}-owner-only`
+    const session = openSession({
+      name: 'e2e-kv-cache',
+      grant: ['runtime/loadModel', ...capabilityPermissions(CAPABILITY_CONTRACTS.completion)]
+    })
+    const promptTokens = async (
+      run: typeof completion,
+      options: { modelId?: string; kvCache: string | boolean; seedFrom?: string }
+    ) => {
+      const final = await run({
+        modelId,
+        history: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: params.prompt }
+        ],
+        stream: false,
+        generationParams: { temperature: 0, seed: 42, predict: 8 },
+        ...options
+      }).final
+      return final.stats?.promptTokens
+    }
+    try {
+      await deleteCache({ kvCacheKey: cacheKey })
+      const cold = await promptTokens(completion, { kvCache: cacheKey })
+      const foreign = await promptTokens(session.completion, { kvCache: cacheKey })
+      const foreignAuto = await promptTokens(session.completion, { kvCache: true })
+      const own = await promptTokens(session.completion, { kvCache: cacheKey })
+      const owner = await promptTokens(completion, { kvCache: cacheKey })
+      const counts = `owner cold=${cold}, session=${foreign}, session auto=${foreignAuto}, session again=${own}, owner again=${owner}`
+      if (cold === undefined || own === undefined || owner === undefined) {
+        return { passed: false, output: `a run reported no promptTokens: ${counts}` }
+      }
+      if (foreign !== cold || foreignAuto !== cold) {
+        return { passed: false, output: `the session reused the owner's cache: ${counts}` }
+      }
+      if (own >= cold || owner >= cold) {
+        return { passed: false, output: `a caller did not reuse its own cache: ${counts}` }
+      }
+
+      // The session loads its own copy of the model, one that allows sharing, and
+      // names a key only the owner has used.
+      await promptTokens(completion, { kvCache: ownerOnlyKey })
+      const sharingModelId = await session.loadModel(sharing as never)
+      try {
+        const seeded = await promptTokens(session.completion, {
+          modelId: sharingModelId,
+          kvCache: 'seeded',
+          seedFrom: ownerOnlyKey
+        })
+        return {
+          passed: false,
+          output: `the session seeded from the owner's cache: ${counts}, seeded=${seeded}`
+        }
+      } catch (err) {
+        if (!(err instanceof KvCacheSeedSourceNotFoundError)) {
+          return { passed: false, output: `unexpected seedFrom failure: ${describeError(err)}` }
+        }
+      }
+      return { passed: true, output: counts }
+    } finally {
+      await closeQuietly([session])
+      await deleteCache({ kvCacheKey: cacheKey })
+      await deleteCache({ kvCacheKey: ownerOnlyKey })
+    }
   }
 
   // Two completions on one model run one after the other: the second waits for
@@ -587,6 +703,74 @@ export class SessionExecutor extends AbstractModelExecutor<typeof sessionTests> 
       }
     } finally {
       await closeQuietly([a, b])
+    }
+  }
+
+  async clearStorageRefused(
+    params: DependencyParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const loadParams = await this.resources.loadParams(params.dependency)
+    const session = openSession({ name: 'e2e-clear-storage', grant: ['runtime/loadModel'] })
+    try {
+      const modelId = await session.loadModel(loadParams as never)
+      const before = await leaseCount(modelId)
+      const problem = await unexpectedOutcome(
+        () => session.unloadModel({ modelId, clearStorage: true }),
+        'runtime/deleteModelFiles'
+      )
+      if (problem) return { passed: false, output: problem }
+      const after = await leaseCount(modelId)
+      if (after !== before) {
+        return { passed: false, output: `the refused call changed the leases: ${before}, ${after}` }
+      }
+      const released = await session.unloadModel({ modelId })
+      return {
+        passed: released.released,
+        output: `clearStorage refused; plain unload released=${released.released}`
+      }
+    } finally {
+      await closeQuietly([session])
+    }
+  }
+
+  async remoteRecordingRefused(
+    params: RemoteRecordingParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('tts-audio8')
+    const session = openSession({
+      name: 'e2e-remote-recording',
+      grant: capabilityPermissions(CAPABILITY_CONTRACTS.textToSpeech)
+    })
+    try {
+      const problem = await unexpectedOutcome(
+        () => session.textToSpeech({ modelId, ...params, inputType: 'text', stream: false }).buffer,
+        'runtime/downloadAsset'
+      )
+      return { passed: problem === null, output: problem ?? 'the remote recording was refused' }
+    } finally {
+      await closeQuietly([session])
+    }
+  }
+
+  async networkPathRefused(
+    params: NetworkPathParams,
+    _expectation: Expectation
+  ): Promise<TestResult> {
+    const modelId = await this.resources.ensureLoaded('whisper')
+    const session = openSession({
+      name: 'e2e-network-path',
+      grant: capabilityPermissions(CAPABILITY_CONTRACTS.transcription)
+    })
+    try {
+      const problem = await unexpectedOutcome(
+        async () => session.transcribe({ modelId, audioChunk: params.audioPath }),
+        'runtime/downloadAsset'
+      )
+      return { passed: problem === null, output: problem ?? 'the network path was refused' }
+    } finally {
+      await closeQuietly([session])
     }
   }
 

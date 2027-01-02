@@ -54,7 +54,9 @@ export async function handleDownloadAsset(
       signal: ctx.signal,
       scope: ctx.scope,
       requestId,
-      sessionId
+      sessionId,
+      operation: 'downloadAsset',
+      permission: 'downloadAsset'
     }
   }
 

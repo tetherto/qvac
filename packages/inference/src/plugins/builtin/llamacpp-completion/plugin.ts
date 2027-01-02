@@ -436,7 +436,12 @@ export const llmPlugin = definePlugin({
             ...(toolsActive && { toolDialect: dialect }),
             ...(request.responseFormat && { responseFormat: request.responseFormat })
           },
-          { signal: ctx.signal, scope: ctx.scope, logger: requestLogger }
+          {
+            signal: ctx.signal,
+            scope: ctx.scope,
+            sessionId: ctx.sessionId,
+            logger: requestLogger
+          }
         )
 
         try {

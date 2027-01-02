@@ -1,5 +1,6 @@
 import test from 'brittle'
 import { PathTraversalError } from '@/errors'
+import { getKVCacheDir } from '@/utils/cache/paths'
 
 // -----------------------------------------------------------------------------
 // `KvCacheSession` — Bare runtime tests.
@@ -42,7 +43,7 @@ async function loadSession() {
   const mod = await import('@/plugins/builtin/llamacpp-completion/ops/kv-cache-session')
   const utils = await import('@/plugins/ops/kv-cache-utils')
   const retention = await import('@/plugins/ops/kv-cache-retention')
-  const isolationPath = await utils.getCacheFilePath('_test', '_test', '_test')
+  const isolationPath = await utils.getCacheFilePath(getKVCacheDir(), '_test', '_test', '_test')
   const cacheRoot = path.dirname(path.dirname(path.dirname(isolationPath)))
   fs.rmSync(cacheRoot, { recursive: true, force: true })
   fs.mkdirSync(cacheRoot, { recursive: true })
@@ -117,9 +118,14 @@ test('generateConfigHash: shipped digests stay pinned', async (t) => {
 test('kv-cache-session: a cold turn establishes the cache from its own save, and the next turn reuses it', async (t) => {
   const { fs, mod, utils, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('you are a helpful assistant.')
-    const cachePath = await utils.getCacheFilePath('test-model', configHash, 'session-a')
+    const cachePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'test-model',
+      configHash,
+      'session-a'
+    )
 
     const firstTurn = await session.beginTurn({
       kind: 'custom',
@@ -156,7 +162,7 @@ test('kv-cache-session: a cold turn establishes the cache from its own save, and
 test('kv-cache-session: a second same-key turn waits for the first to release its write lock', async (t) => {
   const { mod, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
 
     // The first turn holds the write lock until it commits.
@@ -210,7 +216,7 @@ test('kv-cache-session: a queued same-key waiter recreates a parent a holder rol
   // acquiring the lock.
   const { mod, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const holder = await session.beginTurn({
       kind: 'custom',
@@ -246,7 +252,7 @@ test('kv-cache-session: an already-aborted turn rejects and leaves no artifacts 
   const { fs, mod, cleanup, cacheRoot } = await loadSession()
   const { AbortController } = await import('bare-abort-controller')
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
 
     const c1 = new AbortController()
@@ -303,7 +309,7 @@ test('kv-cache-session: an already-aborted turn rejects and leaves no artifacts 
 test('kv-cache-session: turns on different cache keys do not block each other', async (t) => {
   const { mod, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     // First turn holds the write lock for key `lock-x`.
     const first = await session.beginTurn({
@@ -335,7 +341,7 @@ test('kv-cache-session: turns on different cache keys do not block each other', 
 test('kv-cache-session: an auto turn and a custom key that resolve to the same file share one lock', async (t) => {
   const { mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const history = [{ role: 'user', content: 'alias me' }]
     // The custom key equal to the auto-derived key resolves to the same .bin.
@@ -366,7 +372,7 @@ test('kv-cache-session: a cancelled waiter drops out without waiting for the hol
   const { mod, cleanup } = await loadSession()
   const { AbortController } = await import('bare-abort-controller')
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     // First turn holds the lock and is never committed during the wait.
     const first = await session.beginTurn({
@@ -420,7 +426,7 @@ test('kv-cache-session: a cancelled waiter drops out without waiting for the hol
 test('kv-cache-session: commitTurn marks the cache initialized and suppresses rollback', async (t) => {
   const { fs, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -451,7 +457,7 @@ test('kv-cache-session: commitTurn marks the cache initialized and suppresses ro
     t.ok(fs.existsSync(turn.cachePath), 'rollback after commit does NOT delete the cache file')
     t.ok(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'session-commit')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'session-commit')
       ),
       'rollback after commit does NOT clear the in-memory init flag'
     )
@@ -463,7 +469,7 @@ test('kv-cache-session: commitTurn marks the cache initialized and suppresses ro
 test('kv-cache-session: rollback wipes every bookkeeping layer atomically', async (t) => {
   const { fs, path, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -482,7 +488,7 @@ test('kv-cache-session: rollback wipes every bookkeeping layer atomically', asyn
     )
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'session-rollback')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'session-rollback')
       ),
       false,
       'rollback cleared the initializedCaches entry'
@@ -495,7 +501,7 @@ test('kv-cache-session: rollback wipes every bookkeeping layer atomically', asyn
 test('kv-cache-session: auto rename prunes the source cache-key directory', async (t) => {
   const { fs, path, mod, utils, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const history = [
       { role: 'system' as const, content: 'sys' },
@@ -506,7 +512,7 @@ test('kv-cache-session: auto rename prunes the source cache-key directory', asyn
       configHash,
       history
     })
-    const target = await utils.getCurrentCacheInfo('test-model', configHash, [
+    const target = await utils.getCurrentCacheInfo(getKVCacheDir(), 'test-model', configHash, [
       ...history,
       { role: 'assistant', content: 'hi' }
     ])
@@ -537,7 +543,7 @@ test('kv-cache-session: auto rename prunes the source cache-key directory', asyn
 test('kv-cache-session: an auto turn cancelled before commit does not persist to the target', async (t) => {
   const { fs, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const history = [
       { role: 'system' as const, content: 'sys' },
@@ -551,7 +557,7 @@ test('kv-cache-session: an auto turn cancelled before commit does not persist to
       history,
       signal: ac.signal as never
     })
-    const target = await utils.getCurrentCacheInfo('test-model', configHash, [
+    const target = await utils.getCurrentCacheInfo(getKVCacheDir(), 'test-model', configHash, [
       ...history,
       { role: 'assistant', content: 'hi' }
     ])
@@ -579,11 +585,11 @@ test('kv-cache-session: marker write failure does not abort auto-cache path reso
   try {
     const history = [{ role: 'user' as const, content: 'marker failure' }]
     const cacheKey = utils.generateCacheKey(history)
-    const cachePath = await utils.getCacheFilePath('model', 'config', cacheKey)
+    const cachePath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', cacheKey)
     const cacheRoot = path.dirname(path.dirname(path.dirname(cachePath)))
     fs.mkdirSync(path.join(cacheRoot, `.auto-cache-${cacheKey}`))
 
-    const cacheInfo = await utils.getCurrentCacheInfo('model', 'config', history)
+    const cacheInfo = await utils.getCurrentCacheInfo(getKVCacheDir(), 'model', 'config', history)
 
     t.is(cacheInfo.cacheKey, cacheKey, 'auto-cache key still resolves')
     t.is(cacheInfo.cachePath, cachePath, 'cache path remains usable without retention metadata')
@@ -596,13 +602,14 @@ test('kv-cache-session: retention removes markers whose cache directory is missi
   const { fs, path, utils, retention, cleanup } = await loadSession()
   try {
     const cacheKey = '7777777777777777'
-    const cachePath = await utils.getCacheFilePath('model', 'config', cacheKey)
+    const cachePath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', cacheKey)
     const cacheRoot = path.dirname(path.dirname(path.dirname(cachePath)))
     const markerPath = path.join(cacheRoot, `.auto-cache-${cacheKey}`)
-    await retention.markAutoCacheKey(cacheKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), cacheKey)
     fs.rmSync(path.dirname(path.dirname(cachePath)), { recursive: true, force: true })
 
     await retention.planAutoCacheEvictions({
+      cacheRoot: getKVCacheDir(),
       activeCachePaths: [],
       maxBytes: 0,
       maxIdleMs: 1,
@@ -619,13 +626,18 @@ test('kv-cache-session: beginTurn defers retention until turn cleanup', async (t
   const { fs, mod, utils, retention, cleanup, writeFakeCache } = await loadSession()
   try {
     const staleKey = '8888888888888888'
-    const stalePath = await utils.getCacheFilePath('stale-model', 'config', staleKey)
+    const stalePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'stale-model',
+      'config',
+      staleKey
+    )
     writeFakeCache(stalePath)
-    await retention.markAutoCacheKey(staleKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), staleKey)
     await fs.promises.utimes(stalePath, new Date(1000), new Date(1000))
     mod.__kvCacheSessionTestHooks.setLastAutoCacheSweepMsForTest(0)
 
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const turn = await session.beginTurn({
       kind: 'auto',
       configHash: mod.generateConfigHash('sys'),
@@ -656,11 +668,16 @@ test('kv-cache-session: static auto commit schedules retention', async (t) => {
   const { fs, mod, utils, retention, cleanup, writeFakeCache } = await loadSession()
   try {
     const staleKey = '8888888888888888'
-    const stalePath = await utils.getCacheFilePath('stale-model', 'config', staleKey)
+    const stalePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'stale-model',
+      'config',
+      staleKey
+    )
     writeFakeCache(stalePath)
-    await retention.markAutoCacheKey(staleKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), staleKey)
     await fs.promises.utimes(stalePath, new Date(1000), new Date(1000))
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const turn = await session.beginTurn({
       kind: 'auto',
       configHash: mod.generateConfigHash('sys'),
@@ -685,16 +702,26 @@ test('kv-cache-session: retention evicts oldest auto caches and preserves named 
     const oldKey = '1111111111111111'
     const newKey = '2222222222222222'
     const namedHexKey = '3333333333333333'
-    const oldPath = await utils.getCacheFilePath('model', 'config', oldKey)
-    const newPath = await utils.getCacheFilePath('model', 'config', newKey)
-    const namedHexPath = await utils.getCacheFilePath('model', 'config', namedHexKey)
-    const namedPrefixPath = await utils.getCacheFilePath('model', 'config', 'auto-session')
+    const oldPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', oldKey)
+    const newPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', newKey)
+    const namedHexPath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'model',
+      'config',
+      namedHexKey
+    )
+    const namedPrefixPath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'model',
+      'config',
+      'auto-session'
+    )
 
     for (const cachePath of [oldPath, newPath, namedHexPath, namedPrefixPath]) {
       writeFakeCache(cachePath)
     }
-    await retention.markAutoCacheKey(oldKey)
-    await retention.markAutoCacheKey(newKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), oldKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), newKey)
     await fs.promises.utimes(oldPath, new Date(2000), new Date(2000))
     await fs.promises.utimes(newPath, new Date(3000), new Date(3000))
     await fs.promises.utimes(namedHexPath, new Date(1000), new Date(1000))
@@ -706,7 +733,10 @@ test('kv-cache-session: retention evicts oldest auto caches and preserves named 
       maxIdleMs: 0,
       nowMs: 4000
     }
-    const plannedEvictions = await retention.planAutoCacheEvictions(retentionOptions)
+    const plannedEvictions = await retention.planAutoCacheEvictions({
+      cacheRoot: getKVCacheDir(),
+      ...retentionOptions
+    })
     t.alike(plannedEvictions, [oldKey], 'planner selects the oldest marked auto cache')
 
     await mod.__kvCacheSessionTestHooks.sweepAutoCachesForTest(retentionOptions)
@@ -723,7 +753,7 @@ test('kv-cache-session: retention evicts oldest auto caches and preserves named 
 test('kv-cache-session: retention never evicts an active auto cache', async (t) => {
   const { fs, mod, utils, retention, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'auto',
@@ -732,9 +762,14 @@ test('kv-cache-session: retention never evicts an active auto cache', async (t) 
     })
     writeFakeCache(turn.cachePath)
     const inactiveKey = '4444444444444444'
-    const inactivePath = await utils.getCacheFilePath('other-model', 'config', inactiveKey)
+    const inactivePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'other-model',
+      'config',
+      inactiveKey
+    )
     writeFakeCache(inactivePath)
-    await retention.markAutoCacheKey(inactiveKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), inactiveKey)
 
     await mod.__kvCacheSessionTestHooks.sweepAutoCachesForTest({
       maxBytes: 0,
@@ -755,12 +790,12 @@ test('kv-cache-session: retention expires idle auto caches', async (t) => {
   try {
     const staleKey = '5555555555555555'
     const freshKey = '6666666666666666'
-    const stalePath = await utils.getCacheFilePath('model', 'config', staleKey)
-    const freshPath = await utils.getCacheFilePath('model', 'config', freshKey)
+    const stalePath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', staleKey)
+    const freshPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', freshKey)
     writeFakeCache(stalePath)
     writeFakeCache(freshPath)
-    await retention.markAutoCacheKey(staleKey)
-    await retention.markAutoCacheKey(freshKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), staleKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), freshKey)
     await fs.promises.utimes(stalePath, new Date(1000), new Date(1000))
     await fs.promises.utimes(freshPath, new Date(4500), new Date(4500))
 
@@ -780,7 +815,7 @@ test('kv-cache-session: retention expires idle auto caches', async (t) => {
 test('kv-cache-session: rollback tolerates a missing on-disk file', async (t) => {
   const { fs, mod, utils, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const first = await session.beginTurn({
       kind: 'custom',
@@ -806,7 +841,12 @@ test('kv-cache-session: rollback tolerates a missing on-disk file', async (t) =>
 
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'session-missing-file')
+        await utils.getCacheFilePath(
+          getKVCacheDir(),
+          'test-model',
+          configHash,
+          'session-missing-file'
+        )
       ),
       false,
       'init flag cleared even when the unlink fails'
@@ -819,7 +859,7 @@ test('kv-cache-session: rollback tolerates a missing on-disk file', async (t) =>
 test('kv-cache-session: double-rollback is idempotent', async (t) => {
   const { fs, mod, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -839,7 +879,7 @@ test('kv-cache-session: double-rollback is idempotent', async (t) => {
 test('kv-cache-session: deleteKvCacheState({ kvCacheKey }) wipes every layer for the targeted key', async (t) => {
   const { fs, path, mod, utils, retention, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -855,7 +895,7 @@ test('kv-cache-session: deleteKvCacheState({ kvCacheKey }) wipes every layer for
     t.is(fs.existsSync(turn.cachePath), false, 'on-disk file removed by the keyed delete')
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'delete-me')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'delete-me')
       ),
       false,
       'init flag cleared by the keyed delete'
@@ -865,7 +905,7 @@ test('kv-cache-session: deleteKvCacheState({ kvCacheKey }) wipes every layer for
     // via an alias such as `./<16hex>` must still remove the canonical marker.
     const cacheRoot = path.dirname(path.dirname(path.dirname(turn.cachePath)))
     const autoKey = 'a1b2c3d4e5f60718'
-    await retention.markAutoCacheKey(autoKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), autoKey)
     const markerPath = path.join(cacheRoot, `.auto-cache-${autoKey}`)
     t.is(fs.existsSync(markerPath), true, 'auto-cache marker written')
     await mod.deleteKvCacheState({ kvCacheKey: `./${autoKey}` })
@@ -875,7 +915,7 @@ test('kv-cache-session: deleteKvCacheState({ kvCacheKey }) wipes every layer for
     // top-level auto marker of the same name — marker keys are root-relative,
     // not basenames.
     const nestedHex = 'deadbeefdeadbeef'
-    await retention.markAutoCacheKey(nestedHex)
+    await retention.markAutoCacheKey(getKVCacheDir(), nestedHex)
     const topLevelMarker = path.join(cacheRoot, `.auto-cache-${nestedHex}`)
     t.is(fs.existsSync(topLevelMarker), true, 'top-level auto-cache marker written')
     await mod.deleteKvCacheState({ kvCacheKey: `tenant/${nestedHex}` })
@@ -892,7 +932,7 @@ test('kv-cache-session: deleteKvCacheState({ kvCacheKey }) wipes every layer for
 test('kv-cache-session: a keyed delete blocks only a root-resolving target, not sanitized keys', async (t) => {
   const { fs, mod, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -976,7 +1016,7 @@ test('kv-cache-session: a keyed delete blocks only a root-resolving target, not 
 test('kv-cache-session: custom keys — nested / uppercase / unicode / absolute all resolve; aliases share', async (t) => {
   const { mod, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const commit = { kind: 'static' as const }
 
@@ -1037,7 +1077,7 @@ test('kv-cache-session: custom keys — nested / uppercase / unicode / absolute 
 test('kv-cache-session: deleteKvCacheState({ all: true }) wipes everything', async (t) => {
   const { fs, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const t1 = await session.beginTurn({
       kind: 'custom',
@@ -1060,14 +1100,14 @@ test('kv-cache-session: deleteKvCacheState({ all: true }) wipes everything', asy
     t.is(fs.existsSync(t2.cachePath), false, 'all-delete removes the second file')
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'wipe-a')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'wipe-a')
       ),
       false,
       'all-delete clears the first init flag'
     )
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'wipe-b')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'wipe-b')
       ),
       false,
       'all-delete clears the second init flag'
@@ -1082,18 +1122,18 @@ test('kv-cache-session: deleteKvCacheState({ auto: true }) reclaims auto caches 
   try {
     const autoKey = '7777777777777777'
     const namedHexKey = '8888888888888888'
-    const autoPath = await utils.getCacheFilePath('model', 'config', autoKey)
-    const namedPath = await utils.getCacheFilePath('model', 'config', namedHexKey)
+    const autoPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', autoKey)
+    const namedPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', namedHexKey)
     // A 0-byte `.bin` is what an interrupted save leaves: it has a real mtime, so
     // the idle rule skips it, and it adds nothing to the size total.
     const emptyKey = '9999999999999999'
-    const emptyPath = await utils.getCacheFilePath('model', 'config', emptyKey)
+    const emptyPath = await utils.getCacheFilePath(getKVCacheDir(), 'model', 'config', emptyKey)
 
     writeFakeCache(autoPath)
     writeFakeCache(namedPath)
     fs.writeFileSync(emptyPath, '')
-    await retention.markAutoCacheKey(autoKey)
-    await retention.markAutoCacheKey(emptyKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), autoKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), emptyKey)
 
     // Freshly written and far under the quota, so neither standing rule would
     // evict them: reclaiming anyway is what makes this on-demand.
@@ -1110,7 +1150,7 @@ test('kv-cache-session: deleteKvCacheState({ auto: true }) reclaims auto caches 
 test('kv-cache-session: deleteKvCacheState({ auto: true }) skips a cache a turn is holding', async (t) => {
   const { fs, mod, utils, retention, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const turn = await session.beginTurn({
       kind: 'auto',
       configHash: mod.generateConfigHash('sys'),
@@ -1119,9 +1159,14 @@ test('kv-cache-session: deleteKvCacheState({ auto: true }) skips a cache a turn 
     // The turn's own cache file, which the reclaim below must leave alone.
     writeFakeCache(turn.cachePath)
     const inactiveKey = 'aaaaaaaaaaaaaaaa'
-    const inactivePath = await utils.getCacheFilePath('other-model', 'config', inactiveKey)
+    const inactivePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'other-model',
+      'config',
+      inactiveKey
+    )
     writeFakeCache(inactivePath)
-    await retention.markAutoCacheKey(inactiveKey)
+    await retention.markAutoCacheKey(getKVCacheDir(), inactiveKey)
 
     await mod.deleteKvCacheState({ auto: true })
 
@@ -1138,7 +1183,7 @@ test('kv-cache-session: commitTurn rolls back if the addon did not persist the f
   // of a phantom commit.
   const { fs, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -1153,7 +1198,7 @@ test('kv-cache-session: commitTurn rolls back if the addon did not persist the f
 
     t.is(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(
-        await utils.getCacheFilePath('test-model', configHash, 'missing-save')
+        await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'missing-save')
       ),
       false,
       'init flag rolled back when commit failed verification'
@@ -1170,7 +1215,7 @@ test('kv-cache-session: auto-rename commit releases the target active-ref when s
   const os = await import('bare-os')
   const originalMkdir = bareFs.promises.mkdir
   try {
-    const session = mod.createKvCacheSession('leak-model')
+    const session = mod.createKvCacheSession('leak-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
 
     // Auto turn: holds the source cache path.
@@ -1226,7 +1271,7 @@ test('kv-cache-session: auto-rename commit releases the target active-ref when s
 test('kv-cache-session: releaseTurn rolls back an auto cache the same turn created', async (t) => {
   const { fs, mod, cleanup, cacheRoot } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('you are a helpful assistant.')
     const turn = await session.beginTurn({
       kind: 'auto',
@@ -1254,7 +1299,7 @@ test('kv-cache-session: releaseTurn rolls back an auto cache the same turn creat
 test('kv-cache-session: releaseTurn rolls back a cache the same turn created', async (t) => {
   const { fs, mod, utils, cleanup } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('you are a helpful assistant.')
     const turn = await session.beginTurn({
       kind: 'custom',
@@ -1263,7 +1308,12 @@ test('kv-cache-session: releaseTurn rolls back a cache the same turn created', a
     })
     await session.releaseTurn(turn)
 
-    const cachePath = await utils.getCacheFilePath('test-model', configHash, 'release-fresh')
+    const cachePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'test-model',
+      configHash,
+      'release-fresh'
+    )
     t.is(fs.existsSync(cachePath), false, 'nothing is left at the reserved path')
     t.absent(
       mod.__kvCacheSessionTestHooks.hasInitializedPath(cachePath),
@@ -1279,7 +1329,7 @@ test('kv-cache-session: releaseTurn rolls back a cache the same turn created', a
 test('kv-cache-session: releaseTurn preserves the committed cache and admits a waiter', async (t) => {
   const { mod, utils, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('you are a helpful assistant.')
     const first = await session.beginTurn({
       kind: 'custom',
@@ -1300,7 +1350,12 @@ test('kv-cache-session: releaseTurn preserves the committed cache and admits a w
     )
     await session.releaseTurn(second)
 
-    const cachePath = await utils.getCacheFilePath('test-model', configHash, 'release-a')
+    const cachePath = await utils.getCacheFilePath(
+      getKVCacheDir(),
+      'test-model',
+      configHash,
+      'release-a'
+    )
     const fs = await import('bare-fs')
     t.ok(
       fs.existsSync(cachePath) && fs.readFileSync(cachePath, 'utf8') === 'fake-kv-cache-bytes',
@@ -1339,7 +1394,7 @@ test('kv-cache-session: releaseTurn preserves the committed cache and admits a w
 test('kv-cache-session: a restarted process adopts a committed .bin as initialized', async (t) => {
   const { fs, mod, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
 
     const first = await session.beginTurn({
@@ -1356,7 +1411,7 @@ test('kv-cache-session: a restarted process adopts a committed .bin as initializ
 
     mod.__kvCacheSessionTestHooks.resetForTest()
 
-    const restarted = mod.createKvCacheSession('test-model')
+    const restarted = mod.createKvCacheSession('test-model', getKVCacheDir())
     const second = await restarted.beginTurn({
       kind: 'custom',
       customKey: 'restart-a',
@@ -1380,7 +1435,7 @@ test('kv-cache-session: rollback discards the addon copy of the conversation', a
   const { fs, mod, cleanup, writeFakeCache } = await loadSession()
   try {
     const discarded: string[] = []
-    const session = mod.createKvCacheSession('test-model', {
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir(), {
       discardCache: async (cachePath) => {
         discarded.push(cachePath)
       }
@@ -1402,13 +1457,15 @@ test('kv-cache-session: releasing an adopted cache keeps the addon copy', async 
   const { fs, mod, utils, cleanup, writeFakeCache } = await loadSession()
   try {
     const discarded: string[] = []
-    const session = mod.createKvCacheSession('test-model', {
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir(), {
       discardCache: async (cachePath) => {
         discarded.push(cachePath)
       }
     })
     const configHash = mod.generateConfigHash('sys')
-    writeFakeCache(await utils.getCacheFilePath('test-model', configHash, 'release-a'))
+    writeFakeCache(
+      await utils.getCacheFilePath(getKVCacheDir(), 'test-model', configHash, 'release-a')
+    )
     const turn = await session.beginTurn({ kind: 'custom', customKey: 'release-a', configHash })
     t.absent(turn.createdCache, 'the found file was not created by this turn')
 
@@ -1433,7 +1490,7 @@ test('kv-cache-session: a failed discard is logged and the rollback completes', 
       info: () => {},
       debug: () => {}
     }
-    const session = mod.createKvCacheSession('test-model', {
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir(), {
       logger: logger as never,
       discardCache: () => Promise.reject(new Error('a request on the key is still running'))
     })
@@ -1467,10 +1524,15 @@ test('kv-cache-session: an auto turn cancelled before commit keeps the file it w
       { role: 'user' as const, content: 'hello' }
     ]
     // The file an earlier turn left under this history.
-    const found = await utils.getCurrentCacheInfo('test-model', configHash, history)
+    const found = await utils.getCurrentCacheInfo(
+      getKVCacheDir(),
+      'test-model',
+      configHash,
+      history
+    )
     writeFakeCache(found.cachePath)
 
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const { AbortController } = await import('bare-abort-controller')
     const ac = new AbortController()
     const turn = await session.beginTurn({
@@ -1481,7 +1543,7 @@ test('kv-cache-session: an auto turn cancelled before commit keeps the file it w
     })
     t.is(turn.cachePath, found.cachePath, 'the turn runs on the file it found')
     t.absent(turn.createdCache, 'the found file was not created by this turn')
-    const target = await utils.getCurrentCacheInfo('test-model', configHash, [
+    const target = await utils.getCurrentCacheInfo(getKVCacheDir(), 'test-model', configHash, [
       ...history,
       { role: 'assistant', content: 'hi' }
     ])
@@ -1503,7 +1565,7 @@ test('kv-cache-session: an auto turn cancelled before commit keeps the file it w
 test('kv-cache-session: rolling back an adopted cache leaves a restart nothing to adopt', async (t) => {
   const { fs, path, mod, cleanup, writeFakeCache } = await loadSession()
   try {
-    const session = mod.createKvCacheSession('test-model')
+    const session = mod.createKvCacheSession('test-model', getKVCacheDir())
     const configHash = mod.generateConfigHash('sys')
 
     const first = await session.beginTurn({
@@ -1515,7 +1577,7 @@ test('kv-cache-session: rolling back an adopted cache leaves a restart nothing t
     await session.commitTurn(first, { kind: 'static' })
 
     mod.__kvCacheSessionTestHooks.resetForTest()
-    const restarted = mod.createKvCacheSession('test-model')
+    const restarted = mod.createKvCacheSession('test-model', getKVCacheDir())
     const second = await restarted.beginTurn({
       kind: 'custom',
       customKey: 'restart-rollback',
@@ -1534,7 +1596,7 @@ test('kv-cache-session: rolling back an adopted cache leaves a restart nothing t
     )
 
     mod.__kvCacheSessionTestHooks.resetForTest()
-    const third = await mod.createKvCacheSession('test-model').beginTurn({
+    const third = await mod.createKvCacheSession('test-model', getKVCacheDir()).beginTurn({
       kind: 'custom',
       customKey: 'restart-rollback',
       configHash

@@ -136,6 +136,67 @@ export const sessionLastLeaseUnloadKeepsRuntime: TestDefinition = {
   }
 }
 
+export const sessionKvCacheIsPrivate: TestDefinition = {
+  testId: 'session-kv-cache-private',
+  params: {
+    prompt: 'The access code is violet-harbor-731. Repeat only the access code.',
+    cacheKey: 'session-kv-cache-private',
+    sharingDependency: 'llm-shared-cache'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'llm',
+    estimatedDurationMs: 60000
+  }
+}
+
+export const sessionGrantRefusesClearStorage: TestDefinition = {
+  testId: 'session-grant-clear-storage-refused',
+  params: {
+    dependency: 'embeddings'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    estimatedDurationMs: 30000
+  }
+}
+
+export const sessionGrantRefusesRemoteRecording: TestDefinition = {
+  testId: 'session-grant-remote-recording-refused',
+  params: {
+    text: 'Hello.',
+    referenceText: 'Hello.',
+    // `.invalid` never resolves, so an attempted download fails with another error.
+    referenceAudioSrc: 'https://voices.invalid/voice.wav'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'tts-audio8',
+    estimatedDurationMs: 60000
+  }
+}
+
+export const sessionGrantRefusesNetworkPath: TestDefinition = {
+  testId: 'session-grant-network-path-refused',
+  params: {
+    // `.invalid` never resolves, so an attempted read fails with another error.
+    audioPath: '\\\\files.invalid\\share\\audio.wav'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'whisper',
+    estimatedDurationMs: 30000
+  }
+}
+
 export const sessionTests = [
   sessionCancelIsScopedToOwnSession,
   sessionSharedModelSurvivesUnload,
@@ -145,5 +206,9 @@ export const sessionTests = [
   sessionDiffusionSharedModel,
   sessionConfigHashSeparatesModels,
   sessionReloadRefusedWhileLeased,
-  sessionLastLeaseUnloadKeepsRuntime
+  sessionLastLeaseUnloadKeepsRuntime,
+  sessionKvCacheIsPrivate,
+  sessionGrantRefusesClearStorage,
+  sessionGrantRefusesRemoteRecording,
+  sessionGrantRefusesNetworkPath
 ]

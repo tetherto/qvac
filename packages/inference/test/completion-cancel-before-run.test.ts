@@ -4,6 +4,7 @@ import { completion } from '@/plugins/builtin/llamacpp-completion/ops/completion
 import { batchCompletion } from '@/plugins/builtin/llamacpp-completion/ops/batch-completion-stream'
 import { createDisposableScope } from '@/runtime/disposable-scope'
 import { registerModel, unregisterModel, type AnyModel } from '@/runtime/model-registry'
+import { OWNER_SESSION_ID } from '@/runtime/session-id'
 import { ModelType } from '@/schemas'
 
 // The browser reads each media file before the model runs, and a cancel can
@@ -38,7 +39,7 @@ test('completion: a request cancelled before the model runs never runs it, 20x',
     try {
       const generator = completion(
         { modelId, history: [{ role: 'user', content: 'Hello' }] } as never,
-        { signal: controller.signal, scope }
+        { signal: controller.signal, scope, sessionId: OWNER_SESSION_ID }
       )
       controller.abort(undefined)
       await t.exception(drain(generator), /cancelled before the model ran/)

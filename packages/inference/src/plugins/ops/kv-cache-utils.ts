@@ -4,7 +4,6 @@ import path from 'bare-path'
 import {
   type CacheMessage,
   getAutoCacheLookupHistory,
-  getKVCacheDir,
   kvCacheDirIdFor,
   resolveKvCacheDirId,
   validateAndJoinPath
@@ -54,25 +53,30 @@ export function generateCacheKey(messages: CacheMessage[], tools?: readonly Tool
   return hashString.substring(0, 16)
 }
 
+// Every helper below takes the cache root as a required argument. The root is
+// what separates one session's caches from another's (`kvCacheRootFor`), so a
+// call that omits it must not compile.
+
 // Resolves the path without creating its directories, for a cache that may
 // not exist (a seed source).
 export function resolveCacheFilePath(
+  cacheRoot: string,
   modelId: string,
   configHash: string,
   cacheKey: string
 ): string {
-  const cacheDir = getKVCacheDir()
-  const sessionCacheDir = validateAndJoinPath(cacheDir, cacheKey)
-  const modelCacheDir = validateAndJoinPath(sessionCacheDir, kvCacheDirIdFor(modelId))
+  const keyCacheDir = validateAndJoinPath(cacheRoot, cacheKey)
+  const modelCacheDir = validateAndJoinPath(keyCacheDir, kvCacheDirIdFor(modelId))
   return path.join(modelCacheDir, `${configHash}.bin`)
 }
 
 export async function getCacheFilePath(
+  cacheRoot: string,
   modelId: string,
   configHash: string,
   cacheKey: string
 ): Promise<string> {
-  const cachePath = resolveCacheFilePath(modelId, configHash, cacheKey)
+  const cachePath = resolveCacheFilePath(cacheRoot, modelId, configHash, cacheKey)
   const modelCacheDir = path.dirname(cachePath)
 
   try {
@@ -86,6 +90,7 @@ export async function getCacheFilePath(
 
 // Used for auto-generated cache key
 export async function findMatchingCache(
+  cacheRoot: string,
   modelId: string,
   configHash: string,
   currentHistory: CacheMessage[],
@@ -98,11 +103,11 @@ export async function findMatchingCache(
   const previousHistory = getAutoCacheLookupHistory(currentHistory)
   if (previousHistory.length === 0 && !tools?.length) return null
   const cacheKey = generateCacheKey(previousHistory, tools)
-  const cachePath = resolveCacheFilePath(modelId, configHash, cacheKey)
+  const cachePath = resolveCacheFilePath(cacheRoot, modelId, configHash, cacheKey)
 
   try {
     await fsPromises.access(cachePath)
-    await markAutoCacheKey(cacheKey)
+    await markAutoCacheKey(cacheRoot, cacheKey)
     return { cacheKey, cachePath }
   } catch {
     return null
@@ -110,6 +115,7 @@ export async function findMatchingCache(
 }
 
 export async function getCurrentCacheInfo(
+  cacheRoot: string,
   modelId: string,
   configHash: string,
   currentHistory: CacheMessage[],
@@ -119,8 +125,8 @@ export async function getCurrentCacheInfo(
   cachePath: string
 }> {
   const cacheKey = generateCacheKey(currentHistory, tools)
-  await markAutoCacheKey(cacheKey)
-  const cachePath = await getCacheFilePath(modelId, configHash, cacheKey)
+  await markAutoCacheKey(cacheRoot, cacheKey)
+  const cachePath = await getCacheFilePath(cacheRoot, modelId, configHash, cacheKey)
   return { cacheKey, cachePath }
 }
 
@@ -138,11 +144,11 @@ export async function renameCacheFile(oldPath: string, newPath: string): Promise
 }
 
 export async function pruneEmptyCacheDirectories(
+  cacheRoot: string,
   cacheFilePath: string,
   activePaths: readonly string[] = []
 ): Promise<void> {
-  const cacheDir = getKVCacheDir()
-  const cacheDirPrefix = `${cacheDir}${path.sep}`
+  const cacheDirPrefix = `${cacheRoot}${path.sep}`
   let currentDirectory = path.dirname(cacheFilePath)
 
   while (currentDirectory.startsWith(cacheDirPrefix)) {
@@ -164,14 +170,13 @@ export async function pruneEmptyCacheDirectories(
 // avoids drift between the two layers.
 
 export async function deleteCache(
+  cacheRoot: string,
   options: { all: true } | { kvCacheKey: string; modelId?: string }
 ): Promise<string> {
-  const cacheDir = getKVCacheDir()
-
   if ('all' in options) {
-    await fsPromises.rm(cacheDir, { recursive: true, force: true })
-    await fsPromises.mkdir(cacheDir, { recursive: true })
-    return cacheDir
+    await fsPromises.rm(cacheRoot, { recursive: true, force: true })
+    await fsPromises.mkdir(cacheRoot, { recursive: true })
+    return cacheRoot
   }
 
   // validateAndJoinPath sanitizes the key (strips traversal) and rejects
@@ -179,10 +184,9 @@ export async function deleteCache(
   // resolves to the cache root would wipe every cache — reject it BEFORE joining
   // any modelId, so an empty key plus a modelId can't delete a real key dir
   // under the root.
-  const cacheRoot = path.resolve(cacheDir)
-  const kvCacheDir = validateAndJoinPath(cacheDir, options.kvCacheKey)
-  if (path.resolve(kvCacheDir) === cacheRoot) {
-    throw new PathTraversalError(options.kvCacheKey, cacheDir)
+  const kvCacheDir = validateAndJoinPath(cacheRoot, options.kvCacheKey)
+  if (path.resolve(kvCacheDir) === path.resolve(cacheRoot)) {
+    throw new PathTraversalError(options.kvCacheKey, cacheRoot)
   }
   // Omitting modelId means "delete every model under the key"; a PROVIDED but
   // empty/dot modelId collapses back to that same dir and would silently broaden

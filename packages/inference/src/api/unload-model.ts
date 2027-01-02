@@ -17,7 +17,8 @@ const logger = getAppLogger()
  *
  * @param params - The parameters for unloading the model
  * @param params.modelId - The unique identifier of the model to unload
- * @param params.clearStorage - Whether to clear the storage for the model
+ * @param params.clearStorage - Whether to delete the model's files. A session
+ *   with a grant needs the permission `runtime/deleteModelFiles`.
  * @param params.autoClose - Override the runtime-default auto-close behavior.
  *   Only the owner's call closes, and only while no session is open.
  * @param rpcOptions - `sessionId` releases that session's lease instead of the owner's.

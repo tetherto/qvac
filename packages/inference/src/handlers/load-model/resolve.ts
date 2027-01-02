@@ -19,6 +19,7 @@ import {
   verifyFile
 } from '@/utils/index'
 import { promises as fsPromises } from 'bare-fs'
+import os from 'bare-os'
 import path from 'bare-path'
 import {
   downloadModelFromHttp,
@@ -55,6 +56,8 @@ import {
 import { validateAndJoinPath } from '@/utils/path-security'
 import { coremlDirectoryOf } from '@/utils/cache/layout'
 import { getRunDir } from '@/runtime/app-storage'
+import { assertRuntimePermission } from '@/runtime/session-grants'
+import { isNetworkPath } from '@/utils/network-path'
 import { getEngineLogger } from '@/logging/index'
 import {
   holdModelsWhileResolving,
@@ -233,6 +236,22 @@ export async function resolveRegistryModel(params: {
 
 function isHttpSource(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://')
+}
+
+function isRemoteSource(src: string): boolean {
+  return (
+    isHttpSource(src) ||
+    src.startsWith('registry://') ||
+    src.startsWith('pear://') ||
+    isNetworkPath(src, os.platform())
+  )
+}
+
+// Before the cache is looked at: a cached HTTP file is still checked against its server.
+function assertSourceAllowed(modelSrc: unknown, hooks: DownloadHooks | undefined): void {
+  const binding = hooks?.requestBinding
+  if (!binding || !isRemoteSource(modelInputToSrcSchema.parse(modelSrc))) return
+  assertRuntimePermission(binding.sessionId, binding.permission, binding.operation)
 }
 
 // A local or cached fallback writes nothing. An HTTP download goes to the models folder,
@@ -611,6 +630,7 @@ async function resolveAndLink(
   fallbackSrc: string | undefined,
   security: DownloadSecurityOptions | undefined
 ): Promise<ResolveResult> {
+  assertSourceAllowed(modelSrc, hooks)
   try {
     const releaseModels = await holdModelsWhileResolving(signal)
     try {

@@ -92,7 +92,8 @@ A loaded model records which sessions hold it.
 `openSession({ grant })` limits a session to the operations it lists, for example when a harness hands a session to a skill runner. A grant is a list of permissions, one per operation:
 
 - `<capability ID>/<operation>` for an operation of a [capability contract](/sdk/runtime/capabilities), such as `transcription/transcribe`;
-- `runtime/<operation>` for `loadModel`, `downloadAsset`, `vectorIndex`, `loggingStream`, `discoverRpcServers`, `getModelInfo`, `assessModelFit`, `modelRegistryList`, `modelRegistrySearch` and `modelRegistryGetModel`, which the runtime serves itself. They load models, fetch files, write storage, stream runtime-wide logs or can reach the network.
+- `runtime/<operation>` for `loadModel`, `downloadAsset`, `vectorIndex`, `loggingStream`, `discoverRpcServers`, `getModelInfo`, `assessModelFit`, `modelRegistryList`, `modelRegistrySearch` and `modelRegistryGetModel`, which the runtime serves itself. They load models, fetch files, write storage, stream runtime-wide logs or can reach the network;
+- `runtime/deleteModelFiles` for `unloadModel({ clearStorage: true })`, which deletes the model's files.
 
 ```ts
 import { openSession, capabilityPermissions, CAPABILITY_CONTRACTS } from '@qvac/sdk'
@@ -103,13 +104,23 @@ const skills = openSession({
 })
 ```
 
-- Without `grant`, the session is unrestricted. With `grant: []`, it may call only the operations that need no permission: `cancel`, `unloadModel`, `heartbeat`, `state`, `getRuntimeCapabilities`, `getLoadedModelInfo` and `getSystemResources`.
+- Without `grant`, the session is unrestricted. With `grant: []`, it may call only the operations that need no permission: `cancel`, `unloadModel`, `heartbeat`, `state`, `getRuntimeCapabilities`, `getLoadedModelInfo` and `getSystemResources`. `unloadModel` with `clearStorage: true` is the exception.
 - A call outside the grant fails with `CapabilityNotGrantedError`, whose `required` names the missing permission. A plugin handler that no capability contract of its plugin lists is refused for every session with a grant, with `required: null`.
 - A permission names no major version, so it stays the same across versions; check versions with [`getRuntimeCapabilities()`](/sdk/runtime/capabilities). Each operation is its own permission, so an operation a newer runtime adds to a contract is not covered until it is granted. `capabilityPermissions()` lists a contract's operations from the SDK's own copy of the table, so its result does not grow with the runtime.
 - The open fails with `SessionGrantInvalidError` when a permission is malformed, listed twice, or names an operation no registered plugin declares.
+- KV caches (`kvCache`, `seedFrom`) of a session with a grant are private: no other caller can reuse or overwrite them, and the session cannot reach the caches of the owner or of another session. They are deleted when the session closes. A session without a grant shares the owner's caches, which stay on disk. A model loaded with `cacheShareAcrossKeys: true` reuses prompt prefixes across every session that uses it, so do not give a session you do not trust access to such a model.
 - The grant is fixed for the life of the session. `session.grant` holds it.
 
 A grant opened with `openSession()` restricts only code that reaches the runtime through the session handle and nothing else. Code in the owner's process that calls the module-level functions runs as the owner, which no grant restricts. To limit code you do not trust, run it in another process and give it a session through [`mintSessionToken()`](#sessions-in-another-process): the runtime then runs every request of that process as its session.
+
+### Files and downloads
+
+A grant limits which operations a session may call, not which files those calls open. A call that takes a file path can name any file the runtime's process can read, and `runtime/vectorIndex` and `finetuning/finetune` can also write to any path it can write. Run the runtime as a user whose files the session may use.
+
+- `runtime/loadModel` includes downloads: the session can load a model, and the files its configuration names, from any URL.
+- Every other call needs `runtime/downloadAsset` to fetch a remote file, for example `textToSpeech` with a URL as `referenceAudioSrc`. This also holds for a URL that is already in the cache, because the runtime checks the cached copy against its server. Pass a session without that permission the path of a local recording.
+- On Windows, a network path such as `\\host\share\voice.wav` counts as remote and needs `runtime/downloadAsset` too. The runtime checks the text of the path, so a mapped drive or a link to a network share counts as local. It does not know which fields of a third-party plugin's own operations hold paths.
+- `runtime/deleteModelFiles` applies to any model file the session can load, including a local file outside the model cache.
 
 ## Sessions in another process
 
@@ -261,7 +272,7 @@ The following script opens two sessions that share one model by lease, shows tha
 - `ModelLeasedError` — a reload of a model's configuration while another session holds a lease on it.
 - `ModelReconfiguredError` — a load, from a session that holds no lease, of a configuration whose model was since reloaded with another configuration.
 - `OwnerOnlyError` — a session called an owner-only operation.
-- `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover.
+- `CapabilityNotGrantedError` — a session opened with a grant called an operation the grant does not cover, or asked for a download or a file deletion it does not cover.
 - `SessionGrantInvalidError` — the grant passed to `openSession()` or `mintSessionToken()` names a permission the worker does not have.
 - `SessionLimitExceededError` — a session's request would have to wait, for one of the session's active places or for a busy model, and the session already has `maxQueuedRequests` waiting.
 - `SessionTokenRejectedError` — `connectSession()` with a token that is unknown, expired or already used.

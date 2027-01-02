@@ -127,7 +127,9 @@ export async function handleLoadModel(
         signal: ctx.signal,
         scope: ctx.scope,
         requestId,
-        sessionId
+        sessionId,
+        operation: 'loadModel',
+        permission: 'loadModel'
       },
       security: { requireHttpChecksum, requireSecureTransport }
     })
