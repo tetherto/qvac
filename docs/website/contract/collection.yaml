@@ -39,6 +39,9 @@ fields:
       api: Functions, objects and types, imported in code.
       cli: Commands, run in a terminal.
       http-api: Endpoints of an HTTP server.
+      configuration: >
+        Options, written in a file that the package reads. They are part of a
+        page with prose, so no page type is for them.
     required: true
     when: { package: present }
 
@@ -119,6 +122,9 @@ fields:
             as JSON Schema. It supports the entries of the clients.
           commander: A command line written with Commander.
           openapi: A function that returns an OpenAPI document.
+          records: >
+            A function that returns a list of objects, as a catalog. It is
+            called with no argument.
           python: A package of Python.
           kotlin: Sources of Kotlin.
           swift: Sources of Swift.
@@ -173,4 +179,13 @@ rules:
     description: >
       Every interface, and every language in `clients`, has an entry of
       `surface` that covers it. Without it, the reference cannot be generated.
+    level: warning
+
+  from-source:
+    description: >
+      A tag `<FromSource entry="..." />` puts in a page what an entry of
+      `surface` reads, so its entry exists. An entry with one of these
+      interfaces or adapters has no page of its own, so at least one page has
+      its tag.
+    value: [configuration, records]
     level: warning
