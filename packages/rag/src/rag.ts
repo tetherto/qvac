@@ -305,6 +305,12 @@ function toHex(bytes: Uint8Array | null | undefined): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Creates a RAG instance on a Corestore. Call `ready()` on it before any other
+ * method.
+ *
+ * @returns The RAG instance, not open yet.
+ */
 export function createRag(options: CreateRagOptions): Rag {
   const corestore = options?.corestore
   if (!corestore || typeof corestore.get !== 'function') {

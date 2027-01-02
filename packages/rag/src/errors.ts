@@ -1,26 +1,49 @@
 import { QvacErrorBase, addCodes, type ErrorCodesMap } from '@qvac/error'
 
+/**
+ * Every error of `@qvac/rag`. Compare its `code` with `ERR_CODES` to tell them
+ * apart. Both are exported by `@qvac/rag` and by `@qvac/rag/errors`.
+ */
 export class QvacErrorRAG extends QvacErrorBase {}
 
+/** The codes of `QvacErrorRAG`. */
 // Codes retired in 0.10 are not reused; see RETIRED_ERR_CODES.
 export const ERR_CODES = Object.freeze({
+  /** A parameter or an option is not valid. */
   INVALID_INPUT: 14008,
+  /** Two documents of one `ingest` have the same ID. */
   DUPLICATE_DOCUMENT_ID: 14010,
+  /** The Corestore or the database failed. The original error is in `cause`. */
   DB_OPERATION_FAILED: 14014,
+  /** Something the call needs is missing: the embeddings port, or a `crypto` implementation. */
   DEPENDENCY_REQUIRED: 14015,
+  /** The signal aborted the call. */
   OPERATION_CANCELLED: 14016,
+  /** A vector doesn't have the dimensions of the namespace, or the port returned the wrong number of values. */
   EMBEDDING_DIMENSION_MISMATCH: 14018,
+  /** `ready()` has not resolved yet, or the RAG is closed. */
   NOT_READY: 14019,
+  /** The namespace doesn't exist. */
   NAMESPACE_NOT_FOUND: 14020,
+  /** The namespace exists with another space, index storage or vector encoding. */
   NAMESPACE_EXISTS: 14021,
+  /** The scope of a search or of a handle is not valid. */
   INVALID_SCOPE: 14022,
+  /** The document is not in the namespace, or is outside the scope of the handle. */
   DOCUMENT_OUT_OF_SCOPE: 14023,
+  /** A vector, the port or an export is from another embedding space. */
   EMBEDDING_SPACE_MISMATCH: 14024,
+  /** The namespace has no internal IDs left for new chunks. */
   NATIVE_ID_EXHAUSTED: 14025,
+  /** The embeddings port failed or returned invalid values. */
   EMBEDDING_FAILED: 14027,
+  /** The document was replaced or deleted since the generation asked for. */
   DOCUMENT_CHANGED: 14028,
+  /** The import stream is damaged, incomplete or not an export. */
   IMPORT_INVALID: 14029,
+  /** The namespace has documents and comes from another original namespace than the export. */
   IMPORT_LINEAGE_MISMATCH: 14030,
+  /** The `source` of an import failed. The original error is in `cause`. */
   IMPORT_SOURCE_FAILED: 14031
 } as const)
 

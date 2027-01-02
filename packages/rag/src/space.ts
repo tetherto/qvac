@@ -25,6 +25,13 @@ export function parseEmbeddingSpace(space: unknown): EmbeddingSpace {
   return parsed.data
 }
 
+/**
+ * Computes the `spaceId` of an embedding space, without reading or writing
+ * storage. It is the same ID that `createNamespace` returns.
+ *
+ * @param space The embedding space.
+ * @returns The ID: a hash of every field of the space.
+ */
 // The field order is fixed so the same space always hashes to the same ID.
 export function computeSpaceId(space: EmbeddingSpace): string {
   const canonical = JSON.stringify([
