@@ -134,8 +134,10 @@ jobs:
           retention-days: 5
 
   reference:
-    # The website as it will be with this change: the reference of each package
-    # that was built, in its preview. The other ones say how to build theirs.
+    # The website as it will be when this change is released: the current line
+    # of each package that was built comes from this checkout, with its
+    # reference. A preview beside it would be a line more than what is
+    # published, and the search index would pass its limit.
     name: Reference
     needs: [plan, build]
     runs-on: ubuntu-latest
@@ -161,10 +163,24 @@ jobs:
         working-directory: docs/website
         run: bun run docs:reference --built --github
 
+      - name: Resolve the lines that come from this checkout
+        id: lines
+        working-directory: docs/website
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=""
+          for file in versions/*.json; do
+            [ -d ".surface/$(basename "$file" .json)" ] || continue
+            line=$(jq -r '"\(.path[1:])@\(.lines[0].version)"' "$file")
+            flags="$flags --override $line=$GITHUB_WORKSPACE"
+          done
+          echo "flags=${flags# }" >> "$GITHUB_OUTPUT"
+
       - name: Build and validate the website
         working-directory: docs/website
         env:
-          DOCS_MATERIALIZE_FLAGS: --include-dev
+          DOCS_MATERIALIZE_FLAGS: ${{ steps.lines.outputs.flags }}
           # The reference adds pages, and the build of a runner with 16 GB is
           # killed with no limit. See docs/website/.env.example.
           TURBO_TASKS_AVAILABLE_PARALLELISM: 2
