@@ -128,6 +128,15 @@ describe('the rules of a page', () => {
     expect(check()).toMatchObject([{ rule: 'page-required', message: expect.stringContaining('client: python') }])
   })
 
+  it('page-required: a generated reference needs its code, and not a file', () => {
+    rmSync(path.join(tmp, ROOT, 'commands.mdx'))
+    collection({ interfaces: ['api'], clients: ['python'] })
+    expect(check()).toEqual([])
+    collection({ interfaces: ['api'], clients: ['python'], surface: [] })
+    const missing = check().filter(({ rule }) => rule === 'page-required')
+    expect(missing).toMatchObject([{ file: valuesFile(), message: expect.stringContaining('pageType: api-reference') }])
+  })
+
   it('page-allowed: the reference of an interface that the package does not have', () => {
     page('api', 'api-reference')
     expect(check()).toMatchObject([
