@@ -336,7 +336,7 @@ export function buildReference(input: Input): Reference {
     const place = places.get(side.client) as Places
     const shared = new Map([...place.shared].map(([id, href]) => [id, own.has(id) ? '' : href]))
     for (const id of own) shared.set(id, '')
-    const declarer = new Declarer({ ...place, shared })
+    const declarer = new Declarer({ ...place, shared }, new Set(), new Set(symbols.map(({ name }) => shown(name))))
     const docs = symbols.map((symbol) => declarer.symbol(symbol))
     const types = byName([...new Map([...docs, ...declarer.types].map((doc) => [doc.name, doc])).values()])
     declarer.types.splice(0, declarer.types.length, ...types)

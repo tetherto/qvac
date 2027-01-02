@@ -109,6 +109,14 @@ describe('a shared type', () => {
   it('is in the list when no function uses it', () => {
     expect(make([fn('run'), shared]).types[0].types.map(({ name }) => name)).toEqual(['Shared'])
   })
+
+  it('keeps its name when an object inside it has none', () => {
+    const control = type('Control', { kind: 'union', of: [string, object(long('tone'))] })
+    const reference = make([fn('run'), control, type('Options', object({ control: (control.type as Extract<TypeNode, { kind: 'union' }>).of[1] }))])
+    const text = cardOf(reference, 'types')
+    expect(text.match(/^type Control = /gm)).toHaveLength(1)
+    expect(text).toMatch(/^type Control = string \| /m)
+  })
 })
 
 describe('the split of a long card', () => {

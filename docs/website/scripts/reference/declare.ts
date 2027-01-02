@@ -67,6 +67,8 @@ export class Declarer {
     private readonly places: Places,
     /** The choices that are not written here, because each part has its own card. */
     private readonly splits: ReadonlySet<string> = new Set(),
+    /** The names of a list. A type with no name in the code never takes one of them. */
+    private readonly reserved: ReadonlySet<string> = new Set(),
   ) {}
 
   entry(client: string, callables: CallableDoc[], more: Partial<EntryDoc> = {}): EntryDoc {
@@ -77,10 +79,11 @@ export class Declarer {
   // Names
 
   /** A name that no other type of the card has. An equal type keeps the one that it has. */
-  private claim(name: string, type: TypeNode, owner: string): { name: string; fresh: boolean } {
+  private claim(name: string, type: TypeNode, owner: string, invented = false): { name: string; fresh: boolean } {
     const content = canonical(type)
     for (let attempt = 0; ; attempt++) {
       const own = attempt === 0 ? name : attempt === 1 && owner && !name.startsWith(owner) ? `${owner}${name}` : `${name}${attempt + 1}`
+      if (invented && this.reserved.has(own)) continue
       const taken = this.names.get(own)
       if (taken === content) return { name: own, fresh: false }
       if (taken === undefined) {
@@ -98,7 +101,7 @@ export class Declarer {
       const common: string[] = []
       for (let at = 1; words.every((own) => own.at(-at) !== undefined && own.at(-at) === words[0].at(-at)); at++) common.unshift(words[0].at(-at) as string)
       const name = common.join('')
-      if (!/^[A-Z]/.test(name) || this.types.some((type) => type !== doc && type.name === name)) continue
+      if (!/^[A-Z]/.test(name) || this.reserved.has(name) || this.types.some((type) => type !== doc && type.name === name)) continue
       doc.name = name
       for (const use of uses) use.name = name
     }
@@ -156,7 +159,7 @@ export class Declarer {
     else {
       const shape: TypeNode = { kind: 'object', fields: type.fields }
       const known = type.written?.name ? undefined : this.shapes.get(canonical(shape))
-      const { name, fresh } = known ? { name: known.doc.name, fresh: false } : this.claim(type.written?.name ?? hint, shape, owner)
+      const { name, fresh } = known ? { name: known.doc.name, fresh: false } : this.claim(type.written?.name ?? hint, shape, owner, !type.written?.name)
       const named = { kind: 'named' as const, name, ...(type.written?.cases && { written: { cases: type.written.cases } }) }
       own = named
       known?.hints.add(hint)
