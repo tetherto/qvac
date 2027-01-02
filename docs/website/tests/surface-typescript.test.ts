@@ -20,7 +20,7 @@ describe('the symbols of a module', () => {
   it('are what a reader can import, without what is internal', () => {
     expect(kit.symbols.filter(({ exported }) => exported).map(({ id }) => id)).toEqual([
       'class:OpenError', 'class:OpenError.label', 'const:LIMIT', 'const:MODEL_A', 'fn:close', 'fn:configure', 'fn:loose', 'fn:open', 'fn:read', 'fn:start',
-      'object:Session', 'object:Session.send', 'object:counter', 'object:counter.add', 'type:OpenOptions', 'type:Settings', 'type:Source', 'type:Status',
+      'object:Part', 'object:Part.load', 'object:Session', 'object:Session.part', 'object:Session.send', 'object:counter', 'object:counter.add', 'type:OpenOptions', 'type:Settings', 'type:Source', 'type:Status',
     ])
   })
 
@@ -47,8 +47,10 @@ describe('the symbols of a module', () => {
   })
 
   it('show how to call the method of an object', () => {
-    expect(symbol(kit, 'object:Session')).toMatchObject({ members: ['object:Session.send', 'fn:close'] })
+    expect(symbol(kit, 'object:Session')).toMatchObject({ members: ['object:Session.send', 'fn:close', 'object:Session.part'] })
     expect(symbol(kit, 'object:Session.send')).toMatchObject({ call: 'session.send', description: 'Sends a text.' })
+    // `part` is a method, and what it returns has methods too.
+    expect(symbol(kit, 'object:Part.load')).toMatchObject({ call: 'part.load', throws: [{ type: 'OpenError', description: 'When the session is closed.' }] })
     expect(symbol(kit, 'object:counter.add').call).toBe('counter.add')
     expect(show(symbol(kit, 'object:Session').type)).toBe('{ id: string }')
   })

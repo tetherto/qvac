@@ -650,6 +650,10 @@ class Reader {
     this.names.set(named, { id: item.id, name: item.name })
     this.returned.add(item.id)
     if (!known) this.pending.push(() => this.define(named, value, item.id))
+    // What its methods return is called in the same way: `rag.scoped(…).search(…)`.
+    for (const property of this.checker.getPropertiesOfType(value)) {
+      for (const signature of this.present(this.checker.getTypeOfSymbol(property)).type.getCallSignatures()) this.markReturned(signature.getReturnType())
+    }
   }
 
   /** A reader chooses only in what they give, so a union in a returned value has no choice. */

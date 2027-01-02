@@ -15,7 +15,7 @@ The surface of a package SHALL hold each public symbol with its kind, its descri
 
 #### Scenario: An object with methods
 
-- **WHEN** a public function returns an object with methods, as `createRag` does
+- **WHEN** a public function, or a method of an object that it returns, returns an object with methods, as `createRag` and `rag.scoped` do
 - **THEN** each method is a symbol with its own signature, and with the form in which it is called, as `rag.search`
 - **AND** a method that is already a public function of the package is a reference to that function
 
