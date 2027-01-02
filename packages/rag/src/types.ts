@@ -884,6 +884,16 @@ export interface ScopedRag {
    * that the namespace doesn't have are skipped, not an error.
    *
    * @returns The hits, best first.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid, such as an empty `query` or a `k` below 1.
+   * @throws {QvacErrorRAG} `INVALID_SCOPE` if `scope` names another namespace, or has an unknown key.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if `query` is given and the RAG has no embeddings port.
+   * @throws {QvacErrorRAG} `EMBEDDING_SPACE_MISMATCH` if `spaceId`, or the space of the port, is not the namespace's.
+   * @throws {QvacErrorRAG} `EMBEDDING_DIMENSION_MISMATCH` if the vector doesn't have the dimensions of the space, or the port returns the wrong number of values.
+   * @throws {QvacErrorRAG} `EMBEDDING_FAILED` if the port throws, or returns something that is not a `Float32Array` of finite values.
+   * @throws {QvacErrorRAG} `OPERATION_CANCELLED` if the signal aborts.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   search(params: ScopedSearchParams): Promise<SearchHit[]>
   /**
@@ -891,6 +901,12 @@ export interface ScopedRag {
    * like one that doesn't exist.
    *
    * @returns One page of the document.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DOCUMENT_OUT_OF_SCOPE` if the document is outside the bound scope, or the namespace doesn't have it and no `generation` is given.
+   * @throws {QvacErrorRAG} `DOCUMENT_CHANGED` if `generation` is given and the document was replaced or deleted.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   readDocument(params: ScopedReadDocumentParams): Promise<DocumentPage>
   /**
@@ -898,6 +914,10 @@ export interface ScopedRag {
    * scope that exist.
    *
    * @returns One page of the list.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   listDocuments(params?: ScopedListDocumentsParams): Promise<DocumentListPage>
 }
@@ -908,12 +928,18 @@ export interface Rag {
    * Opens the database, and loads the index implementation and the file system
    * for snapshots. Call it before any other method. If it fails, it can be
    * called again.
+   *
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if another open RAG on the same store uses the same `index.dir` with another `provider` or `fs`.
+   * @throws {QvacErrorRAG} `NOT_READY` if the RAG is closed.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the store or the database can't be opened.
    */
   ready(): Promise<void>
   /**
    * Closes the RAG. Waits for the calls in progress, ends the open exports,
    * stops the running imports and writes the last index snapshots. The Corestore
    * stays open: close it after. The RAG can't be opened again.
+   *
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the storage compaction that `compact({ storage: true })` asked for fails. The RAG is closed all the same.
    */
   close(): Promise<void>
   /**
@@ -922,6 +948,11 @@ export interface Rag {
    * returns it unchanged.
    *
    * @returns The namespace, with its `spaceId` and the storage it uses.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid, or if a TurboVec storage is asked for dimensions that are not divisible by 8 or are over 1,024.
+   * @throws {QvacErrorRAG} `NAMESPACE_EXISTS` if the namespace exists with another space, or with another `index.storage` or `vectorEncoding` than the ones given.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if the runtime has no `crypto` implementation.
    */
   createNamespace(params: CreateNamespaceParams): Promise<NamespaceInfo>
   /**
@@ -939,6 +970,16 @@ export interface Rag {
    * metadata, can have at most 8 MiB.
    *
    * @returns The documents committed and skipped.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter, an option or a document is invalid or over a limit, if `signal` is not an `AbortSignal`, if a vector has a value that the namespace's storage can't hold, or if a document is already at generation 2^32.
+   * @throws {QvacErrorRAG} `DUPLICATE_DOCUMENT_ID` if two documents have the same ID.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist, or is dropped during the call.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if a document needs the embeddings port and the RAG has none, or if the runtime has no `crypto` implementation.
+   * @throws {QvacErrorRAG} `EMBEDDING_SPACE_MISMATCH` if the `spaceId` of a document or chunk, or the space of the port, is not the namespace's.
+   * @throws {QvacErrorRAG} `EMBEDDING_DIMENSION_MISMATCH` if a vector doesn't have the dimensions of the space, or the port returns the wrong number of values.
+   * @throws {QvacErrorRAG} `EMBEDDING_FAILED` if the port throws, or returns something that is not a `Float32Array` of finite values.
+   * @throws {QvacErrorRAG} `NATIVE_ID_EXHAUSTED` if the namespace has no internal IDs left for new chunks.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
    */
   ingest(params: IngestParams, options?: IngestOptions): Promise<IngestResult>
   /**
@@ -946,6 +987,10 @@ export interface Rag {
    * later continues from the next generation.
    *
    * @returns The IDs deleted.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
    */
   deleteDocuments(params: DeleteDocumentsParams): Promise<DeleteDocumentsResult>
   /**
@@ -955,18 +1000,39 @@ export interface Rag {
    * come in the order of `scope.documentIds`, or else of document ID.
    *
    * @returns The hits, best first.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid, such as an empty `query` or a `k` below 1.
+   * @throws {QvacErrorRAG} `INVALID_SCOPE` if `scope` has no `namespace`, or has an unknown key.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DOCUMENT_OUT_OF_SCOPE` if the namespace doesn't have a document of `scope.documentIds`.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if `query` is given and the RAG has no embeddings port.
+   * @throws {QvacErrorRAG} `EMBEDDING_SPACE_MISMATCH` if `spaceId`, or the space of the port, is not the namespace's.
+   * @throws {QvacErrorRAG} `EMBEDDING_DIMENSION_MISMATCH` if the vector doesn't have the dimensions of the space, or the port returns the wrong number of values.
+   * @throws {QvacErrorRAG} `EMBEDDING_FAILED` if the port throws, or returns something that is not a `Float32Array` of finite values.
+   * @throws {QvacErrorRAG} `OPERATION_CANCELLED` if the signal aborts.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   search(params: SearchParams): Promise<SearchHit[]>
   /**
    * Reads the chunks of a document in order, one page at a time.
    *
    * @returns One page, with the `nextOrdinal` to read the following one.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DOCUMENT_OUT_OF_SCOPE` if the namespace doesn't have the document and no `generation` is given.
+   * @throws {QvacErrorRAG} `DOCUMENT_CHANGED` if `generation` is given and the document was replaced or deleted.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   readDocument(params: ReadDocumentParams): Promise<DocumentPage>
   /**
    * Lists the documents of a namespace in document ID order, one page at a time.
    *
    * @returns One page, with the `next` to read the following one.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   listDocuments(params: ListDocumentsParams): Promise<DocumentListPage>
   /**
@@ -981,6 +1047,12 @@ export interface Rag {
    * nor can it import a document without chunks.
    *
    * @returns The bytes of the export.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid, or, from the iteration, if a document or chunk takes more than 64 MiB in the stream.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed, also during the iteration.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `OPERATION_CANCELLED` if the signal aborts.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if the runtime has no `crypto` implementation.
    */
   exportNamespace(params: ExportNamespaceParams, options?: ExportOptions): AsyncIterable<Uint8Array>
   /**
@@ -995,12 +1067,26 @@ export interface Rag {
    * 0.11 can be imported.
    *
    * @returns The documents applied and skipped.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid, or if `index.storage` doesn't accept the dimensions of the export.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed before the header of the stream is read.
+   * @throws {QvacErrorRAG} `IMPORT_INVALID` if the stream is not an export, is damaged or incomplete, or holds a document that the namespace can't store.
+   * @throws {QvacErrorRAG} `IMPORT_SOURCE_FAILED` if `source` throws.
+   * @throws {QvacErrorRAG} `EMBEDDING_SPACE_MISMATCH` if the namespace exists with another space.
+   * @throws {QvacErrorRAG} `NAMESPACE_EXISTS` if the namespace exists with another `vectorEncoding`.
+   * @throws {QvacErrorRAG} `IMPORT_LINEAGE_MISMATCH` if the namespace has documents and doesn't come from the same original namespace as the export.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace is dropped during the import.
+   * @throws {QvacErrorRAG} `OPERATION_CANCELLED` if the signal aborts before the header of the stream is read.
+   * @throws {QvacErrorRAG} `NATIVE_ID_EXHAUSTED` if the namespace has no internal IDs left for new chunks.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
+   * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if the runtime has no `crypto` implementation.
    */
   importNamespace(params: ImportNamespaceParams, options?: ImportOptions): Promise<ImportResult>
   /**
    * Lists every namespace, by name. Reads one row per document to count them.
    *
    * @returns The namespaces, with their sizes.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   listNamespaces(): Promise<NamespaceSummary[]>
   /**
@@ -1008,12 +1094,20 @@ export interface Rag {
    * snapshot. It can't be undone, except by importing an earlier export.
    *
    * @returns What the namespace had.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read or written.
    */
   dropNamespace(params: DropNamespaceParams): Promise<DropNamespaceResult>
   /**
    * Reports how a namespace is searched, without building its index.
    *
    * @returns The current mode, and the reason when it is the scan.
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if a parameter is invalid.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `NAMESPACE_NOT_FOUND` if the namespace doesn't exist.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the database can't be read.
    */
   indexStatus(params: IndexStatusParams): Promise<IndexStatus>
   /**
@@ -1022,6 +1116,10 @@ export interface Rag {
    * and so does an export that is starting. Searches and reads don't wait, and
    * return the same as before. Its time grows with every write the store ever
    * had. A store that has been compacted can no longer be replicated to a peer.
+   *
+   * @throws {QvacErrorRAG} `INVALID_INPUT` if `storage` is not a boolean.
+   * @throws {QvacErrorRAG} `NOT_READY` if `ready()` has not resolved, or the RAG is closed.
+   * @throws {QvacErrorRAG} `DB_OPERATION_FAILED` if the store is closed, or the blocks can't be cleared.
    */
   compact(params?: CompactParams): Promise<void>
   /**
@@ -1030,6 +1128,7 @@ export interface Rag {
    *
    * @param scope The namespace, and optionally the documents, that the handle can read.
    * @returns The handle.
+   * @throws {QvacErrorRAG} `INVALID_SCOPE` if `scope` has no `namespace`, or has an unknown key.
    */
   scoped(scope: SearchScope): ScopedRag
 }

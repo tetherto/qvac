@@ -31,6 +31,7 @@ export function parseEmbeddingSpace(space: unknown): EmbeddingSpace {
  *
  * @param space The embedding space.
  * @returns The ID: a hash of every field of the space.
+ * @throws {QvacErrorRAG} `DEPENDENCY_REQUIRED` if the runtime has no `crypto` implementation.
  */
 // The field order is fixed so the same space always hashes to the same ID.
 export function computeSpaceId(space: EmbeddingSpace): string {
