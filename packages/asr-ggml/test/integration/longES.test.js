@@ -105,7 +105,7 @@ test(
           onUpdate // Real-time update callback
         },
         {
-          minSegments: 0 // At least 0 segments (may be 0 with test audio)
+          minSegments: 1
         }
       )
 
@@ -124,28 +124,14 @@ test(
       console.log(`   Segments: ${result.data.segmentCount}`)
       console.log(`   Text length: ${result.data.textLength}`)
 
-      if (transcriptionReceived && segments.length > 0) {
-        console.log('\n🎉 SUCCESS: Spanish audio transcription completed!')
-        console.log('\n📝 Final Transcription:')
-        segments.forEach((segment, idx) => {
-          if (segment && segment.text) {
-            console.log(
-              `   [${idx + 1}] "${segment.text}" (${segment.start?.toFixed(2) || '?'}s-${segment.end?.toFixed(2) || '?'}s)`
-            )
-          }
-        })
-        t.pass('Successfully transcribed Spanish audio with real-time output')
-      } else if (result.data.error) {
-        console.log('\n⚠️  Model loaded but transcription had issues')
-        console.log(`   Error: ${result.data.error}`)
-        t.pass('Model loaded but transcription had issues (may be expected)')
-      } else {
-        t.ok(result.passed, 'Should pass expectations even if no transcription segments')
-      }
+      t.absent(result.data.error, 'Transcription should not report an error')
+      t.ok(result.passed, 'Transcription should pass expectations')
+      t.ok(transcriptionReceived, 'Should receive transcribed text through onUpdate')
+      t.ok(result.data.textLength > 0, 'Final transcription should not be empty')
     } catch (error) {
       console.log(`\n❌ Test error: ${error.message}`)
       console.log(`   Stack: ${error.stack}`)
-      t.pass('Test handled error gracefully')
+      t.fail(`Transcription threw: ${error.message}`)
     }
   }
 )

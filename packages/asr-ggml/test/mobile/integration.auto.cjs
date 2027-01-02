@@ -46,10 +46,6 @@ async function runMobilePerfTinyCpuTest (options = {}) { // eslint-disable-line 
   return runIntegrationModule('../integration/mobile-perf-tiny-cpu.test.js', options)
 }
 
-async function runModelFileValidationTest (options = {}) { // eslint-disable-line no-unused-vars
-  return runIntegrationModule('../integration/model-file-validation.test.js', options)
-}
-
 async function runMossFitTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/moss-fit.test.js', options)
 }
@@ -146,10 +142,6 @@ async function runParakeetMobilePerfUnifiedGpuTest (options = {}) { // eslint-di
   return runIntegrationModule('../integration/parakeet-mobile-perf-unified-gpu.test.js', options)
 }
 
-async function runParakeetModelFileValidationTest (options = {}) { // eslint-disable-line no-unused-vars
-  return runIntegrationModule('../integration/parakeet-model-file-validation.test.js', options)
-}
-
 async function runParakeetMultipleTranscriptionsTest (options = {}) { // eslint-disable-line no-unused-vars
   return runIntegrationModule('../integration/parakeet-multiple-transcriptions.test.js', options)
 }
@@ -185,7 +177,6 @@ module.exports = {
   runLongESTest,
   runMobilePerfSweepCpuTest,
   runMobilePerfTinyCpuTest,
-  runModelFileValidationTest,
   runMossFitTest,
   runMossTranscribeTest,
   runMultipleTranscriptionsTest,
@@ -210,7 +201,6 @@ module.exports = {
   runParakeetMobilePerfTdtGpuTest,
   runParakeetMobilePerfUnifiedCpuTest,
   runParakeetMobilePerfUnifiedGpuTest,
-  runParakeetModelFileValidationTest,
   runParakeetMultipleTranscriptionsTest,
   runParakeetNemotronTest,
   runParakeetSortformerAoscStreamingTest,
