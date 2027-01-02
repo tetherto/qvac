@@ -362,3 +362,36 @@ The page type of a generated reference SHALL declare the size from which a card 
 
 - **WHEN** a person opens the page type `api-reference` in the contract
 - **THEN** both numbers are there: 3,000 tokens and 5 symbols
+
+### Requirement: A configuration file is an interface
+
+The contract SHALL accept `configuration` in `interfaces`, for a package that reads options from a file that the developer writes. An entry of `surface` MUST cover it, as for any interface. This interface has no page type, because its facts are part of a page with prose.
+
+#### Scenario: The SDK
+
+- **WHEN** the SDK declares the interfaces `api` and `configuration`
+- **THEN** the check requires the API reference, and requires no other page for the configuration
+
+#### Scenario: No code is declared
+
+- **WHEN** a collection declares `configuration`, and no entry of `surface` covers it
+- **THEN** the check reports it, with the level of the rule about the code of an interface
+
+### Requirement: Tags and entries agree
+
+Each tag `FromSource` in a page SHALL name an entry of `surface` of the collection of the page. Each entry that covers the interface `configuration`, and each entry that reads a list, MUST be used by at least one page. The check MUST find both problems without building a surface. The level of this rule is `warning`.
+
+#### Scenario: A tag with a wrong name
+
+- **WHEN** a page has a tag whose entry is not in the values of its collection
+- **THEN** the check reports the page, its line and the name
+
+#### Scenario: Options that no page shows
+
+- **WHEN** a collection declares an entry for its configuration, and no page has its tag
+- **THEN** the check reports the entry
+
+#### Scenario: A published version
+
+- **WHEN** a published version has no tag
+- **THEN** the check reports nothing about it
