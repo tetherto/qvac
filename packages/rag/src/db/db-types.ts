@@ -11,7 +11,7 @@ export interface Hypercore {
 }
 
 export interface Corestore {
-  // The RocksDB column family every core of the store is kept in.
+  /** The RocksDB column family every core of the store is kept in. */
   readonly storage?: {
     db?: {
       readonly closed?: boolean
@@ -19,7 +19,7 @@ export interface Corestore {
       compactRange?(start: null, end: null, options: object): Promise<unknown>
     } | null
   } | null
-  // Set once close() starts, on the root store or on this session.
+  /** Set once close() starts, on the root store or on this session. */
   readonly closing?: unknown
   readonly root?: { readonly closing?: unknown } | null
   ready(): Promise<void>
