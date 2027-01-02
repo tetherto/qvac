@@ -133,7 +133,7 @@ jobs:
       - name: Setup Node.js
         uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 24
+          node-version: lts/*
           check-latest: true
 
       - name: Install dependencies
@@ -159,7 +159,7 @@ jobs:
       - name: Setup Node.js
         uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 24
+          node-version: lts/*
           check-latest: true
 
       - name: Install dependencies
@@ -335,7 +335,7 @@ jobs:
       - name: Setup Node.js
         uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 24
+          node-version: lts/*
           check-latest: true
 
       - name: Install dependencies
@@ -378,7 +378,7 @@ jobs:
       - name: Setup Node.js
         uses: tetherto/qvac-actions/setup-node@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
-          node-version: 24
+          node-version: lts/*
           check-latest: true
 
       - name: Install server dependencies
