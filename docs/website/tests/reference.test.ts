@@ -95,7 +95,7 @@ describe('a shared type', () => {
 
   it('is a link when as many functions as the limit use it', () => {
     const reference = make([...users(5), shared])
-    expect(cardOf(reference, 'usea')).toContain('[Shared](/made/api/types.md)')
+    expect(cardOf(reference, 'usea')).toContain('[Shared](/made/api/types/shared.md)')
     expect(cardOf(reference, 'usea')).not.toContain('type Shared')
     expect(reference.types[0].types.map(({ name }) => name)).toEqual(['Shared'])
   })
@@ -113,9 +113,19 @@ describe('a shared type', () => {
   it('keeps its name when an object inside it has none', () => {
     const control = type('Control', { kind: 'union', of: [string, object(long('tone'))] })
     const reference = make([fn('run'), control, type('Options', object({ control: (control.type as Extract<TypeNode, { kind: 'union' }>).of[1] }))])
-    const text = cardOf(reference, 'types')
-    expect(text.match(/^type Control = /gm)).toHaveLength(1)
-    expect(text).toMatch(/^type Control = string \| /m)
+    const types = reference.types[0].types
+    expect(types.filter(({ name }) => name === 'Control')).toEqual([expect.objectContaining({ invented: false, type: expect.objectContaining({ kind: 'union' }) })])
+    expect(cardOf(reference, 'types/control')).toMatch(/^type Control = string \| /m)
+  })
+
+  it('has a card of its own, which links to the other shared ones', () => {
+    const reference = make([...users(5), type('Shared', object({ other: ref('type:Other') }), { description: 'What is shared. More.' }), type('Other', object({ id: string })), type('SHARED', string)])
+    expect(cardOf(reference, 'types/shared')).toContain('type Shared = {\n  other: Other;\n};')
+    expect(cardOf(reference, 'types/shared')).toContain('[Other](/made/api/types/other.md)')
+    expect(cardOf(reference, 'types')).toContain('- [Shared](/made/api/types/shared.md): What is shared.')
+    expect(cardOf(reference, 'types')).not.toContain('type Shared')
+    // Two names that give the same address.
+    expect(reference.cards.has('types/shared-2')).toBe(true)
   })
 })
 

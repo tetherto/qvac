@@ -32,8 +32,11 @@ export function listCards(reference: Reference, pathOf: Place, hrefOf: Place): M
   const several = clients.length > 1
   const lists = listsOf(reference)
 
-  for (const [slug, all] of [[TYPES, reference.types], [ERRORS, reference.errors]] as const) {
-    for (const { client, entry } of all) files.set(pathOf(slug, client), card(entry, LANGUAGES[client], { title: slug === TYPES ? 'Types' : 'Errors', release, imports: [] }))
+  for (const { client, entry } of reference.errors) files.set(pathOf(ERRORS, client), card(entry, LANGUAGES[client], { title: 'Errors', release, imports: [] }))
+  // All the types together are too long to read for one of them: each one has its card.
+  for (const { client } of reference.types) {
+    const items = (reference.typeCards.get(client) ?? []).map(({ name, slug, description }) => `- [${name}](${hrefOf(slug, client)})${description ? `: ${description}` : ''}`)
+    files.set(pathOf(TYPES, client), [`# Types (${release}, ${LANGUAGES[client].label})`, sentence, items.join('\n')].join('\n\n').concat('\n'))
   }
   const note = catalogueText(reference)
   const names = (title: string, body: string) => [`# ${title} (${release})`, sentence, ...(note ? [note] : []), body].join('\n\n').concat('\n')

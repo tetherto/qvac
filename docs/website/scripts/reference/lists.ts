@@ -9,10 +9,10 @@ export interface Catalogue {
   constants: { name: string; value: string; description?: string }[]
 }
 
-/** The adapter groups a constant by a value of its own, or else by its file. */
-const isGrouped = (symbol: SurfaceSymbol): boolean => {
+/** The adapter groups a constant by a value of its own, or else by its file. One that has the values of several groups is a list of them. */
+const isGrouped = (symbol: SurfaceSymbol, all: ReadonlySet<string>): boolean => {
   const values: Literal[] = symbol.type?.kind === 'object' ? symbol.type.fields.flatMap(({ type }) => (type.kind === 'literal' ? [type.value] : [])) : []
-  return symbol.group !== undefined && values.includes(symbol.group)
+  return symbol.group !== undefined && values.includes(symbol.group) && new Set(values.filter((value) => typeof value === 'string' && all.has(value))).size === 1
 }
 
 /** A value in a line, short enough to read in a list. */
@@ -46,12 +46,13 @@ function valueOf(type: TypeNode | undefined, depth = 0): string {
 
 export function catalogueOf(surface: Surface): Catalogue {
   const constants = surface.symbols.filter((symbol) => symbol.exported && symbol.kind === 'const')
+  const all = new Set(constants.flatMap(({ group }) => (group === undefined ? [] : [group])))
   const groups = new Map<string, string[]>()
-  for (const symbol of constants.filter(isGrouped)) groups.set(symbol.group as string, [...(groups.get(symbol.group as string) ?? []), symbol.name])
+  for (const symbol of constants.filter((symbol) => isGrouped(symbol, all))) groups.set(symbol.group as string, [...(groups.get(symbol.group as string) ?? []), symbol.name])
   return {
     groups: [...groups].map(([name, names]) => ({ name, names: names.sort() })).sort((a, b) => (a.name < b.name ? -1 : 1)),
     constants: constants
-      .filter((symbol) => !isGrouped(symbol))
+      .filter((symbol) => !isGrouped(symbol, all))
       .map((symbol) => ({ name: shown(symbol.name), value: valueOf(symbol.type), ...(textOf(symbol.description) && { description: textOf(symbol.description) }) })),
   }
 }

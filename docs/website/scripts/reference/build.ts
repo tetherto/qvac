@@ -68,6 +68,8 @@ export interface Reference {
   pages: PageDoc[]
   types: TypeList[]
   errors: TypeList[]
+  /** The types that have a card, in each language. */
+  typeCards: Map<string, { name: string; slug: string; description?: string }[]>
   catalogue: Catalogue
   /** The Markdown files, by their path inside the reference, without the extension. */
   cards: Map<string, string>
@@ -100,6 +102,8 @@ export function buildReference(input: Input): Reference {
 
   const places = new Map<string, Places>()
   const listed = new Map<string, Set<string>>()
+  /** The address of each type of the list, which has a card of its own. */
+  const typeCards = new Map<string, Map<string, string>>()
   for (const side of sides) {
     const own = new Map<string, string>()
     for (const unit of units) for (const symbol of unit.sides.get(side.client)?.functions ?? []) own.set(symbol.id, hrefOf(unit.slug, side.client))
@@ -117,6 +121,8 @@ export function buildReference(input: Input): Reference {
     const objects = new Map(units.flatMap((unit) => (unit.sides.get(side.client)?.object ? [[unit.sides.get(side.client)?.object?.id as string, unit.slug] as const] : [])))
     const shared = new Map<string, string>()
     const inList = new Set<string>()
+    const ownCards = new Map<string, string>()
+    const slugs = new Set<string>()
     for (const symbol of side.surface.symbols.filter(isType)) {
       const many = (uses.get(symbol.id) ?? 0) >= input.limits.shared
       const object = objects.get(symbol.id)
@@ -124,10 +130,16 @@ export function buildReference(input: Input): Reference {
         if (many) shared.set(symbol.id, hrefOf(object, side.client))
       } else if (many || (symbol.exported && !reached.has(symbol.id))) {
         inList.add(symbol.id)
-        if (many) shared.set(symbol.id, hrefOf(TYPES, side.client))
+        const name = kebab(shown(symbol.name))
+        let slug = `${TYPES}/${name}`
+        for (let at = 2; slugs.has(slug); at++) slug = `${TYPES}/${name}-${at}`
+        slugs.add(slug)
+        ownCards.set(symbol.id, slug)
+        if (many) shared.set(symbol.id, hrefOf(slug, side.client))
       }
     }
     listed.set(side.client, inList)
+    typeCards.set(side.client, ownCards)
     const functions = new Map<string, { key: string; href: string }>()
     for (const symbol of side.surface.symbols) if (symbol.kind === 'fn' && own.has(symbol.id) && symbol.signatures) functions.set(symbol.name, { key: functionKey(symbol.signatures), href: own.get(symbol.id) as string })
     places.set(side.client, { language: language(side.client), index: side.index, shared, cards: own, functions })
@@ -346,6 +358,17 @@ export function buildReference(input: Input): Reference {
     const own = listed.get(side.client) as Set<string>
     return typeList(side, side.surface.symbols.filter(({ id }) => own.has(id)), own)
   })
+  for (const side of sides) {
+    const own = typeCards.get(side.client) as Map<string, string>
+    const place = places.get(side.client) as Places
+    const shared = new Map([...place.shared, ...[...own].map(([id, slug]) => [id, hrefOf(slug, side.client)] as const)])
+    for (const [id, slug] of own) {
+      const symbol = side.index.get(id) as SurfaceSymbol
+      const declarer = new Declarer({ ...place, shared })
+      const entry = declarer.entry(side.client, [], { object: declarer.subject(symbol) })
+      put(slug, side.client, card(entry, language(side.client), head(shown(symbol.name), side.client, symbol.exported ? [symbol] : [])))
+    }
+  }
   const errors = sides.map((side) => {
     const own = side.surface.symbols.filter((symbol) => symbol.exported && isError(symbol, side.index))
     return typeList(side, own, new Set(own.map(({ id }) => id)))
@@ -391,6 +414,11 @@ export function buildReference(input: Input): Reference {
     pages,
     types: types.filter((list) => list.types.length > 0),
     errors: errors.filter((list) => list.types.length > 0),
+    typeCards: new Map(sides.map((side) => [side.client, byName([...(typeCards.get(side.client) as Map<string, string>)].map(([id, slug]) => {
+      const symbol = side.index.get(id) as SurfaceSymbol
+      const description = firstSentence(textOf(symbol.description))
+      return { name: shown(symbol.name), slug, ...(description && { description }) }
+    }))])),
     catalogue: catalogueOf(main.surface),
     cards,
     report,

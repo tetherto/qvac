@@ -44,7 +44,7 @@ A page of a function SHALL show the languages that have it, and only them, with 
 
 ### Requirement: The reference lists and groups what has no page
 
-The reference SHALL have an index with every function and object, each one with its link, one sentence and its languages. It SHALL have the pages `models`, `constants`, `types` and `errors` when the package has them. `models` MUST group the constants of the models by type of model. `types` MUST hold only the types that many symbols share, or that none uses.
+The reference SHALL have an index with every function and object, each one with its link, one sentence and its languages. It SHALL have the pages `models`, `constants`, `types` and `errors` when the package has them. `models` MUST group the constants of the models by type of model. `types` MUST hold only the types that many symbols share, or that none uses. For agents, each type of that list MUST have a card of its own, and the list MUST have only their links.
 
 #### Scenario: A reader looks for a function
 
@@ -64,6 +64,11 @@ The reference SHALL publish one Markdown file for each function or object and la
 
 - **WHEN** an agent reads the card of a function that was not split
 - **THEN** it can call the function without another file, except for a shared type
+
+#### Scenario: An agent needs a shared type
+
+- **WHEN** an agent follows the link of a card to a shared type
+- **THEN** it opens a file with that type, and not one with all of them
 
 #### Scenario: The list of the languages
 

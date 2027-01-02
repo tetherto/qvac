@@ -43,7 +43,8 @@ function pageLinks(reference: Reference): (link: Link) => ViewLink {
   return ({ name, href, description }) => {
     const parts = href.slice(reference.base.length + 1).replace(/\.md$/, '').split('/')
     const language = reference.clients.length > 1 && slugs.has(parts.at(-1) ?? '') ? parts.pop() : undefined
-    const slug = parts.join('/')
+    // A page has all the types, and each card has one.
+    const slug = parts[0] === TYPES ? TYPES : parts.join('/')
     const method = methods.get(slug)
     const anchor = (own: string) => `#${language ? `${language}-` : ''}${own}`
     const own = method ? `${reference.base}/${method.page.slug}${anchor(method.call)}` : `${pages.get(slug) ?? `${reference.base}/${slug}`}${slug === TYPES ? anchor(name) : ''}`
