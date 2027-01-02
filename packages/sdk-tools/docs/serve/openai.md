@@ -351,6 +351,8 @@ and the chat template decides how much earlier reasoning stays in the cache.
 | 400  | `unsupported_streaming`   | Multi-prompt input combined with `"stream": true`                              |
 | 400  | `invalid_model_type`      | Alias is not a `chat` model                                                    |
 | 400  | `context_length_exceeded` | SDK reports that the request exceeds the model's effective context capacity    |
+| 400  | `image_too_large`         | An image in the request is over the model's `imageMaxMegapixels` limit         |
+| 400  | `invalid_image`           | An image in the request is corrupt or could not be decoded                     |
 | 404  | `model_not_found`         | Unknown alias                                                                  |
 | 503  | `model_not_loaded`        | Model not loaded and lazy loading is disabled (`serve.load.lazy: false`)       |
 | 503  | `model_load_failed`       | Lazy load (cold start) of the model failed                                     |
