@@ -21,7 +21,7 @@ const ROOT = path.resolve(WEBSITE, '../..')
 const READER = ['docs/website/scripts/surface/', 'docs/website/scripts/build-surface.ts', 'docs/website/package.json', '.github/workflows/docs-surface.yml']
 
 /** A change in one of these can change every reference, and no surface. */
-const GENERATOR = ['docs/website/scripts/reference/', 'docs/website/scripts/build-reference.ts', 'docs/website/src/components/reference/', 'docs/website/contract/page-types/']
+const GENERATOR = ['docs/website/scripts/reference/', 'docs/website/scripts/parts/', 'docs/website/scripts/build-reference.ts', 'docs/website/src/components/reference/', 'docs/website/contract/page-types/']
 
 export interface Row {
   /** The arguments of the command: `--package` and `--entry`. */

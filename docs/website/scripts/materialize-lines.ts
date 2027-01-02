@@ -28,6 +28,8 @@
  * A line whose pages follow the docs contract has its API reference generated
  * from its public surface (`scripts/reference/line.ts`). `--surfaces <folder>`
  * says where the surfaces are; by default, where `npm run docs:surface` writes.
+ * The tags of a page that take facts from the surface are replaced too
+ * (`scripts/parts/line.ts`).
  *
  * `--override <software>@<line>=<value>` substitutes one declared line:
  * `<value>` is either a commit or a directory holding a checkout of the
@@ -45,6 +47,7 @@ import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
 import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
 import { dropCurrencyMarkers, retargetReleaseNotes } from './lib/line-titles'
+import { partsFor } from './parts/line'
 import { referenceFor, type ReferenceOptions } from './reference/line'
 
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
@@ -172,8 +175,12 @@ export async function materializeLines(options: MaterializeOptions = {}): Promis
     )
     await transpileExamples(snapshot)
     await publishPageTree(line, snapshot, websiteRoot)
-    const reference = referenceFor(line, { snapshot, websiteRoot, pages: path.join(websiteRoot, 'content', 'docs', line.slug, line.folder) }, options)
+    const target = { snapshot, websiteRoot, pages: path.join(websiteRoot, 'content', 'docs', line.slug, line.folder) }
+    const reference = referenceFor(line, target, options)
     if (reference) log(reference)
+    // After the reference, because a part links to its pages.
+    const parts = partsFor(line, target, options)
+    if (parts) log(parts)
     log(`materialized ${line.slug} ${line.folder} from ${describe(line.source)}`)
   }
 
