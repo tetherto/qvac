@@ -7,6 +7,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
+import { UNBUILT } from '../../src/lib/remark-line-links'
 import type { VersionsFile } from '../../src/lib/versions-file'
 import { DATA, writeReference } from './files'
 import { modelsOf, type ReferenceModel } from './interfaces'
@@ -50,6 +51,7 @@ function pageTypes(dir: string): Set<string> {
 function placeholder(pages: string, { interface: folder, title, sidebarTitle, icon }: ReferenceModel, pageType: string, command: string): void {
   const dir = path.join(pages, folder)
   mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, UNBUILT), '')
   writeFileSync(
     path.join(dir, 'index.mdx'),
     `---\ntitle: ${JSON.stringify(title)}\nsidebarTitle: ${JSON.stringify(sidebarTitle)}\nicon: ${JSON.stringify(icon)}\ndescription: "Not built in this preview."\npageType: ${JSON.stringify(pageType)}\n---\n\nThis preview has no ${title}, because the public surface of the package was not built. To build it:\n\n\`\`\`bash\n${command}\n\`\`\`\n`,

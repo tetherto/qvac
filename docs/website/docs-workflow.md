@@ -123,9 +123,9 @@ languages that it has. After it, `npm run dev` shows the reference at
 lists what has no description, what has no equal in the other languages, and the
 files that are over the limit of size. None of them stops the command.
 
-The checks of a pull request build the preview with no surface, so the build does
-not check the links to `/<collection>/preview/<interface>/`. The workflow
-`docs-surface.yml` builds the website with the references, and checks them.
+The checks of a pull request build the preview with no surface. Each link to a
+generated page then leads to the page that says how to build it. The workflow
+`docs-surface.yml` builds the website with the references, and checks the links.
 
 ### Previewing the development line
 

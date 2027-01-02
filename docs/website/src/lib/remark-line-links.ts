@@ -88,6 +88,17 @@ export function resolveLink(url: string, line: Line): string {
   return `${prefix}/${line.segment}${rest}${suffix}`
 }
 
+/** In the folder of a reference that a preview has no surface for: none of its pages is there. */
+export const UNBUILT = '.unbuilt'
+
+/** A link to a page of a reference that was not built, at the page that says how to build it. */
+export function resolveUnbuilt(url: string, line: Line, content: string): string {
+  const prefix = `/${line.collection}/${line.segment}/`
+  if (!url.startsWith(prefix)) return url
+  const folder = `${prefix}${url.slice(prefix.length).split(/[/#?]/)[0]}`
+  return existsSync(path.join(content, folder, UNBUILT)) ? `${folder}/` : url
+}
+
 /** Splits `/a/b#c?d` into its path and everything the path ends at. */
 function splitSuffix(url: string): [string, string] {
   const at = url.search(/[#?]/)
@@ -154,9 +165,11 @@ export default function remarkLineLinks() {
     const { path: filePath } = file
     if (!filePath) return
     const line = lineOfFile(filePath)
+    const content = contentOf(filePath)
     walk(tree, (url) => {
       const now = resolveFormer(url, filePath)
-      return resolveOther(line ? resolveLink(now, line) : now, filePath)
+      const own = line ? resolveLink(now, line) : now
+      return resolveOther(line && content ? resolveUnbuilt(own, line, content) : own, filePath)
     })
   }
 }
