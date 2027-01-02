@@ -6,7 +6,6 @@ import {
   parameterTypes,
   type ParserResult
 } from '@/utils/tools/shared'
-import { parseHermesFormat } from '@/utils/tools/parsers/hermes'
 import { readStructured } from '@/utils/tools/repair'
 
 const OPEN_TAG = '<tool_call>'
@@ -170,20 +169,8 @@ export function parseGlmFormat(text: string, tools: Tool[]): ParserResult {
 
   for (const frame of frames) {
     if (!frame.body.trim()) continue
-    if (frame.body.trimStart().startsWith('{')) {
-      // A JSON frame among key/value ones is a Hermes call.
-      const hermes = parseHermesFormat(frame.raw, tools)
-      toolCalls.push(...hermes.toolCalls)
-      errors.push(...hermes.errors)
-      if (!hermes.matched) {
-        errors.push({
-          code: 'PARSE_ERROR',
-          message: 'GLM tool call holds invalid JSON',
-          raw: frame.raw
-        })
-      }
-      continue
-    }
+    // JSON frames were read before: one left here is inside a value.
+    if (frame.body.trimStart().startsWith('{')) continue
     if (!frame.complete) {
       errors.push({
         code: 'PARSE_ERROR',

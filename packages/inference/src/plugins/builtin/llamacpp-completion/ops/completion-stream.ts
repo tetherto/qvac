@@ -34,6 +34,7 @@ import type { DisposableScope } from '@/runtime/disposable-scope'
 import { detectToolDialect, prependToolsToHistory } from '@/utils/tool-integration'
 import { resolveDeferredTools, toWireTool } from '@/utils/tools/defer'
 import { parseToolCalls } from '@/utils/tools/index'
+import { callableTools } from '@/utils/tools/tool-choice'
 import {
   toNativeGenerationParams,
   type NativeGenerationParams
@@ -354,7 +355,11 @@ async function* processModelResponse(
   const modelExecutionMs = nowMs() - modelStart
 
   if (tools && tools.length > 0) {
-    const { toolCalls } = parseToolCalls(accumulatedText, tools, dialect)
+    const { toolCalls } = parseToolCalls(
+      accumulatedText,
+      callableTools(tools, generationParams?.tool_choice),
+      dialect
+    )
     toolCallsResult = toolCalls
   }
 

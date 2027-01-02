@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { toolSchema, toolSearchOptionsSchema } from '@/schemas/tools'
 import { TOOL_SEARCH_NAME } from '@/utils/tools/defer'
+import { namedToolChoice } from '@/utils/tools/tool-choice'
 import { completionEventSchema } from '@/schemas/completion-event'
 import { REASONING_BUDGET_MAX } from '@/schemas/llamacpp-config'
 import { trackedRequestSchema } from '@/schemas/request-base'
@@ -178,8 +179,6 @@ export function refineContinueFinalMessage(
   }
 }
 
-const TOOL_CHOICE_MODES = new Set(['auto', 'none', 'required'])
-
 type ToolChoiceTool = { type: 'function'; name: string; deferLoading?: boolean | undefined }
 
 export function refineToolChoiceMatchesTools(
@@ -190,7 +189,7 @@ export function refineToolChoiceMatchesTools(
   ctx: z.RefinementCtx
 ): void {
   const toolChoice = data.generationParams?.toolChoice
-  if (toolChoice === undefined || TOOL_CHOICE_MODES.has(toolChoice)) {
+  if (namedToolChoice(toolChoice) === undefined) {
     if (toolChoice === 'required' && !(data.tools && data.tools.length > 0)) {
       ctx.addIssue({
         code: 'custom',

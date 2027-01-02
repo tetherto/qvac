@@ -1,4 +1,6 @@
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
+import { callStringsStart, findPayloadEnd } from '@/utils/tools/frame-scan'
+import { createTextCallReader } from '@/utils/tools/text-calls'
 import { acceptToolCall, type ParserResult } from '@/utils/tools/shared'
 
 // Pythonic `[name(k=v), ...]` arrays. LFM 2.x is auto-routed; Llama-style
@@ -9,24 +11,52 @@ const PYTHONIC_LFM_OPEN = '<|tool_call_start|>'
 const PYTHONIC_LFM_CLOSE = '<|tool_call_end|>'
 const PYTHONIC_LLAMA_OPEN = '<|start_header_id|>tool_call<|end_header_id|>'
 const PYTHONIC_LLAMA_CLOSE = '<|eot_id|>'
+const PYTHONIC_OPEN = /<\|tool_call_start\|>|<\|start_header_id\|>tool_call<\|end_header_id\|>/g
 
-function locatePythonicCallList(text: string): string | null {
-  const lfmStart = text.indexOf(PYTHONIC_LFM_OPEN)
-  if (lfmStart !== -1) {
-    const after = text.slice(lfmStart + PYTHONIC_LFM_OPEN.length)
-    const end = after.indexOf(PYTHONIC_LFM_CLOSE)
-    return end === -1 ? after : after.slice(0, end)
+// Identifier+`(` requirement rejects JSON arrays and plain bracketed lists.
+export const BARE_LIST = /\[\s*[A-Za-z_]\w*\s*\(/
+
+function locatePythonicCallList(text: string, tools: Tool[]): string | null {
+  // Prose may name the opener before the call.
+  let first = 0
+  let strings = 0
+  for (const m of text.matchAll(PYTHONIC_OPEN)) {
+    const close = m[0] === PYTHONIC_LFM_OPEN ? PYTHONIC_LFM_CLOSE : PYTHONIC_LLAMA_CLOSE
+    const at = callStringsStart(text, m.index + m[0].length, close, tools)
+    if (at < 0) continue
+    first = m.index
+    strings = at
+    break
+  }
+  const lfmStart = text.indexOf(PYTHONIC_LFM_OPEN, first)
+  const llamaStart = text.indexOf(PYTHONIC_LLAMA_OPEN, first)
+  const opener =
+    lfmStart === -1 || llamaStart === -1
+      ? Math.max(lfmStart, llamaStart)
+      : Math.min(lfmStart, llamaStart)
+  // An opener in a string of a list written without one is part of that list.
+  const before = createTextCallReader(tools, true)
+  before.read(text.slice(0, Math.max(0, opener)))
+  if (before.hidesMarkup && text[before.start] === '[') return text.slice(before.start)
+
+  // The first opener is the call; the other may be text in its strings.
+  if (lfmStart !== -1 && (llamaStart === -1 || lfmStart < llamaStart)) {
+    const from = lfmStart + PYTHONIC_LFM_OPEN.length
+    return text.slice(
+      from,
+      findPayloadEnd(text, Math.max(from, strings), [PYTHONIC_LFM_CLOSE], 'python').end
+    )
   }
 
-  const llamaStart = text.indexOf(PYTHONIC_LLAMA_OPEN)
   if (llamaStart !== -1) {
-    const after = text.slice(llamaStart + PYTHONIC_LLAMA_OPEN.length)
-    const end = after.indexOf(PYTHONIC_LLAMA_CLOSE)
-    return end === -1 ? after : after.slice(0, end)
+    const from = llamaStart + PYTHONIC_LLAMA_OPEN.length
+    return text.slice(
+      from,
+      findPayloadEnd(text, Math.max(from, strings), [PYTHONIC_LLAMA_CLOSE], 'python').end
+    )
   }
 
-  // Identifier+`(` requirement rejects JSON arrays and plain bracketed lists.
-  const bareMatch = /\[\s*[A-Za-z_]\w*\s*\(/.exec(text)
+  const bareMatch = BARE_LIST.exec(text)
   if (bareMatch) return text.slice(bareMatch.index)
 
   return null
@@ -236,7 +266,7 @@ export function parsePythonicFormat(text: string, tools: Tool[]): ParserResult {
   const toolCalls: ToolCall[] = []
   const errors: ToolCallError[] = []
 
-  const slice = locatePythonicCallList(text)
+  const slice = locatePythonicCallList(text, tools)
   if (slice === null) {
     return { matched: false, toolCalls, errors }
   }

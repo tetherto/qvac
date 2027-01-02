@@ -54,6 +54,7 @@ import { stoppedByLength } from '@/plugins/builtin/llamacpp-completion/ops/compl
 import { isMobile } from '@/runtime/state'
 import { stripMultiGpuKeys } from '@/utils/multi-gpu-mobile'
 import { resolveDeferredTools, toWireTool } from '@/utils/tools/defer'
+import { callableTools } from '@/utils/tools/tool-choice'
 
 function createLlmModel(
   modelId: string,
@@ -188,11 +189,13 @@ export const llmPlugin = definePlugin({
         const toolsActive = (modelCfg as { tools?: boolean }).tools === true
         // Parse against what each prompt renders: with deferred tools that
         // includes whatever an earlier `tool_search` loaded.
-        const toolsByPosition = request.prompts.map(
-          (prompt) =>
+        const toolsByPosition = request.prompts.map((prompt) =>
+          callableTools(
             resolveDeferredTools(prompt.tools, prompt.history, prompt.toolSearch)?.toolsToRender ??
-            prompt.tools?.map(toWireTool) ??
-            []
+              prompt.tools?.map(toWireTool) ??
+              [],
+            prompt.generationParams?.toolChoice
+          )
         )
         const toolsById = new Map<string, Tool[]>()
         const normalizers = new Map<string, ReturnType<typeof createCompletionNormalizer>>()
@@ -381,9 +384,16 @@ export const llmPlugin = definePlugin({
         // stripping is needed even on plain completions.
         const dialect = request.toolDialect ?? detectToolDialect(request.modelId)
 
+        // Deferred tools add the built-in `tool_search`, which the request does not hold.
+        const tools = request.tools ?? []
+        const rendered =
+          resolveDeferredTools(request.tools, request.history, request.toolSearch)?.toolsToRender ??
+          []
+        const builtIn = rendered.filter((tool) => !tools.some((own) => own.name === tool.name))
+
         const normalizer = createCompletionNormalizer({
           capabilities,
-          tools: request.tools ?? [],
+          tools: callableTools([...tools, ...builtIn], request.generationParams?.toolChoice),
           captureThinking: request.captureThinking ?? false,
           emitRawDeltas: request.emitRawDeltas ?? false,
           toolDialect: dialect

@@ -9,19 +9,30 @@ import type {
   ToolCall
 } from '@/schemas/index'
 import { parseToolCalls } from '@/utils/tools/index'
-import { parsesToolCallsEnvelope } from '@/utils/tools/parser'
+import { parsesToolCallsEnvelope, ranPastItsEnd } from '@/utils/tools/parser'
 import {
   BARE_FUNCTION_CLOSE,
   BARE_FUNCTION_OPEN,
   bareFunctionBodyStart,
   bareFunctionNameLength
 } from '@/utils/tools/parsers/qwen35'
+import { GEMMA4_NAMED_CALL } from '@/utils/tools/parsers/gemma4native'
+import { opensJsonPayload } from '@/utils/tools/parsers/hermes'
+import { createTextCallReader } from '@/utils/tools/text-calls'
 import {
   INKLING_END,
   INKLING_HEADER,
   INKLING_THINKING,
   INKLING_TOOL_JSON
 } from '@/utils/tools/parsers/inkling'
+import {
+  callStringsStart,
+  createStringScanner,
+  GEMMA_QUOTE,
+  HEADER_END,
+  type StringScanner,
+  type StringStyle
+} from '@/utils/tools/frame-scan'
 import { createHeldToolCalls } from '@/utils/held-tool-calls'
 import {
   CALL_FIRST_KEYS,
@@ -54,6 +65,15 @@ type FrameSpec = {
   // Values written unescaped, markup and all: a close inside one is text. A
   // value opens only right after `after`, so a stray value tag is text.
   skipValues?: { open: string; close: string; after: string }
+  // The payload is quoted strings and structure: markup inside a string is part
+  // of the argument. `json` when only a payload that opens as JSON is.
+  strings?: StringStyle | 'json'
+  // Markers that end a frame which lost its close tag: they belong to what follows.
+  reopens?: readonly string[]
+  // Markers that end the text after an opener that prose only names.
+  mentionEnds?: readonly string[]
+  // Opens at a recipient that prose may mention: a call only when a header follows.
+  recipient?: true
 }
 
 const BARE_FUNCTION_FRAME: FrameSpec = {
@@ -124,7 +144,34 @@ const DSML_INVOKE_FRAMES: readonly FrameSpec[] = DSML_GAPS.flatMap((gap) =>
 const TOOL_CALL_FRAME: FrameSpec = {
   open: '<tool_call>',
   close: '</tool_call>',
-  skipValues: { open: '<arg_value>', close: '</arg_value>', after: '</arg_key>' }
+  skipValues: { open: '<arg_value>', close: '</arg_value>', after: '</arg_key>' },
+  reopens: ['<tool_call>'],
+  strings: 'json'
+}
+
+// Tags in a `<tool_call>` frame whose values are not quoted.
+const VALUE_TAGS = ['<function=', '<arg_key>'] as const
+
+// What follows `<function=NAME>` in a call, and not in prose about the format.
+const XML_BODIES = ['<parameter', '</function>', '{'] as const
+
+const HARMONY_REOPENS = ['<|end|>', '<|start|>'] as const
+
+// What follows the name after `to=functions.` in a call.
+const RECIPIENT_TOKENS = [
+  '<|channel|>commentary',
+  '<|channel|>analysis',
+  '<|constrain|>',
+  '<|message|>{'
+]
+
+// Whether the text after `to=functions.` is a call's header; undefined while that
+// is not known.
+function opensRecipient(text: string) {
+  const token = text.replace(/^[\w.-]*\s*/, '')
+  if (RECIPIENT_TOKENS.some((t) => token.startsWith(t))) return true
+  const partial = text.length < MAX_CALL_HEAD && RECIPIENT_TOKENS.some((t) => t.startsWith(token))
+  return partial ? undefined : false
 }
 
 const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
@@ -138,15 +185,44 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   },
   pythonic: {
     toolFrames: [
-      { open: '<|tool_call_start|>', close: '<|tool_call_end|>' },
+      {
+        open: '<|tool_call_start|>',
+        close: '<|tool_call_end|>',
+        mentionEnds: ['<|tool_call_start|>'],
+        strings: 'python'
+      },
       {
         open: '<|start_header_id|>tool_call<|end_header_id|>',
-        close: '<|eot_id|>'
+        close: '<|eot_id|>',
+        mentionEnds: ['<|start_header_id|>tool_call<|end_header_id|>'],
+        strings: 'python'
       }
     ]
   },
   harmony: {
-    toolFrames: [{ open: '<|channel|>commentary to=functions.', close: '<|call|>' }],
+    toolFrames: [
+      {
+        open: '<|channel|>commentary to=functions.',
+        close: '<|call|>',
+        reopens: HARMONY_REOPENS,
+        strings: 'quoted'
+      },
+      // The recipient may come in the role, before the channel.
+      {
+        open: ' to=functions.',
+        close: '<|call|>',
+        reopens: HARMONY_REOPENS,
+        strings: 'quoted',
+        recipient: true
+      },
+      {
+        open: 'to=functions.',
+        close: '<|call|>',
+        reopens: HARMONY_REOPENS,
+        strings: 'quoted',
+        recipient: true
+      }
+    ],
     thinkingFrames: [{ open: '<|channel|>analysis<|message|>', close: '<|end|>' }],
     contentFrames: [
       { open: '<|channel|>final<|message|>', close: '<|return|>' },
@@ -166,11 +242,16 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
   },
   qwen35: {
     // Same <tool_call>…</tool_call> framing as hermes; inner content is XML.
-    toolFrames: [{ open: '<tool_call>', close: '</tool_call>' }, BARE_FUNCTION_FRAME],
+    toolFrames: [
+      { open: '<tool_call>', close: '</tool_call>', reopens: ['<tool_call>'], strings: 'json' },
+      BARE_FUNCTION_FRAME
+    ],
     callEndsTurn: true
   },
   gemma4: {
-    toolFrames: [{ open: '<|tool_call>', close: '<tool_call|>' }],
+    toolFrames: [
+      { open: '<|tool_call>', close: '<tool_call|>', reopens: ['<|tool_call>'], strings: 'gemma' }
+    ],
     thinkingFrames: [{ open: '<|channel>thought', close: '<channel|>' }],
     callEndsTurn: true
   },
@@ -187,7 +268,14 @@ const DIALECT_SPECS: Record<Dialect, DialectSpec> = {
     bareJsonCalls: true
   },
   inkling: {
-    toolFrames: [{ open: INKLING_TOOL_JSON, close: INKLING_END }],
+    toolFrames: [
+      {
+        open: INKLING_TOOL_JSON,
+        close: INKLING_END,
+        mentionEnds: [INKLING_HEADER, INKLING_TOOL_JSON],
+        strings: 'quoted'
+      }
+    ],
     thinkingFrames: [{ open: INKLING_THINKING, close: INKLING_END, endsBefore: INKLING_HEADER }],
     contentFrames: [
       { open: '<|content_text|>', close: INKLING_END, endsBefore: INKLING_HEADER },
@@ -209,6 +297,10 @@ const THINK_CLOSE = '</think>'
 const BUILTIN_THINKING: FrameSpec = { open: THINK_OPEN, close: THINK_CLOSE }
 
 type FrameKind = 'tool' | 'thinking' | 'content'
+
+function withoutLeadingThinking(payload: string) {
+  return payload.replace(/^(?:\s*<think>[\s\S]*?<\/think>)+/, '')
+}
 
 export type CompletionNormalizer = ReturnType<typeof createCompletionNormalizer>
 
@@ -290,6 +382,7 @@ function isDeclaredJsonCall(raw: string, tools: readonly Tool[], envelopes: bool
 
 // Longer than any tool name or call key: an unfinished one this long is text.
 const MAX_CALL_HEAD = 256
+const MAX_MENTION_TAIL = 16
 const STRING_BODY = '(?:[^"\\\\]|\\\\.)*'
 const FIRST_KEY = new RegExp(`^\\{\\s*"(${STRING_BODY})"\\s*:\\s*`)
 // A partial string may end on the backslash of an escape still arriving.
@@ -456,7 +549,21 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   let toolFramePrefixLen = 0
   let activeToolFrame: FrameSpec | null = null
   let bareBodySeen = false
-
+  // Reads the strings of the open frame's payload as it arrives. Undefined until
+  // the payload starts, null when it has none to read.
+  let payloadStrings: StringScanner | null | undefined
+  // Where the payload starts in the buffer, past any reasoning before it.
+  let payloadFrom = 0
+  let payloadThinking = false
+  // The end of the text after an opener that is only named, spaces collapsed.
+  let mentionTail = ''
+  // Reads a `<tool_call>` payload that is not JSON until a tag shows it is a call:
+  // the text may only mention the opener.
+  let mentionedOpener: ReturnType<typeof createTextCallReader> | null = null
+  // The open frame holds GLM key/value pairs.
+  let frameHasPairs = false
+  // A frame given up on for its size: the rest may be its strings, so it is text.
+  let restIsText = false
   // Only calls at the end of the turn are made: frames followed by more prose
   // were examples. Closed frames separated only by whitespace or protocol
   // tokens wait here together; visible text demotes them all, the turn end
@@ -537,6 +644,9 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     config.captureThinking && config.capabilities.thinkingFraming === 'thinkTags'
 
   const dialect: Dialect = config.toolDialect ?? 'hermes'
+  // The calls written in the content without a frame: markup in their strings is text.
+  const textCalls = createTextCallReader(config.tools, dialect === 'pythonic')
+  const thinkingCalls = createTextCallReader(config.tools, dialect === 'pythonic')
   const dialectSpec = DIALECT_SPECS[dialect]
 
   const toolFrames: readonly FrameSpec[] = useToolFraming ? dialectSpec.toolFrames : []
@@ -826,14 +936,14 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     events.push({ type: 'toolCall', seq: nextSeq(), call })
   }
 
-  // Length of the longest suffix of `buf` that is also a prefix of any marker.
+  // Length of the longest suffix of `buf` that is an unfinished marker.
   function trailingPartialMarkerLen(buf: string, markers: readonly string[]) {
     if (markers.length === 0 || buf.length === 0) return 0
     const maxLen = Math.min(buf.length, markers.reduce((m, s) => Math.max(m, s.length), 0) - 1)
     for (let len = maxLen; len > 0; len--) {
       const suffix = buf.slice(buf.length - len)
       for (const m of markers) {
-        if (m.startsWith(suffix)) return len
+        if (m.length > len && m.startsWith(suffix)) return len
       }
     }
     return 0
@@ -857,6 +967,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     activeToolFrame = spec
     toolFrameOpenedInThinking = fromThinking
     bareBodySeen = false
+    payloadStrings = undefined
+    payloadFrom = 0
+    payloadThinking = false
+    mentionTail = ''
+    mentionedOpener = null
+    frameHasPairs = false
     state = 'toolFraming'
   }
 
@@ -901,9 +1017,22 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
 
     const { toolCalls, errors } = parseToolCalls(raw, config.tools, dialect)
+    if (frame.strings === 'json' && payloadStrings && !openedInThinking) {
+      restIsText = ranPastItsEnd(inner, toolCalls, errors)
+    }
 
     if (openedInThinking) {
-      if (toolCalls.length === 0) return returnToThinking(events, raw)
+      if (toolCalls.length === 0) {
+        // A stray quote after an opener the reasoning only mentioned hid the end
+        // of the block: what follows it is the answer, shown but never run.
+        const blockEnd = closed ? -1 : raw.indexOf(BUILTIN_THINKING.close)
+        if (blockEnd < 0) return returnToThinking(events, raw)
+        trimThinkingStart = false
+        emitThinking(events, raw.slice(0, blockEnd))
+        closeThinkingBlock(events)
+        bareJsonPossible = false
+        return emitContent(events, raw.slice(blockEnd + BUILTIN_THINKING.close.length))
+      }
       if (closed) {
         heldThinkingCalls = { raw, calls: toolCalls }
         state = 'afterThinkingTool'
@@ -964,6 +1093,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return emitContent(events, raw)
     }
 
+    restIsText = !!payloadStrings
     releaseTrailingCalls(events)
     events.push({
       type: 'toolError',
@@ -1186,6 +1316,160 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     }
   }
 
+  // Buffers the reasoning before a payload, which may name any marker, and returns
+  // the text after it. Undefined while more text is needed.
+  function skipPayloadThinking(frame: FrameSpec, text: string) {
+    let buf = text
+    for (;;) {
+      if (payloadThinking) {
+        const close = buf.indexOf(THINK_CLOSE)
+        if (close < 0) {
+          const tail = trailingPartialMarkerLen(buf, [THINK_CLOSE])
+          toolCallBuffer += buf.slice(0, buf.length - tail)
+          toolFramingTail = buf.slice(buf.length - tail)
+          return undefined
+        }
+        toolCallBuffer += buf.slice(0, close + THINK_CLOSE.length)
+        buf = buf.slice(close + THINK_CLOSE.length)
+        payloadFrom = toolCallBuffer.length
+        payloadThinking = false
+      }
+      const from = payloadFrom || toolFramePrefixLen + frame.open.length
+      const start = (toolCallBuffer.slice(from) + buf).trimStart()
+      if (start.startsWith(THINK_OPEN)) {
+        payloadThinking = true
+      } else if (THINK_OPEN.startsWith(start)) {
+        // Held whole, so that a tag split between chunks is still seen.
+        toolCallBuffer += buf.slice(0, buf.length - start.length)
+        toolFramingTail = start
+        if (!start) payloadFrom = toolCallBuffer.length
+        return undefined
+      } else {
+        return buf
+      }
+    }
+  }
+
+  function namesOpener(frame: FrameSpec) {
+    return !toolFrameOpenedInThinking && frame.mentionEnds !== undefined
+  }
+
+  // Reads strings from where the first one of a call starts in the payload, and
+  // returns where that is in `buf`: a quote in the prose before it is not one.
+  function findCallStrings(frame: FrameSpec, buf: string) {
+    const start = payloadFrom || toolFramePrefixLen + frame.open.length
+    const atStart = toolCallBuffer.length - start < MAX_CALL_HEAD
+    const arrived = atStart ? toolCallBuffer.slice(start) : mentionTail
+    const at = callStringsStart(arrived + buf, 0, frame.close, atStart ? config.tools : null)
+    if (at < 0) return 0
+    payloadStrings = createStringScanner(frame.strings as StringStyle)
+    mentionedOpener = null
+    if (at < arrived.length) payloadStrings.scan(arrived, at, arrived.length, [])
+    return Math.max(0, at - arrived.length)
+  }
+
+  function readsMention(frame: FrameSpec) {
+    return frame.strings !== undefined && !frame.open.includes('to=functions.')
+  }
+
+  // `payload` is all of it that has arrived.
+  function openPayloadStrings(frame: FrameSpec, payload: string) {
+    if (!frame.strings) return null
+    // Reasoning may only name the opener, so its quotes hide nothing until a call
+    // follows. A Harmony header is one already.
+    if (toolFrameOpenedInThinking && readsMention(frame)) {
+      if (frame.strings !== 'gemma') return null
+      if (!GEMMA4_NAMED_CALL.test(frame.open + payload)) {
+        return payload.length < MAX_CALL_HEAD && !payload.includes('{') && !payload.includes('<')
+          ? undefined
+          : null
+      }
+    }
+    // Text that only names the opener, until a string of a call starts.
+    if (namesOpener(frame)) return null
+    if (frame.strings !== 'json') {
+      return createStringScanner(frame.strings, toolFrameOpenedInThinking)
+    }
+    const isJson = opensJsonPayload(payload, 0, config.tools)
+    if (isJson === undefined) return undefined
+    return isJson ? createStringScanner('quoted', toolFrameOpenedInThinking) : null
+  }
+
+  // The first marker that is not in a string of a call written in the text.
+  function findShownMarker(
+    reader: ReturnType<typeof createTextCallReader>,
+    buf: string,
+    length: number,
+    markers: readonly string[]
+  ): EarliestMatch | null {
+    let from = 0
+    for (;;) {
+      const found = findEarliestMarker(buf.slice(from), markers)
+      if (!found) break
+      const idx = from + found.idx
+      reader.read(buf.slice(from, idx))
+      if (!reader.hidesMarkup) return { idx, marker: found.marker }
+      from = idx + found.marker.length
+      reader.read(found.marker)
+    }
+    reader.read(buf.slice(from, length))
+    return null
+  }
+
+  // Whether a tag in a `<tool_call>` frame opens a call, or the text only mentions
+  // it; undefined until enough of it has arrived. Only a declared tool
+  // named right after the opener needs no body.
+  function opensValues(frame: FrameSpec, before: string, rest: string) {
+    if (rest.startsWith('<arg_key>')) {
+      if (!frame.skipValues || !/[^\s<]\s*$/.test(before)) return false
+      if (/^<arg_key>[^<]*<\/arg_key>/.test(rest)) return true
+      const partial = rest.length < MAX_CALL_HEAD && /^<arg_key>[^<]*(?:<\/?[a-z_]*)?$/.test(rest)
+      return partial ? undefined : false
+    }
+    const name = /^<function=["']?([^>\s"']+)["']?\s*>/.exec(rest)
+    const declared = name && config.tools.some((tool) => tool.name === name[1])
+    if (declared && !withoutLeadingThinking(before).trim()) return true
+    const body = name ? rest.slice(name[0].length).trimStart() : ''
+    if (XML_BODIES.some((opener) => body.startsWith(opener))) return true
+    const partial = name
+      ? XML_BODIES.some((opener) => opener.startsWith(body))
+      : /^<function=[^>]*$/.test(rest)
+    return partial && rest.length < MAX_CALL_HEAD ? undefined : false
+  }
+
+  // Whether a frame that another one follows was a call, not an opener in prose.
+  function holdsCall(frame: FrameSpec, raw: string) {
+    if (frame.strings === 'gemma') return /^\s*call:/.test(raw.slice(frame.open.length))
+    // A GLM call without arguments is only its name.
+    const body = raw.slice(toolFramePrefixLen + frame.open.length).trim()
+    return !mentionedOpener || config.tools.some((tool) => tool.name === body)
+  }
+
+  // The JSON frame that opens in `buf` before the open GLM frame closes, outside its
+  // values. `json` is undefined while its payload has not arrived.
+  function findJsonFrame(frame: FrameSpec, before: string, buf: string) {
+    const ends = [findToolFrameClose(frame, before, buf)]
+    if (toolFrameOpenedInThinking) ends.push(buf.indexOf(BUILTIN_THINKING.close))
+    const opener = { ...frame, close: frame.open }
+    for (let from = 0; ;) {
+      const found = findToolFrameClose(opener, before + buf.slice(0, from), buf.slice(from))
+      if (found < 0 || ends.some((end) => end >= 0 && from + found > end)) return null
+      const idx = from + found
+      from = idx + frame.open.length
+      const json = opensJsonPayload(buf, from, config.tools)
+      if (json !== false) return { idx, json }
+    }
+  }
+
+  // Another opener follows one that held no call: the first was prose.
+  function releaseMentionedOpener(events: CompletionEvent[]) {
+    const { raw, frame, openedInThinking } = takeToolFrame()
+    if (openedInThinking) return returnToThinking(events, raw)
+    state = 'content'
+    // An opener written twice is not prose.
+    if (raw.slice(frame?.open.length).trim()) emitContent(events, raw)
+  }
+
   // Each step consumes what it can of `buf` in the current state and returns the rest.
   function stepToolFraming(events: CompletionEvent[], buf: string) {
     if (!activeToolFrame) {
@@ -1208,12 +1492,121 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       buf = rest
     }
 
+    if (activeToolFrame.recipient && !bareBodySeen) {
+      const rest = toolCallBuffer.slice(activeToolFrame.open.length) + buf
+      const opens = opensRecipient(rest)
+      if (opens === false) return releaseBareOpener(events, rest)
+      if (opens === undefined) {
+        toolCallBuffer += buf
+        return ''
+      }
+      bareBodySeen = true
+    }
+
     const close = activeToolFrame.close
-    const hit = findToolFrameClose(activeToolFrame, toolCallBuffer, buf)
+    const ends = toolFrameOpenedInThinking ? [close, BUILTIN_THINKING.close] : [close]
+    if (payloadStrings === undefined) {
+      if (activeToolFrame.strings && !toolFrameOpenedInThinking) {
+        const rest = skipPayloadThinking(activeToolFrame, buf)
+        if (rest === undefined) {
+          if (toolCallBuffer.length > MAX_TOOL_FRAME_CHARS) abandonToolFrame(events)
+          return ''
+        }
+        buf = rest
+      }
+      const arrived = toolCallBuffer.slice(
+        payloadFrom || toolFramePrefixLen + activeToolFrame.open.length
+      )
+      payloadStrings = openPayloadStrings(activeToolFrame, arrived + buf)
+      payloadStrings?.scan(arrived, 0, arrived.length, [])
+      const mention = readsMention(activeToolFrame)
+      if (payloadStrings === null && (mention || activeToolFrame.strings === 'json')) {
+        mentionedOpener = createTextCallReader(config.tools, activeToolFrame.strings === 'python')
+        mentionedOpener.read(arrived)
+      }
+    }
+    let stringsFrom = 0
+    if (payloadStrings === null && namesOpener(activeToolFrame)) {
+      stringsFrom = findCallStrings(activeToolFrame, buf)
+    }
+    const reopens = [
+      ...(activeToolFrame.reopens ?? []),
+      ...((mentionedOpener && activeToolFrame.mentionEnds) || [])
+    ]
+    const markers = [...ends, ...reopens]
+    if (activeToolFrame.strings === 'json') markers.push(...VALUE_TAGS)
+    const partials = payloadStrings
+      ? [...markers, THINK_OPEN, THINK_CLOSE, HEADER_END]
+      : [...markers]
+    if (activeToolFrame.strings === 'gemma') partials.push(GEMMA_QUOTE)
+    const tailLen = trailingPartialMarkerLen(buf, partials)
+    const readable = buf.length - tailLen
+
+    let end: EarliestMatch | null = null
+    if (payloadStrings) {
+      const found = payloadStrings.scan(buf, stringsFrom, readable, markers)
+      end = found && { idx: found.index, marker: found.marker }
+    } else if (mentionedOpener) {
+      end = findShownMarker(mentionedOpener, buf, readable, markers)
+    } else if (frameHasPairs) {
+      const again = findJsonFrame(activeToolFrame, toolCallBuffer, buf)
+      if (again && again.json === undefined) {
+        toolCallBuffer += buf.slice(0, again.idx)
+        toolFramingTail = buf.slice(again.idx)
+        return ''
+      }
+      if (again) end = { idx: again.idx, marker: activeToolFrame.open }
+    }
+    if (end && reopens.includes(end.marker)) {
+      toolCallBuffer += buf.slice(0, end.idx)
+      if (holdsCall(activeToolFrame, toolCallBuffer)) {
+        // The call lost its close tag.
+        state = 'content'
+        flushToolBuffer(events, true)
+      } else {
+        releaseMentionedOpener(events)
+      }
+      return buf.slice(end.idx)
+    }
+    if (end && VALUE_TAGS.some((tag) => tag === end.marker)) {
+      const rest = buf.slice(end.idx)
+      const before = toolCallBuffer.slice(toolFramePrefixLen + activeToolFrame.open.length)
+      const opens = payloadStrings
+        ? true
+        : opensValues(activeToolFrame, before + buf.slice(0, end.idx), rest)
+      toolCallBuffer += buf.slice(0, end.idx)
+      toolFramingTail = ''
+      if (opens === undefined) {
+        toolFramingTail = rest
+        return ''
+      }
+      if (opens) {
+        payloadStrings = null
+        mentionedOpener = null
+        frameHasPairs = end.marker === '<arg_key>'
+        return stepToolFraming(events, rest)
+      }
+      mentionedOpener?.read(end.marker)
+      toolCallBuffer += end.marker
+      return stepToolFraming(events, rest.slice(end.marker.length))
+    }
+
+    const reads = payloadStrings || mentionedOpener
+    const hit = !reads
+      ? findToolFrameClose(activeToolFrame, toolCallBuffer, buf)
+      : end?.marker === close
+        ? end.idx
+        : -1
 
     // `</think>` before the frame closes: the reasoning only mentioned the
     // opener, so the buffered text goes back to reasoning.
-    const thinkClose = toolFrameOpenedInThinking ? buf.indexOf(BUILTIN_THINKING.close) : -1
+    const thinkClose = !toolFrameOpenedInThinking
+      ? -1
+      : !reads
+        ? buf.indexOf(BUILTIN_THINKING.close)
+        : end?.marker === BUILTIN_THINKING.close
+          ? end.idx
+          : -1
     if (thinkClose >= 0 && (hit < 0 || thinkClose < hit)) {
       const { raw } = takeToolFrame()
       trimThinkingStart = false
@@ -1229,13 +1622,12 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       return buf.slice(hit + close.length)
     }
 
-    const tailLen = trailingPartialMarkerLen(
-      buf,
-      toolFrameOpenedInThinking ? [close, BUILTIN_THINKING.close] : [close]
-    )
-    const safeLen = buf.length - tailLen
-    toolCallBuffer += buf.slice(0, safeLen)
-    toolFramingTail = buf.slice(safeLen)
+    const read = buf.slice(0, readable)
+    toolCallBuffer += read
+    if (mentionedOpener) {
+      mentionTail = (mentionTail + read).replace(/\s+/g, ' ').slice(-MAX_MENTION_TAIL)
+    }
+    toolFramingTail = buf.slice(readable)
     if (toolCallBuffer.length > MAX_TOOL_FRAME_CHARS) abandonToolFrame(events)
     return ''
   }
@@ -1297,12 +1689,31 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     const end = findFrameEnd(buf, activeThinkingFrame)
     const toolOpen = builtin ? findEarliestMarker(buf, toolOpeners) : null
     if (toolOpen && (!end || toolOpen.idx < end.idx)) {
+      thinkingCalls.read(buf.slice(0, toolOpen.idx))
+      // An opener inside a string of a call written in reasoning is its argument.
+      if (thinkingCalls.hidesMarkup) {
+        thinkingCalls.read(toolOpen.marker)
+        const past = toolOpen.idx + toolOpen.marker.length
+        emitThinking(events, buf.slice(0, past))
+        return buf.slice(past)
+      }
+      thinkingCalls.reset()
       emitThinking(events, buf.slice(0, toolOpen.idx))
       activeThinkingFrame = null
       openToolFrame(toolOpen.marker, markerToEntry.get(toolOpen.marker)!.spec, true)
       return buf.slice(toolOpen.idx + toolOpen.marker.length)
     }
     if (end) {
+      if (builtin) {
+        thinkingCalls.read(buf.slice(0, end.idx))
+        // As is a `</think>` there.
+        if (thinkingCalls.hidesMarkup) {
+          thinkingCalls.read(buf.slice(end.idx, end.resumeAt))
+          emitThinking(events, buf.slice(0, end.resumeAt))
+          return buf.slice(end.resumeAt)
+        }
+        thinkingCalls.reset()
+      }
       emitThinking(events, buf.slice(0, end.idx))
       closeThinkingBlock(events)
       return buf.slice(end.resumeAt)
@@ -1312,6 +1723,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       ...(builtin ? toolOpeners : [])
     ])
     const safeLen = buf.length - tailLen
+    if (builtin) thinkingCalls.read(buf.slice(0, safeLen))
     emitThinking(events, buf.slice(0, safeLen))
     thinkingFramingTail = buf.slice(safeLen)
     return ''
@@ -1376,15 +1788,24 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
         continue
       }
 
+      if (restIsText) {
+        emitContent(events, buf)
+        buf = ''
+        continue
+      }
+
       const hit = findEarliestMarker(buf, contentMarkers)
       if (hit) {
+        textCalls.read(buf.slice(0, hit.idx))
         emitContent(events, buf.slice(0, hit.idx))
         buf = buf.slice(hit.idx + hit.marker.length)
-        // A marker inside a string of a held bare JSON call is part of the argument.
-        if (bareJsonOpenObject?.inString) {
+        // A marker inside a string of a bare JSON call is part of the argument.
+        if (bareJsonOpenObject?.inString || textCalls.hidesMarkup) {
+          textCalls.read(hit.marker)
           emitContent(events, hit.marker)
           continue
         }
+        textCalls.reset()
         // Held text goes out before the frame, and a call frame ends a bare-JSON answer.
         const opensCall =
           hit.marker === toolHeader || markerToEntry.get(hit.marker)?.kind === 'tool'
@@ -1442,6 +1863,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
 
       const tailLen = trailingPartialMarkerLen(buf, contentMarkers)
       const safeLen = buf.length - tailLen
+      textCalls.read(buf.slice(0, safeLen))
       emitContent(events, buf.slice(0, safeLen))
       contentTail = buf.slice(safeLen)
       buf = ''

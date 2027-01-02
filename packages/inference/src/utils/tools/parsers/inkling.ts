@@ -1,6 +1,7 @@
 // Inkling tool calls: `<|message_model|>NAME<|content_invoke_tool_json|>
 // {"name":"NAME","args":{...}}<|end_message|>`, one block per call.
 import type { Tool, ToolCall, ToolCallError } from '@/schemas/index'
+import { callStringsStart, findPayloadEnd } from '@/utils/tools/frame-scan'
 import { acceptToolCall, type ParserResult } from '@/utils/tools/shared'
 import { readStructured } from '@/utils/tools/repair'
 
@@ -11,14 +12,25 @@ export const INKLING_END = '<|end_message|>'
 
 const OBJECT_TYPE: ReadonlySet<string> = new Set(['object'])
 
-// One left-to-right scan over reasoning/answer blocks and calls: a call quoted
-// in a block is text unless a message header opens it, and markup inside a
-// call's JSON stays part of the call.
+// One left-to-right scan over reasoning/answer blocks and call openers: a call
+// quoted in a block is text unless a message header opens it, and markup inside
+// a call's JSON stays part of the call.
 const BLOCK_OR_CALL_RE =
-  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|(?=<\|message_model\|>)|$)|(?:<\|message_model\|>([^<]*))?<\|content_invoke_tool_json\|>([\s\S]*?)(?=<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|$)/g
+  /<\|content_(?:thinking|text|invoke_tool_text|tool_error)\|>[\s\S]*?(?:<\|end_message\|>|(?=<\|message_model\|>)|$)|(?:<\|message_model\|>([^<]*))?(<\|content_invoke_tool_json\|>)/g
+const PAYLOAD_ENDS = [INKLING_END, INKLING_HEADER, '<|content_model_end_sampling|>']
+const NEXT_MARKER =
+  /<\|end_message\|>|<\|message_model\|>|<\|content_model_end_sampling\|>|<\|content_invoke_tool_json\|>/g
 
 function payloadError(raw: string, message: string): ToolCallError {
   return { code: 'PARSE_ERROR', message, raw }
+}
+
+// Prose that only names the opener ends at the next marker, whatever its quotes.
+function payloadEnd(text: string, from: number, tools: Tool[]) {
+  const strings = callStringsStart(text, from, INKLING_END, tools)
+  if (strings >= 0) return findPayloadEnd(text, strings, PAYLOAD_ENDS).end
+  NEXT_MARKER.lastIndex = from
+  return NEXT_MARKER.exec(text)?.index ?? text.length
 }
 
 export function parseInklingFormat(text: string, tools: Tool[]): ParserResult {
@@ -29,12 +41,16 @@ export function parseInklingFormat(text: string, tools: Tool[]): ParserResult {
     return { matched: false, toolCalls, errors }
   }
 
-  for (const m of text.matchAll(BLOCK_OR_CALL_RE)) {
+  const scan = new RegExp(BLOCK_OR_CALL_RE)
+  for (let m = scan.exec(text); m; m = scan.exec(text)) {
     if (m[2] === undefined) continue
-    const raw = m[0]
     const headerName = m[1]?.trim() ?? ''
-    const payload = m[2].trim()
-    const closed = text.startsWith(INKLING_END, m.index + raw.length)
+    const end = payloadEnd(text, scan.lastIndex, tools)
+    const raw = text.slice(m.index, end)
+    const payload = text.slice(scan.lastIndex, end).trim()
+    const closed = text.startsWith(INKLING_END, end)
+    // The marker that ended the payload may open the next block.
+    scan.lastIndex = end
 
     let parsed: unknown
     try {
