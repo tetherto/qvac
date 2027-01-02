@@ -2,6 +2,7 @@ import { Readable } from 'bare-stream'
 import fs from 'bare-fs'
 import Buffer from 'bare-buffer'
 import { needsDecoding, decodeAudioToStream } from '@/utils/audio/decoder'
+import { bufferNeedsDecoding } from '@/utils/audio/encoded-audio'
 import type { AudioInput, AudioFormat } from '@/schemas/index'
 import { AudioFileNotFoundError, InvalidAudioChunkError } from '@/errors/index'
 
@@ -18,6 +19,9 @@ export async function createAudioStream(
   switch (audioChunk.type) {
     case 'base64': {
       const audioBuffer = Buffer.from(audioChunk.value, 'base64')
+      if (bufferNeedsDecoding(audioBuffer, audioFormat)) {
+        return decodeAudioToStream(audioBuffer, audioFormat)
+      }
       return Readable.from([audioBuffer])
     }
     case 'filePath': {
