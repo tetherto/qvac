@@ -16,7 +16,7 @@ import { entriesOf, forwardsTo, missingSurfaces, readCollections, readSurfaces }
 import type { Surface } from '../scripts/surface/ir'
 import type { ReferenceView, ViewCommand } from '../src/lib/reference-view'
 import type { VersionsFile } from '../src/lib/versions-file'
-import { checkout, command, temporary } from './surface-helpers'
+import { checkout, command, edit, temporary } from './surface-helpers'
 
 let root: string
 let surfaces: string
@@ -157,6 +157,17 @@ it('a package with two interfaces has the two references', async () => {
     expect(existsSync(path.join(pages, folder, 'meta.json'))).toBe(true)
     expect(JSON.parse(readFileSync(path.join(snapshot, '.reference', folder, 'reference.json'), 'utf-8'))).toMatchObject({ base: `/kit/${folder}` })
   }
+}, 60_000)
+
+it('a command or an option that the code adds with no description is reported', async () => {
+  const changed = checkout()
+  edit(changed, 'packages/tool/src/index.ts', "program.command('debug'", "program.command('bare').option('--quiet').action(() => undefined)\nprogram.command('debug'")
+  const built = temporary()
+  const { code, stdout } = await command(changed, built, '--package', 'tool', '--entry', 'commands', '--before', surfaces)
+  expect(code).toBe(0)
+  expect(stdout).toMatch(/description.*bare/s)
+  const next = JSON.parse(readFileSync(path.join(built, 'tool/commands.json'), 'utf-8')) as Surface
+  expect(make({ surfaces: [next] }).report()).toContain('2 with no description\n    bare --quiet\n    bare')
 }, 60_000)
 
 it('no script of the reference names a program or a package of this project', () => {

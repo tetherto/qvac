@@ -72,7 +72,7 @@ test('parseRedirectSources keeps only literal 301 sources', () => {
     '/reference/api/:version              /reference/api/:version/                       301',
     '/about-qvac/how-it-works/    /about/how-it-works/         301',
     '/sdk/getting-started/quickstart/     /quickstart/      301',
-    '/http-server/   /cli/http-server/   301',
+    '/http-server/   /sdk-tools/http-server/   301',
     '/*   /404.html   404'
   ].join('\n')
 

@@ -58,7 +58,7 @@ npm run serve
 ## Documentation lines and versions files
 
 Every software documented at more than one version is declared by one file
-under `versions/` — today `sdk.json` and `cli.json`. Its shape is enforced by
+under `versions/` — today `sdk.json`, `sdk-tools.json`, `cli.json` and `rag.json`. Its shape is enforced by
 `src/lib/versions-file.ts`; `src/lib/versions.ts` derives from these files the
 manifest every version-shaped surface reads, and no other module reads them.
 
@@ -73,6 +73,8 @@ manifest every version-shaped surface reads, and no other module reads them.
   "paths": ["packages/sdk/docs/users",   // the documentation root, first
             "packages/sdk/examples"],    // then whatever it imports
   "retired": ["v0.20"],                  // lines whose addresses redirect
+  "former": [{ "path": "/old", "versions": ["v0.20"] }],   // addresses it had, which redirect
+  "forwards": [{ "package": "@qvac/sdk-tools", "command": "qvac sdk" }],   // whose commands it runs
   "lines": [
     { "version": "v0.24", "ref": "release-sdk-0.24.1", "sha": "<commit>" },
     { "version": "v0.23", "inPlace": true }
@@ -99,7 +101,7 @@ manifest every version-shaped surface reads, and no other module reads them.
 - **No line yet** (`"lines": []`) declares software not released yet. It is
   documented in its package and checked on pull requests, and appears on the
   site once a release pins its first line (`docs-pin-update.yml`). Until then
-  its preview has no tab or sidebar, and its version-less links are not
+  its preview has a sidebar and no tab, and its version-less links are not
   rewritten to `/<collection>/preview/`.
 - **The kind decides where it appears.** A `product` is a collection of its
   own, with a tab. A `platform` package is listed under Ecosystem → Packages,

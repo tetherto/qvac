@@ -12,7 +12,7 @@ For general contribution guidelines (PR labels, changelog format), see the [root
 - [Prerequisites](#prerequisites)
 - [Local Development](#local-development)
   - [Quick Start](#quick-start)
-  - [Building the API reference](#building-the-api-reference)
+  - [Building the references](#building-the-references)
   - [Where generated pages land](#where-generated-pages-land)
   - [Previewing the development line](#previewing-the-development-line)
   - [Full Generation (Orchestrated)](#full-generation-orchestrated)
@@ -43,7 +43,7 @@ The docs site lives in `docs/website/`. It is a fully static site (Next.js `outp
 | Docs framework | Fumadocs (`fumadocs-core`, `fumadocs-mdx`, `fumadocs-ui`) |
 | Styling | Tailwind CSS |
 | Content | MDX files in `docs/website/content/docs/` |
-| API reference | Generated from the source of each package (`docs/website/scripts/surface/`, `docs/website/scripts/reference/`) |
+| API and CLI references | Generated from the source of each package (`docs/website/scripts/surface/`, `docs/website/scripts/reference/`) |
 | Build output | `docs/website/dist/` (static HTML/CSS/JS) |
 | Hosting | Static site CDN (hosting provider runs the build and serves the output) |
 
@@ -51,11 +51,13 @@ Content falls into two categories:
 
 | Category | Path | Committed? |
 |---|---|---|
-| Manual content (guides, tutorials, addons) | one collection folder per top level: `content/docs/ecosystem/`, `content/docs/sdk/`, `content/docs/cli/`, `content/docs/resources/` | Yes |
+| Manual content (guides, tutorials, addons) | one collection folder per top level: `content/docs/ecosystem/`, `content/docs/sdk/`, `content/docs/resources/` | Yes |
 | The line being written, per versioned collection | the software's `packages/<pkg>/docs/users/` | Yes, but not served in production |
-| API reference (generated) | the folder `api` of each line, written when the line is materialized | No |
+| API and CLI references (generated) | the folders `api` and `cli` of each line, written when the line is materialized | No |
 
 The API reference is **generated from the source of the package**, in every language that it has. A package has one when its versions file declares an entry of `surface` with the interface `api`, and its pages have a `pageType`. A line from before that keeps the page it was published with.
+
+The CLI reference is made in the same way, for the interface `cli`: one page for each top-level command, with its subcommands. Its texts are the descriptions in the code of the commands, which `--help` shows too, so no page has a table of options. Each interface has its model in `docs/website/scripts/reference/interfaces.ts`. When another package runs the commands, `forwards` in its versions file gives the main form of each one.
 
 **The site publishes no release-notes pages.** Each line's sidebar carries a `Release Notes` entry that links out to that minor's GitHub release, which is where the changelog already lives. The release notes a release authors (`qv-sdk-changelog`) therefore reach readers through GitHub, and a patch release touches `docs/website` not at all.
 
@@ -71,14 +73,14 @@ Source of the package, one adapter for each language
 npm run docs:surface     ──►  .surface/<package>/<entry>.json
   │
   ▼
-docs:materialize         ──►  the pages, in content/docs/<collection>/<line>/api/
-                              the Markdown for AI agents, in .lines/<collection>/<line>/.reference/
+docs:materialize         ──►  the pages, in content/docs/<collection>/<line>/<interface>/
+                              the Markdown for AI agents, in .lines/<collection>/<line>/.reference/<interface>/
 ```
 
 The sizes that decide when a file is split are in the contract, in
 `contract/page-types/api-reference.yaml`. To add a language, add its surface
 adapter (`scripts/surface/adapters/`) and its signature writer
-(`scripts/reference/languages/`). To add a package, declare its `surface`.
+(`scripts/reference/languages/`). To add an interface, add its model. To add a package, declare its `surface`.
 
 Release notes are not rendered into the site at all: `reference/meta.json`
 declares the sidebar entry as an external link to the GitHub release of the
@@ -105,9 +107,9 @@ cp .env.example .env
 npm run dev                 # http://localhost:3000
 ```
 
-Without the surface of a package, the preview loads and its API page says how to build it.
+Without the surface of a package, the preview loads and its reference page says how to build it.
 
-### Building the API reference
+### Building the references
 
 ```bash
 npm run docs:surface -- --package <package>     # reads the source
@@ -116,9 +118,14 @@ npm run docs:reference -- --package <package>   # writes the files for agents an
 
 The first command needs the dependencies of the package, and the tools of the
 languages that it has. After it, `npm run dev` shows the reference at
-`/<collection>/preview/api`. The report, in `.reference/<package>/report.txt`,
+`/<collection>/preview/api`, or `/preview/cli`. The report, in
+`.reference/<package>/<interface>/report.txt`,
 lists what has no description, what has no equal in the other languages, and the
 files that are over the limit of size. None of them stops the command.
+
+The checks of a pull request build the preview with no surface, so the build does
+not check the links to `/<collection>/preview/<interface>/`. The workflow
+`docs-surface.yml` builds the website with the references, and checks them.
 
 ### Previewing the development line
 
@@ -188,7 +195,7 @@ carries a note at the top saying so. Do not call them:
 - `release-notes-overrides/`
 
 The SDK and the CLI publish a line by pinning its release commit in their
-versions file; the API reference is generated from the source of that commit.
+versions file; its references are generated from the source of that commit.
 
 ---
 
@@ -460,9 +467,9 @@ All scripts live in `docs/website/scripts/` and are designed to run with Bun.
 | `release-version-minor.ts` | -- | **Retired**, kept for reference. Was the minor (X.Y.0) orchestrator: freeze outgoing series → generate new latest → refresh `versions.ts`. |
 | `release-version-patch.ts` | -- | **Retired**, kept for reference. Was the patch (X.Y.Z, Z>=1) orchestrator, inserting `## v<X.Y.Z>` after the existing minor block. |
 | `build-surface.ts` | `docs:surface` | Reads the public surface of a package from its source, one file for each entry, into `.surface/` |
-| `build-reference.ts` | `docs:reference` | Writes the API reference of a package for AI agents, and a report, into `.reference/` |
+| `build-reference.ts` | `docs:reference` | Writes the references of a package for AI agents, and a report, into `.reference/` |
 | `write-line-redirects.ts` | -- | After `next build`: expands the documentation-line markers of `out/_redirects`, and keeps the rules that are true for the pages of this build |
-| `materialize-lines.ts` | `docs:materialize` | Materializes every pinned line from its commit, with its API reference; `--override`, `--include-dev`, `--surfaces`, and the same flags from `DOCS_MATERIALIZE_FLAGS` |
+| `materialize-lines.ts` | `docs:materialize` | Materializes every pinned line from its commit, with its references; `--override`, `--include-dev`, `--surfaces`, and the same flags from `DOCS_MATERIALIZE_FLAGS` |
 | `port-unpublished.ts` | `docs:port-unpublished` | Applies edits made to the former `content/_unpublished/{sdk,cli,rag}/next/` between two commits onto `packages/{sdk,cli,rag}/docs/users/`, with a three-way merge: `npm run docs:port-unpublished -- <merge base> <incoming tip>`, both commits still holding the old folders. A range whose end no longer holds them includes the migration and is refused. |
 | `update-pins.ts` | -- | Pins the lines a release branch publishes in their versions files; run by `docs-pin-update.yml` |
 | `release-preview-flags.ts` | -- | The `--override` flags that preview a pull request into a release branch; run by the PR checks |

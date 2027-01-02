@@ -15,9 +15,9 @@ describe('a link to a page that has another address in the current line', () => 
     expect(currentAddress('/sdk/api', before)).toBe('/sdk/reference/api')
   })
 
-  it('goes to the section of a command, while the line has no page for it', () => {
+  it('goes to the main page, while the line has no page for a command', () => {
     const old = (page: string) => page === '/sdk-tools'
-    expect(currentAddress('/sdk-tools/cli/serve', old)).toBe('/sdk-tools#qvac-sdk-serve')
+    expect(currentAddress('/sdk-tools/cli/serve', old)).toBe('/sdk-tools')
     expect(currentAddress('/sdk-tools/cli', old)).toBe('/sdk-tools')
   })
 

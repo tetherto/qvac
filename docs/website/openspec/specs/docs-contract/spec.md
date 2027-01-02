@@ -97,7 +97,7 @@ A collection SHALL be a group of pages published together. It has pages, and it 
 
 ### Requirement: The collection of a package declares what the package is
 
-The collection of a package SHALL declare `interfaces`, a list with one or more of `api`, `cli`, and `http-api`. When `interfaces` has `api`, it SHALL also declare `clients`, a list with one or more of the clients of the contract, even when there is only one. It MAY declare `inference`: whether the user chooses an AI model to run; without the field, the value is `false`. A collection MUST NOT declare the consequences of these facts.
+The collection of a package SHALL declare `interfaces`, a list with one or more of `api`, `cli`, and `http-api`. When `interfaces` has `api`, it SHALL also declare `clients`, a list with one or more of the clients of the contract, even when there is only one. It MAY declare `inference`: whether the user chooses an AI model to run; without the field, the value is `false`. It MAY declare `forwards`, when the commands of the package only run the ones of another package: the name of that package, and the words that a person types before the command. It MAY declare `former`: an address that the collection had before, and the versions that it had there. A collection MUST NOT declare the consequences of these facts.
 
 #### Scenario: A package has two interfaces
 
@@ -108,6 +108,16 @@ The collection of a package SHALL declare `interfaces`, a list with one or more 
 
 - **WHEN** the collection of a package does not declare `interfaces`, or has the interface `api` and does not declare `clients`
 - **THEN** the check stops with exit code `2` and names the file and the field
+
+#### Scenario: A package forwards to another one
+
+- **WHEN** the collection of `@qvac/cli` declares that it forwards to `@qvac/sdk-tools` with the words `qvac sdk`
+- **THEN** the check accepts it, and the reference of `@qvac/sdk-tools` uses these words
+
+#### Scenario: A package forwards to one that is not documented
+
+- **WHEN** `forwards` names a package with no collection, or one whose collection does not have the interface `cli`
+- **THEN** the check stops with exit code `2` and names the file and the package
 
 #### Scenario: A value is unknown
 
@@ -135,7 +145,7 @@ Each page of a package SHALL declare `pageType` in its frontmatter, one of the f
 
 ### Requirement: Every package has an entry page and the reference of each interface
 
-The collection of a package SHALL have an `index`, and one reference for each of its `interfaces`: `api-reference` for `api`, `cli-reference` for `cli`, `http-api-reference` for `http-api`. The reference of an interface that the package does not have is not allowed. When the contract says that a page type is generated, the collection has that reference if an entry of `surface` covers the interface, and the check MUST NOT look for its file.
+The collection of a package SHALL have an `index`, and one reference for each of its `interfaces`: `api-reference` for `api`, `cli-reference` for `cli`, `http-api-reference` for `http-api`. The reference of an interface that the package does not have is not allowed. A package that declares `forwards` has no `cli-reference`, because the other package has it. When the contract says that a page type is generated, the collection has that reference if an entry of `surface` covers the interface, and the check MUST NOT look for its file.
 
 #### Scenario: A package has commands and endpoints
 
@@ -145,6 +155,11 @@ The collection of a package SHALL have an `index`, and one reference for each of
 #### Scenario: A CLI has no API reference
 
 - **WHEN** a collection declares only the interface `cli` and has no page of type `api-reference`
+- **THEN** the check reports nothing about it
+
+#### Scenario: A package that forwards has no CLI reference
+
+- **WHEN** a collection has the interface `cli`, declares `forwards`, and has no reference and no entry of `surface`
 - **THEN** the check reports nothing about it
 
 #### Scenario: A page type does not fit the package
@@ -327,7 +342,7 @@ A field of an entity SHALL be able to be a list of objects. The contract MUST th
 
 ### Requirement: Every interface and every language declares its code
 
-Each interface of a collection, and each language in `clients`, SHALL have an entry of `surface` that covers it. The level of this rule is `warning`.
+Each interface of a collection, and each language in `clients`, SHALL have an entry of `surface` that covers it, except the interface `cli` of a package that declares `forwards`. The level of this rule is `warning`.
 
 #### Scenario: A language is added with no code declared
 
@@ -336,7 +351,7 @@ Each interface of a collection, and each language in `clients`, SHALL have an en
 
 #### Scenario: The published collections
 
-- **WHEN** the check runs on the SDK, the CLI and RAG
+- **WHEN** the check runs on the SDK, the SDK tools, the CLI and RAG
 - **THEN** it reports no interface and no language without code
 
 ### Requirement: The contract holds the limits of a card

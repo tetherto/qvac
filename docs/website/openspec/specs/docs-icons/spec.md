@@ -97,7 +97,7 @@ Every entry that carried an icon before its collection's navigation moved into t
 
 #### Scenario: The HTTP-server folder is identified
 
-- **WHEN** the CLI sidebar is rendered for any line
+- **WHEN** the SDK tools sidebar is rendered for any line
 - **THEN** the HTTP-server folder entry carries an icon
 - **AND** it is declared in that folder's `meta.json`, because a folder takes its icon from there and not from its index page
 
@@ -105,4 +105,3 @@ Every entry that carried an icon before its collection's navigation moved into t
 
 - **WHEN** the icons declared before the navigation moved are compared against those declared after, resolving each entry to wherever its page or folder now lives
 - **THEN** every entry that had one still has one
-

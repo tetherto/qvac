@@ -145,13 +145,13 @@ function lineOf(collection: string): string {
 }
 
 const SDK_LINE = lineOf("sdk");
-const CLI_LINE = lineOf("cli");
+const CLI_LINE = lineOf("sdk-tools");
 
 /** `sdk/<line>/…` -> `packages/sdk/docs/users/…`, per collection. */
 function expandLine(glob: string): string {
   return glob
     .replace("sdk/<line>/", `${SDK_LINE}/`)
-    .replace("cli/<line>/", `${CLI_LINE}/`);
+    .replace("sdk-tools/<line>/", `${CLI_LINE}/`);
 }
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,10 @@ import {
   versionedCollections,
   versionsUrl,
 } from '@/lib/artifacts';
+import { agentMap } from '@/lib/agent-map';
 import { collectionTabs } from '@/lib/custom-tree';
+import { startsOfLine } from '@/lib/generated-reference';
+import { declaredSoftware } from '@/lib/versions';
 import type { InferPageType } from 'fumadocs-core/source';
 import type { source } from '@/lib/source';
 
@@ -63,9 +66,15 @@ export function GET() {
 
   for (const { software, path, lines: published } of collections) {
     lines.push(
-      `- ${titleOf(path)} — tracks \`${software.package}\`, current line ${currentVersionOf(software)}, ${published.length} lines published. Resolver: ${path}/llms.txt. Machine-readable: ${versionsUrl(path)}`,
+      `- ${titleOf(path)} — tracks \`${software.package}\`, current line ${currentVersionOf(software)}, published lines: ${published.map(({ version }) => version).join(', ')}. Resolver: ${path}/llms.txt. Machine-readable: ${versionsUrl(path)}`,
     );
   }
+
+  const map = agentMap(
+    declaredSoftware().map(({ declaration }) => declaration),
+    (collection) => startsOfLine(collection.path.slice(1), collection.lines[0].version),
+  );
+  if (map.length > 0) lines.push('', '## What you have, and where it is documented', '', ...map);
 
   for (const section of Object.keys(grouped).sort(compareSections)) {
     lines.push('', `## ${formatSectionTitle(section)}`, '');

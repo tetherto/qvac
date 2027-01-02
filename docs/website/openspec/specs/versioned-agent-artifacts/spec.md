@@ -187,14 +187,38 @@ The declaration is prose for a reader that arrived without the hierarchy. It doe
 
 ### Requirement: The cards are listed, and are not in a corpus
 
-The index of a line SHALL link to the list of the generated reference of each language, and MUST NOT list each card. The list of a language MUST link to every card of that language. No `llms-full.txt` MUST hold a card or a page of a generated reference, and each one MUST say where the reference is.
+The index of a line SHALL link to the list of the generated API reference of each language, and MUST NOT list each card of it. It SHALL list each top-level command of a generated CLI reference, with its card, because they are few. The list of a language MUST link to every card of that language. No `llms-full.txt` MUST hold a card or a page of a generated reference, and each one MUST say where the reference is.
 
 #### Scenario: An agent goes from the index to a card
 
 - **WHEN** an agent reads the `llms.txt` of a version of the SDK
 - **THEN** it finds the list for Python, and in that list the card of `load_model`
 
+#### Scenario: An agent goes from the index to a command
+
+- **WHEN** an agent reads the `llms.txt` of a version of the SDK tools that has a generated reference
+- **THEN** it finds `qvac sdk serve`, with the address of its card
+
 #### Scenario: The full corpus of a line
 
 - **WHEN** an agent reads the `llms-full.txt` of a line
 - **THEN** the corpus has no card, and says where the reference is
+
+### Requirement: The root maps what an agent has to where it is documented
+
+The root `llms.txt` SHALL say, for each package with a collection: its name, its published versions, how its commands start, how the addresses of its endpoints start, and the index to read. It MUST NOT list each command or endpoint. It MUST also say which collection has the commands that another package had before. These facts MUST come from the surfaces and from the values of the collections.
+
+#### Scenario: An agent has a command
+
+- **WHEN** an agent has `qvac sdk doctor`, or `qvac-sdk doctor`, and reads the root
+- **THEN** it finds the collection `sdk-tools`, and reaches the card of `doctor` through the index of a version
+
+#### Scenario: An agent has an endpoint
+
+- **WHEN** an agent has `/v1/chat/completions` or `/qvac/v1/models/fit`, and reads the root
+- **THEN** it finds the collection `sdk-tools`
+
+#### Scenario: An agent has an old version of the CLI
+
+- **WHEN** an agent has `@qvac/cli` 0.22, and reads the root
+- **THEN** it finds that the commands are now in `sdk-tools`, and that the documentation of that version is not published

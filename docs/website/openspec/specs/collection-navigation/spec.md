@@ -9,7 +9,7 @@ The site SHALL present a second level of navigation, below the existing top navb
 #### Scenario: The bar lists every collection
 
 - **WHEN** a documentation page is rendered on a viewport wide enough for the bar
-- **THEN** the second-level bar lists Ecosystem, SDK, CLI, and Resources
+- **THEN** the second-level bar lists Ecosystem, SDK, SDK tools, RAG, and Resources, and CLI when it has a published version
 
 #### Scenario: Narrow viewports collapse the level into a control
 
@@ -34,10 +34,10 @@ The site SHALL present a second level of navigation, below the existing top navb
 - **WHEN** the reader activates a versioned collection's entry from any line
 - **THEN** the destination is that collection's current line, at its version-less path
 
-#### Scenario: The CLI entry reaches the whole tool
+#### Scenario: The SDK tools entry reaches every tool
 
-- **WHEN** the reader activates the CLI entry
-- **THEN** the destination documents the tool as a whole, with the model provider reachable from it as one of its functions
+- **WHEN** the reader activates the SDK tools entry
+- **THEN** the destination documents the tools as a whole, with the model provider reachable from it as one of their functions
 
 #### Scenario: The first navbar keeps its existing items
 
@@ -181,7 +181,7 @@ A collection's sidebar is also the structure the site resolves a page's own coll
 
 ### Requirement: The Ecosystem sidebar maps what QVAC publishes
 
-The Ecosystem sidebar SHALL present what the project publishes, whether or not this site documents it, grouped under separators. Above the groups it MUST offer the collection overview and the project's vision. It MUST carry a Products group reaching the SDK collection, the CLI collection, the page inside the CLI that documents using it as a model provider, and the assistant app. It MUST carry a Platform group reaching Fabric, the add-on catalogue, and the Software Inventory. It MUST carry a Research group reaching the model family and the datasets. An entry whose subject this site does not document MUST be a departure to where it is documented, rather than a page written to stand in for one.
+The Ecosystem sidebar SHALL present what the project publishes, whether or not this site documents it, grouped under separators. Above the groups it MUST offer the collection overview and the project's vision. It MUST carry a Products group reaching the SDK, SDK tools and RAG collections, the CLI collection when it has a published version, the page inside the SDK tools that documents using them as a model provider, and the assistant app. It MUST carry a Platform group reaching Fabric, the add-on catalogue, and the Software Inventory. It MUST carry a Research group reaching the model family and the datasets. An entry whose subject this site does not document MUST be a departure to where it is documented, rather than a page written to stand in for one.
 
 #### Scenario: The sidebar is grouped under the three separators
 
@@ -192,7 +192,7 @@ The Ecosystem sidebar SHALL present what the project publishes, whether or not t
 #### Scenario: Products reaches the products
 
 - **WHEN** the Products group is read
-- **THEN** it offers the SDK collection, the CLI collection, the model-provider page inside the CLI, and the assistant app
+- **THEN** it offers the SDK, SDK tools and RAG collections, the model-provider page inside the SDK tools, and the assistant app
 
 #### Scenario: Platform reaches the platform
 
@@ -300,4 +300,3 @@ The trail SHALL be checked against the rendered HTML, because the rules that sha
 
 - **WHEN** the last entry of a built trail carries a link
 - **THEN** the check fails and names the page
-

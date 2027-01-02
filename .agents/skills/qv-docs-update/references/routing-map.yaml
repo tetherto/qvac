@@ -10,7 +10,7 @@
 # `pages` are globs relative to `docs/website/content/docs/`.
 #
 # `<line>` stands for the collection's current documentation line — the folder
-# written in parentheses, `sdk/(v0.20)` and `cli/(v0.14)`. The router expands it
+# written in parentheses, `sdk/(v0.20)` and `sdk-tools/(v0.24)`. The router expands it
 # per collection, so an entry never has to be touched when a line is cut. It is
 # written rather than globbed because a bare `*` would match the cut lines too,
 # and this skill writes only to the current one (see references/docs-scope.md).
@@ -40,11 +40,11 @@
 - source: packages/sdk/src/models/**
   pages: [sdk/<line>/models/**, sdk/<line>/index.mdx]
 
-# The HTTP server ships in the SDK and is documented in the CLI collection,
+# The HTTP server ships in the SDK and is documented in the SDK tools collection,
 # under `qvac sdk serve`. The two collections are versioned independently, so this
-# entry crosses into the CLI's own current line.
+# entry crosses into the current line of the tools.
 - source: packages/sdk/src/server/**
-  pages: [cli/<line>/http-server/**]
+  pages: [sdk-tools/<line>/http-server/**]
 
 - source: packages/sdk/src/worker/**
   pages: [sdk/<line>/runtime/lifecycle.mdx, sdk/<line>/runtime/cancellation.mdx]
@@ -96,9 +96,10 @@
 
 # One key can be documented in both collections, each at its own current line.
 - source: packages/sdk-tools/src/config.ts
-  pages: [sdk/<line>/configuration/index.mdx, cli/<line>/index.mdx]
+  pages: [sdk/<line>/configuration/index.mdx, sdk-tools/<line>/index.mdx]
 
-# DECIDED: `qvac sdk verify` is intentionally undocumented on the site.
+# DECIDED: no page explains `qvac sdk verify`. The generated CLI reference has
+# its options, as it has the ones of every public command.
 # `verify deps` diffs native addon changes between two lockfile refs, and
 # `verify bundle` checks prebuild/ABI integrity. Both are CI and release
 # tooling, not SDK application development, which is what the site addresses.
