@@ -73,6 +73,11 @@ export function getSession(id: string): SessionEntry | undefined {
   return sessions.get(id)
 }
 
+/** The record of a session whose close is still releasing its work, or `undefined`. */
+export function getClosingSession(id: string): SessionEntry | undefined {
+  return closingSessions.get(id)
+}
+
 /**
  * Starts closing the session: calls naming it are refused from here on, and
  * its id stays reserved until `finishSessionClose`. The caller cancels its

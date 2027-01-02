@@ -52,8 +52,8 @@ the session's grant and its limits are checked before the handler runs.
 `cancel` reaches only the requests of its own caller. `loadModel` from a session
 takes a lease on the model, and `unloadModel` from it releases only that lease;
 the model unloads when its last holder releases it. `closeSession` cancels the
-session's requests and waits for them, disposes the vector indexes it opened and
-releases its leases.
+session's requests and waits for them, disposes the vector indexes it opened,
+releases its leases and deletes the KV caches of a session that has a grant.
 
 A deadline from the call can only shorten the one the runtime configuration
 gives the capability (`deadlines.capabilities`). `idleMs` restarts each time the

@@ -20,6 +20,7 @@ import { clearSessionTokens } from '@/runtime/session-tokens'
 import { setHuggingFaceToken } from '@/runtime/hub-token'
 import { acquireCacheLock, releaseCacheLock } from '@/runtime/cache-lock'
 import { releaseRunSlot } from '@/runtime/app-storage'
+import { removeAllSessionKvCaches } from '@/runtime/session-kv-cache'
 import { nativeResourceCollectorDependencies } from '@/resources/native'
 import { destroyResourceCollector, initializeResourceCollector } from '@/resources/instance'
 
@@ -114,6 +115,8 @@ async function runCleanup(keepFailedModels = false): Promise<void> {
       () => undefined,
       (error: unknown) => ({ error })
     )
+    // After the unload, which writes out conversations a model still holds.
+    await removeAllSessionKvCaches()
     // A model kept for a retry keeps the RPC servers its buffers may use.
     if (failure && keepFailedModels) throw failure.error
     // Models may own buffers on our RPC servers. Release them before closing their sockets.

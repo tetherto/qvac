@@ -22,6 +22,7 @@ import {
   getCurrentCacheInfo,
   resolveCacheFilePath
 } from '@/plugins/ops/kv-cache-utils'
+import { kvCacheRootFor } from '@/runtime/session-kv-cache'
 import { getModel, getModelConfig, type AnyModel } from '@/runtime/model-registry'
 import { resolveMediaContent } from '@/plugins/builtin/llamacpp-completion/ops/media-content'
 import { shouldCommitCachedTurn } from '@/plugins/builtin/llamacpp-completion/ops/kv-cache-state'
@@ -385,6 +386,12 @@ export async function* completion(
     signal: AbortSignal
     scope: DisposableScope
     /**
+     * The session the request registry admitted the request under. It decides
+     * which KV caches the request can reach, so never pass an id taken from
+     * the request itself: under a plugin invoke the caller writes that one.
+     */
+    sessionId: string
+    /**
      * Request-scoped logger forwarded to `createKvCacheSession` so
      * kv-cache lines share the request's lifecycle prefix. Falls
      * back to the module-level server logger when omitted.
@@ -403,7 +410,7 @@ export async function* completion(
     generationParams,
     responseFormat
   } = params
-  const { signal, scope } = opts
+  const { signal, scope, sessionId } = opts
   const requestLogger = opts.logger ?? logger
 
   // seedFrom needs a named kvCache key other than itself: the auto key is
@@ -506,7 +513,8 @@ export async function* completion(
   // unload would otherwise write back to the deleted path. ----
 
   const discardCache = (model as CacheOwningModel).discardCache
-  const session = createKvCacheSession(modelId, {
+  const cacheRoot = kvCacheRootFor(sessionId)
+  const session = createKvCacheSession(modelId, cacheRoot, {
     logger: requestLogger,
     ...(discardCache && {
       discardCache: (cachePath: string) => discardCache.call(model, cachePath)
@@ -546,7 +554,7 @@ export async function* completion(
     if ((modelConfig as { cacheShareAcrossKeys?: boolean }).cacheShareAcrossKeys !== true) {
       throw new KvCacheSeedSharingDisabledError(modelId)
     }
-    const sourcePath = resolveCacheFilePath(modelId, configHash, seedFrom)
+    const sourcePath = resolveCacheFilePath(cacheRoot, modelId, configHash, seedFrom)
     try {
       await fs.promises.access(sourcePath)
     } catch (error) {
@@ -601,6 +609,7 @@ export async function* completion(
   if (prefill && !signal.aborted && !result.stoppedAtContextBoundary) {
     await saveCacheFile(model, turn.cachePath, requestLogger)
     const cacheInfo = await getCurrentCacheInfo(
+      cacheRoot,
       modelId,
       configHash,
       history.map(toCacheMessage).map(normalizeCacheMessage),
@@ -648,6 +657,7 @@ export async function* completion(
   await saveCacheFile(model, turn.cachePath, requestLogger)
   const savedHistory = buildAutoCacheSaveHistory(history.map(toCacheMessage), result.responseText)
   const postResponseCacheInfo = await getCurrentCacheInfo(
+    cacheRoot,
     modelId,
     configHash,
     savedHistory,

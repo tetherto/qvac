@@ -1,11 +1,11 @@
 import { promises as fsPromises } from 'bare-fs'
 import path from 'bare-path'
-import { getKVCacheDir } from '@/utils/index'
 import { getEngineLogger } from '@/logging/index'
 
 const logger = getEngineLogger()
 
 export interface AutoCacheRetentionOptions {
+  cacheRoot: string
   activeCachePaths: string[]
   maxBytes: number
   maxIdleMs: number
@@ -27,15 +27,15 @@ const AUTO_CACHE_MARKER_PATTERN = /^\.auto-cache-([a-f0-9]{16})$/
 // inside the cache root.
 const AUTO_CACHE_KEY_PATTERN = /^[a-f0-9]{16}$/
 
-function getAutoCacheMarkerPath(cacheKey: string) {
-  return path.join(getKVCacheDir(), `${AUTO_CACHE_MARKER_PREFIX}${cacheKey}`)
+function getAutoCacheMarkerPath(cacheRoot: string, cacheKey: string) {
+  return path.join(cacheRoot, `${AUTO_CACHE_MARKER_PREFIX}${cacheKey}`)
 }
 
-export async function markAutoCacheKey(cacheKey: string) {
+export async function markAutoCacheKey(cacheRoot: string, cacheKey: string) {
   // Only generated 16-hex auto keys get markers (see AUTO_CACHE_KEY_PATTERN).
   if (!AUTO_CACHE_KEY_PATTERN.test(cacheKey)) return
   try {
-    await fsPromises.writeFile(getAutoCacheMarkerPath(cacheKey), '')
+    await fsPromises.writeFile(getAutoCacheMarkerPath(cacheRoot, cacheKey), '')
   } catch (error) {
     logger.warn(
       `[kv-cache] Failed to write auto-cache retention marker. key=${cacheKey} error=${error instanceof Error ? error.message : String(error)}`
@@ -43,21 +43,21 @@ export async function markAutoCacheKey(cacheKey: string) {
   }
 }
 
-export async function removeAutoCacheMarker(cacheKey: string) {
+export async function removeAutoCacheMarker(cacheRoot: string, cacheKey: string) {
   if (!AUTO_CACHE_KEY_PATTERN.test(cacheKey)) return
   try {
-    await fsPromises.unlink(getAutoCacheMarkerPath(cacheKey))
+    await fsPromises.unlink(getAutoCacheMarkerPath(cacheRoot, cacheKey))
   } catch {
     // The marker is best-effort cleanup metadata and may already be absent.
   }
 }
 
-export async function removeAutoCacheMarkerIfMissing(cacheKey: string) {
+export async function removeAutoCacheMarkerIfMissing(cacheRoot: string, cacheKey: string) {
   if (!AUTO_CACHE_KEY_PATTERN.test(cacheKey)) return
   try {
-    await fsPromises.access(path.join(getKVCacheDir(), cacheKey))
+    await fsPromises.access(path.join(cacheRoot, cacheKey))
   } catch {
-    await removeAutoCacheMarker(cacheKey)
+    await removeAutoCacheMarker(cacheRoot, cacheKey)
   }
 }
 
@@ -75,10 +75,11 @@ async function readDirectory(directoryPath: string) {
 }
 
 async function inspectAutoCacheEntry(
+  cacheRoot: string,
   cacheKey: string,
   activeCachePaths: string[]
 ): Promise<AutoCacheEntry | null> {
-  const directoryPath = path.join(getKVCacheDir(), cacheKey)
+  const directoryPath = path.join(cacheRoot, cacheKey)
   const modelDirectories = await readDirectory(directoryPath)
   if (modelDirectories === null) return null
 
@@ -114,7 +115,7 @@ async function inspectAutoCacheEntry(
 }
 
 export async function planAutoCacheEvictions(options: AutoCacheRetentionOptions) {
-  const rootEntries = await readDirectory(getKVCacheDir())
+  const rootEntries = await readDirectory(options.cacheRoot)
   if (rootEntries === null) return []
 
   const entries: AutoCacheEntry[] = []
@@ -123,9 +124,9 @@ export async function planAutoCacheEvictions(options: AutoCacheRetentionOptions)
     if (markerMatch === null) continue
     const cacheKey = markerMatch[1]
     if (cacheKey === undefined) continue
-    const entry = await inspectAutoCacheEntry(cacheKey, options.activeCachePaths)
+    const entry = await inspectAutoCacheEntry(options.cacheRoot, cacheKey, options.activeCachePaths)
     if (entry === null) {
-      await removeAutoCacheMarker(cacheKey)
+      await removeAutoCacheMarker(options.cacheRoot, cacheKey)
       continue
     }
     entries.push(entry)

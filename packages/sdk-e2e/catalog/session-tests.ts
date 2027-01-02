@@ -136,6 +136,22 @@ export const sessionLastLeaseUnloadKeepsRuntime: TestDefinition = {
   }
 }
 
+export const sessionKvCacheIsPrivate: TestDefinition = {
+  testId: 'session-kv-cache-private',
+  params: {
+    prompt: 'The access code is violet-harbor-731. Repeat only the access code.',
+    cacheKey: 'session-kv-cache-private',
+    sharingDependency: 'llm-shared-cache'
+  },
+  expectation: { validation: 'function', fn: () => true },
+  suites: ['imperative'],
+  metadata: {
+    category: 'session',
+    dependency: 'llm',
+    estimatedDurationMs: 60000
+  }
+}
+
 export const sessionTests = [
   sessionCancelIsScopedToOwnSession,
   sessionSharedModelSurvivesUnload,
@@ -145,5 +161,6 @@ export const sessionTests = [
   sessionDiffusionSharedModel,
   sessionConfigHashSeparatesModels,
   sessionReloadRefusedWhileLeased,
-  sessionLastLeaseUnloadKeepsRuntime
+  sessionLastLeaseUnloadKeepsRuntime,
+  sessionKvCacheIsPrivate
 ]
