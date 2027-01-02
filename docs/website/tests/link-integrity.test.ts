@@ -158,7 +158,7 @@ describe('docs link integrity', () => {
         const source = path.relative(DOCS_BASE, file).replaceAll('\\', '/')
         const links = extractInternalLinks(fs.readFileSync(file, 'utf-8'))
 
-        for (const link of links.filter((l) => l.startsWith('/sdk'))) {
+        for (const link of links.filter((l) => /^\/sdk(?![\w-])/.test(l))) {
           const [inLine] = contentPathsOfLink(link, source)
           const lineRoot = `sdk/${line}`
           if (inLine !== lineRoot && !inLine.startsWith(`${lineRoot}/`)) {

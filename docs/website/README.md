@@ -235,6 +235,9 @@ and its search have the same facts:
   each one.
 - An entry of the adapter `records` becomes a table with each item.
 
+An option whose name is also a heading written below the tag gets the anchor
+`#<entry>-<name>`, so the links to that heading keep working.
+
 Nobody writes these facts in a page: to change a text, change the comment in the
 source. To add a part to another package, add an entry and a tag. A published
 line whose tag cannot be replaced stops the build. In `npm run dev`, a part

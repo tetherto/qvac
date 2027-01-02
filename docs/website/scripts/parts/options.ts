@@ -14,11 +14,17 @@ import { cell, code, escaped, separated, table } from './text'
 /** The pages that describe the values of a choice, by each value. */
 export type ChoicePages = ReadonlyMap<string, { title: string; href: string }>
 
+export interface Anchor {
+  id: string
+  /** Whether the heading has to say it, because its text gives another one. */
+  written: boolean
+}
+
 export interface Context {
   /** The level of the first headings. */
   depth: number
   /** The anchor of a heading, in the order in which they are written. */
-  anchor: (heading: string) => string
+  anchor: (heading: string) => Anchor
   /** For each choice with pages of its own. */
   choices: readonly ChoicePages[]
 }
@@ -39,7 +45,7 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
   const index = indexOf(surface)
   const undescribed: string[] = []
   const conflicts: string[] = []
-  const heading = (name: string, level: number) => `${'#'.repeat(Math.min(level, MARKS))} ${code(name)}`
+  const heading = (name: string, level: number, { id, written }: Anchor) => `${'#'.repeat(Math.min(level, MARKS))} ${code(name)}${written ? ` [#${id}]` : ''}`
 
   const objectOf = (symbol: SurfaceSymbol | undefined): ObjectType | undefined => (symbol?.type?.kind === 'object' ? symbol.type : undefined)
   /** Whether a section describes the type of a name. Any other is written in its place. */
@@ -118,7 +124,7 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
 
   const fields = objectOf(root)?.fields
   if (!fields) throw new Error(`${root.name} is not a type with fields`)
-  const anchors = new Map<string, string>()
+  const anchors = new Map<string, Anchor>()
   const plan = fields.map((field) => {
     const own = anchor(field.name)
     const types: string[] = []
@@ -141,8 +147,8 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
   const typeCell = (type: TypeNode): string => {
     const text = code(write(exprOf(type)))
     const links = [...new Set(named(type))].filter((id) => anchors.has(id))
-    if (links.length === 1) return `[${text}](#${anchors.get(links[0])})`
-    return `${text}${links.length > 0 ? ` (${links.map((id) => `[${code(shown(index.get(id)?.name ?? ''))}](#${anchors.get(id)})`).join(', ')})` : ''}`
+    if (links.length === 1) return `[${text}](#${anchors.get(links[0])?.id})`
+    return `${text}${links.length > 0 ? ` (${links.map((id) => `[${code(shown(index.get(id)?.name ?? ''))}](#${anchors.get(id)?.id})`).join(', ')})` : ''}`
   }
 
   const describe = (field: Field, path: string): string => {
@@ -171,7 +177,7 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
     const name = shown(symbol.name)
     const text = textOf(symbol.description)
     const pages = pagesOf(type)
-    const head = [heading(name, depth + 1), ...(text ? [separated(escaped(text))] : [])]
+    const head = [heading(name, depth + 1, anchors.get(id) as Anchor), ...(text ? [separated(escaped(text))] : [])]
     if (pages) {
       const byPage = new Map<string, { title: string; names: string[] }>()
       for (const field of type.fields) {
@@ -185,10 +191,10 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
     return [...head, ...(own.length > 0 ? [fieldTable(own, name)] : []), ...(type.index ? [`Any other field: ${code(write(any))}.`] : [])]
   }
 
-  const sections = plan.flatMap(({ field, types }) => {
+  const sections = plan.flatMap(({ field, own, types }) => {
     const nested = inside(field.type, '')
     return [
-      heading(field.name, depth),
+      heading(field.name, depth, own),
       `Type: ${typeCell(field.type)}. ${field.optional ? 'Optional' : 'Required'}.${field.default === undefined ? '' : ` Default: ${code(field.default)}.`}`,
       describe(field, field.name),
       ...(nested.length > 0 ? [fieldTable(nested, field.name)] : []),
@@ -197,7 +203,7 @@ export function optionsPart(surface: Surface, root: SurfaceSymbol, { depth, anch
   })
   const summary = table(
     ['Option', 'Type', 'Description'],
-    plan.map(({ field, own }) => [`[${code(field.name)}](#${own})`, typeCell(field.type), escaped(firstSentence(textOf(field.description)?.split(/\n\s*(?:[-*]|\d+\.)\s/)[0]) ?? (field.deprecated ? 'Deprecated.' : ''))].map(cell)),
+    plan.map(({ field, own }) => [`[${code(field.name)}](#${own.id})`, typeCell(field.type), escaped(firstSentence(textOf(field.description)?.split(/\n\s*(?:[-*]|\d+\.)\s/)[0]) ?? (field.deprecated ? 'Deprecated.' : ''))].map(cell)),
   )
   return { text: [summary, ...sections].join('\n\n'), undescribed, conflicts }
 }

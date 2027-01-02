@@ -16,7 +16,7 @@ const PAGE = '---\ntitle: Setup\n---\n\n## Options\n\nBefore.\n\n<FromSource ent
 
 const surface = (...symbols: SurfaceSymbol[]) => ({ package: '@demo/made', entry: 'config', symbols, notes: [] }) as unknown as Surface
 const part = (root: SurfaceSymbol, others: SurfaceSymbol[] = [], choices: Context['choices'] = []) =>
-  optionsPart(surface(root, ...others), root, { depth: 3, anchor: (heading) => heading.toLowerCase(), choices })
+  optionsPart(surface(root, ...others), root, { depth: 3, anchor: (heading) => ({ id: heading.toLowerCase(), written: false }), choices })
 
 describe('a page with tags', () => {
   let software: VersionsFile
@@ -56,7 +56,7 @@ describe('a page with tags', () => {
     const names = ['folder', 'level', 'hidden', 'limits', 'rules', 'dir']
     expect(sections.filter(({ depth }) => depth === 3).map(({ heading }) => heading)).toEqual(names)
     for (const { anchor, heading } of sections.filter(({ depth }) => depth === 3)) expect(text).toContain(`| [\`${heading}\`](#${anchor}) |`)
-    expect(text).toContain('### `folder`\n\nType: `string`. Optional.\n\nWhere the files are.\n- a folder\n- a disk\n\n### `level`')
+    expect(text).toContain('### `folder` [#config-folder]\n\nType: `string`. Optional.\n\nWhere the files are.\n- a folder\n- a disk\n\n### `level`')
     expect(text).toContain('Type: `number`. Optional. Default: `1`.')
     expect(text).toContain('**Deprecated.** Use `folder`.')
     expect(text).not.toContain('@example')
@@ -64,9 +64,16 @@ describe('a page with tags', () => {
   })
 
   it('keeps the anchors of the headings above the tag', () => {
-    const { text } = replace(PAGE.replace('## Options', '## Folder\n\nText.\n\n## Options'))
+    const { text } = replace(PAGE.replace('\n## Folder\n\nText.\n', '').replace('## Options', '## Folder\n\nText.\n\n## Options'))
     expect(text).toContain('[`folder`](#folder-1)')
     expect(parsePage(text).sections.filter(({ heading }) => heading === 'folder').map(({ anchor }) => anchor)).toEqual(['folder-1'])
+  })
+
+  it('leaves its anchor to a heading below the tag', () => {
+    const { text } = replace(PAGE)
+    expect(text).toContain('[`folder`](#config-folder)')
+    expect(text).toContain('### `folder` [#config-folder]\n')
+    expect(parsePage(text).sections.find(({ heading }) => heading === 'Folder')?.anchor).toBe('folder')
   })
 
   it('has each item of the list once, and the text of each column', () => {
@@ -129,7 +136,7 @@ describe('the options', () => {
 
   it('find the pages of a choice in the reference of the line', () => {
     const snapshot = temporary()
-    const dir = path.join(snapshot, '.reference/pages/model-config')
+    const dir = path.join(snapshot, '.reference/api/pages/model-config')
     mkdirSync(dir, { recursive: true })
     writeFileSync(path.join(dir, 'llama.json'), JSON.stringify({ kind: 'symbol', entries: [{ value: { name: 'config', by: 'type', values: ['"llm"', '"llama"'], type: 'Config' } }] }))
     const [pages] = choicePages(snapshot, 'made')

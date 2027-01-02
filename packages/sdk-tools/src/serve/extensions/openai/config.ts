@@ -29,7 +29,7 @@ declare module '@/serve/core/config/types' {
   }
 }
 
-/** `serve.openai` as a person writes it in `qvac.config.*`. Parsed by `parseOpenAIOptions`. */
+/** The options of `serve.openai`, as a person writes them in `qvac.config.*`. */
 export interface OpenAIOptions {
   /** The options of the audio endpoints. */
   audio?: {

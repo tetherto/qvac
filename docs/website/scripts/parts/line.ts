@@ -11,11 +11,11 @@ import type { VersionsFile } from '../../src/lib/versions-file'
 import type { ReferenceView } from '../../src/lib/reference-view'
 import { SOURCE_TAG } from '../contract/rules'
 import { parsePage } from '../contract/sections'
-import { DATA, FOLDER } from '../reference/publish'
+import { DATA } from '../reference/files'
 import { target as targetOf, type Entry } from '../surface/adapters/adapter'
 import type { Surface } from '../surface/ir'
 import { listPart } from './list'
-import { optionsPart, type ChoicePages, type Context, type Part } from './options'
+import { optionsPart, type Anchor, type ChoicePages, type Context, type Part } from './options'
 
 export interface PartsOptions {
   /** Where the surfaces are. By default, where `npm run docs:surface` writes them. */
@@ -41,8 +41,11 @@ const files = (dir: string, extension: string): string[] => (existsSync(dir) ? r
 /** The pages of the generated reference that describe one value of a choice, as the options of a type of model. */
 export function choicePages(snapshot: string, slug: string): ChoicePages[] {
   const found = new Map<string, Map<string, { title: string; href: string }>>()
-  const dir = path.join(snapshot, DATA, 'pages')
+  const dir = path.join(snapshot, DATA)
+  // Each reference has a folder, which is also its address: `api/pages/load-model.json`.
   for (const file of files(dir, '.json')) {
+    const [folder, kind, ...page] = file.split(path.sep)
+    if (kind !== 'pages') continue
     const view = JSON.parse(readFileSync(path.join(dir, file), 'utf-8')) as ReferenceView
     for (const { value } of view.kind === 'symbol' ? view.entries : []) {
       if (!value) continue
@@ -50,12 +53,27 @@ export function choicePages(snapshot: string, slug: string): ChoicePages[] {
       const pages = found.get(key) ?? new Map<string, { title: string; href: string }>()
       found.set(key, pages)
       const values = value.values.map((text) => String(JSON.parse(text)))
-      const address = file.replace(/\.json$/, '').split(path.sep).join('/')
+      const address = page.join('/').replace(/\.json$/, '')
       const title = `\`${value.name}\` of \`${values.find((text) => text === path.posix.basename(address)) ?? values[0]}\``
-      for (const text of values) if (!pages.has(text)) pages.set(text, { title, href: `/${slug}/${FOLDER}/${address}` })
+      for (const text of values) if (!pages.has(text)) pages.set(text, { title, href: `/${slug}/${folder}/${address}` })
     }
   }
   return [...found.values()]
+}
+
+/**
+ * The anchors of the generated headings. They come after the ones above them. A
+ * heading written below keeps the anchor that links use, and the generated one
+ * says another.
+ */
+function anchorsFor(id: string, above: Slugger, below: ReadonlySet<string>): (heading: string) => Anchor {
+  const written = new Slugger()
+  return (heading) => {
+    const next = new Slugger()
+    next.occurrences = { ...above.occurrences }
+    if (below.has(next.slug(heading))) return { id: written.slug(`${id}-${heading}`), written: true }
+    return { id: above.slug(heading), written: false }
+  }
 }
 
 /** The Markdown of an entry. A list has only values, and a file of options has a type. */
@@ -92,6 +110,7 @@ export function partsFor(line: Line, target: Target, options: PartsOptions): str
     for (const tag of tags.filter((item) => item.name === SOURCE_TAG)) {
       // The anchors of the generated headings come after the ones above them.
       for (; read < sections.length && sections[read].line < tag.line; read++) slugger.slug(sections[read].heading)
+      const below = new Set(sections.slice(read).map(({ anchor }) => anchor))
       const id = tag.attributes.entry
       const entry = entries.find((item) => item.id === id)
       const surface = path.join(surfaces, name, `${id}.json`)
@@ -109,7 +128,7 @@ export function partsFor(line: Line, target: Target, options: PartsOptions): str
         text = tag.block ? notice(`This preview does not have this part, because ${problem}.`, command) : ''
       } else {
         choices ??= choicePages(target.snapshot, line.slug)
-        const part = partOf(entry as Entry, JSON.parse(readFileSync(surface, 'utf-8')) as Surface, { depth: tag.depth + 1, anchor: (heading) => slugger.slug(heading), choices })
+        const part = partOf(entry as Entry, JSON.parse(readFileSync(surface, 'utf-8')) as Surface, { depth: tag.depth + 1, anchor: anchorsFor(String(id), slugger, below), choices })
         text = part.text
         done.push(String(id))
         if (part.undescribed.length > 0) report.push(`${id}: ${part.undescribed.length} with no description: ${part.undescribed.join(', ')}`)
