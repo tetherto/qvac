@@ -18,6 +18,8 @@ import {
   isProcessAlive,
   liveConsumers,
   managedServesDir,
+  ownsRecord,
+  pruneDeadConsumers,
   readRecord,
   removeConsumer,
   removeRecord,
@@ -539,5 +541,30 @@ test(
 test('sweepServes returns empty when the dir does not exist', async () => {
   await withFakeHome(async () => {
     assert.deepEqual(await sweepServes(), [])
+  })
+})
+
+test('ownsRecord tells a runner whether a replacement took over its record', async () => {
+  await withFakeHome(async () => {
+    assert.equal(ownsRecord('fk', process.pid), false)
+    await writeRecord(makeRecord({ fleetKey: 'fk', runnerPid: process.pid }))
+    assert.equal(ownsRecord('fk', process.pid), true)
+    await writeRecord(makeRecord({ fleetKey: 'fk', runnerPid: DEAD_PID }))
+    assert.equal(ownsRecord('fk', process.pid), false)
+  })
+})
+
+test('pruneDeadConsumers keeps live consumers and removes an empty directory', async () => {
+  await withFakeHome(async () => {
+    await addConsumer('fk', `${process.pid}.live`)
+    await addConsumer('fk', `${DEAD_PID}.dead`)
+    pruneDeadConsumers('fk')
+    assert.deepEqual(await readdir(consumersDir('fk')), [`${process.pid}.live`])
+    removeConsumer('fk', `${process.pid}.live`)
+    await assert.rejects(stat(consumersDir('fk')), { code: 'ENOENT' })
+
+    await addConsumer('dead-only', DEAD_PID)
+    pruneDeadConsumers('dead-only')
+    await assert.rejects(stat(consumersDir('dead-only')), { code: 'ENOENT' })
   })
 })

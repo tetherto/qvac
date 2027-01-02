@@ -64,6 +64,20 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ object: 'list', data: [] }))
     return
   }
+  if (req.url === '/v1/chat/completions' && apiKey) {
+    if (req.headers.authorization !== 'Bearer ' + apiKey) { res.statusCode = 401; res.end(); return }
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => {
+      if (process.env.FAKE_SERVE_CHAT_LOG) require('node:fs').appendFileSync(process.env.FAKE_SERVE_CHAT_LOG, process.pid + '\\n')
+      if (body.includes('crash-now')) process.kill(process.pid, 'SIGKILL')
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ id: 'c', object: 'chat.completion', created: 0, model: 'm',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'from-serve' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+    })
+    return
+  }
   res.statusCode = 404
   res.end()
 })
@@ -121,6 +135,12 @@ const APP_NAME_FILE_KEY = 'FAKE_SERVE_APP_NAME_FILE'
 export function setAppNameFile(path: string | undefined): void {
   if (path === undefined) delete process.env[APP_NAME_FILE_KEY]
   else process.env[APP_NAME_FILE_KEY] = path
+}
+
+const CHAT_LOG_KEY = 'FAKE_SERVE_CHAT_LOG'
+export function setChatLog(path: string | undefined): void {
+  if (path === undefined) delete process.env[CHAT_LOG_KEY]
+  else process.env[CHAT_LOG_KEY] = path
 }
 
 const ARGV_FILE_KEY = 'FAKE_SERVE_ARGV_FILE'

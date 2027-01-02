@@ -211,7 +211,6 @@ test('managed crash recovery sends the replacement record key', { skip }, async 
         typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       if (url.endsWith('/models') || url.includes('/qvac/identity')) return fetch(input, init)
       completionAttempts += 1
-      if (completionAttempts === 1) return fetch(input, init)
       recoveredAuth = new Headers(
         init?.headers ?? (input instanceof Request ? input.headers : undefined)
       ).get('authorization')
@@ -258,7 +257,8 @@ test('managed crash recovery sends the replacement record key', { skip }, async 
       assert.notEqual(after.apiKey, before.apiKey)
       assert.equal(recoveredAuth, `Bearer ${after.apiKey}`)
       assert.equal(provider.apiKey, after.apiKey)
-      assert.equal(completionAttempts, 2)
+      // The dead serve failed its identity check, so only the new one was asked.
+      assert.equal(completionAttempts, 1)
       await provider.close()
     } finally {
       setBehavior(undefined)

@@ -1,10 +1,21 @@
-import { chmodSync, mkdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { DEFAULT_SERVE_START_TIMEOUT_MS } from '../defaults.js'
 import { verifyServeIdentity } from './serve-identity.js'
+import { fetchVerified, prepareRequest } from './verified-fetch.js'
 
 // Shared, cross-process registry of managed serves. Each running serve is
 // described by one record keyed by its *fleet key* (model set + config + host),
@@ -172,6 +183,15 @@ async function readRecords<T>(parse: (raw: string) => T | undefined): Promise<T[
   return records
 }
 
+// Sync, as the runner's exit path needs.
+export function ownsRecord(fleetKey: string, runnerPid: number): boolean {
+  try {
+    return parseRecordBase(readFileSync(recordPath(fleetKey), 'utf8'))?.runnerPid === runnerPid
+  } catch {
+    return false
+  }
+}
+
 // Drops a serve record. By default it also clears the consumers dir (the serve
 // is gone, so its markers are meaningless). Pass `preserveConsumers` when a new
 // runner will respawn this exact fleet key — the live markers must survive the
@@ -203,11 +223,19 @@ export function removeRecord(fleetKey: string, opts?: { preserveConsumers?: bool
 export async function addConsumer(fleetKey: string, consumerId: string | number): Promise<void> {
   await ensureManagedServesDir()
   const dir = consumersDir(fleetKey)
-  await mkdir(dir, { recursive: true, mode: 0o700 })
-  await chmod(dir, 0o700)
   const marker = join(dir, String(consumerId))
-  await writeFile(marker, '', { encoding: 'utf8', mode: 0o600 })
-  await chmod(marker, 0o600)
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      await chmod(dir, 0o700)
+      await writeFile(marker, '', { encoding: 'utf8', mode: 0o600 })
+      await chmod(marker, 0o600)
+      return
+    } catch (err) {
+      // The last consumer's exit removes the empty directory, maybe just now.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || attempt === 5) throw err
+    }
+  }
 }
 
 // Sync (and best-effort) so it works in `process.on('exit')` handlers too, where
@@ -218,6 +246,29 @@ export function removeConsumer(fleetKey: string, consumerId: string | number): v
   } catch {
     // best-effort
   }
+  removeEmptyConsumersDir(fleetKey)
+}
+
+function removeEmptyConsumersDir(fleetKey: string): void {
+  try {
+    rmdirSync(consumersDir(fleetKey))
+  } catch {
+    // already gone, or still has consumers
+  }
+}
+
+// Drops dead consumers only: a live one brings up the next serve for this key,
+// whose runner would otherwise see none and reap it. Sync, for the runner's exit.
+export function pruneDeadConsumers(fleetKey: string): void {
+  const dir = consumersDir(fleetKey)
+  try {
+    for (const file of readdirSync(dir)) {
+      if (!isProcessAlive(Number.parseInt(file, 10))) unlinkSync(join(dir, file))
+    }
+  } catch {
+    // best-effort
+  }
+  removeEmptyConsumersDir(fleetKey)
 }
 
 // Returns the live consumer pids, pruning marker files for dead processes as a
@@ -251,20 +302,28 @@ export async function liveConsumers(fleetKey: string): Promise<number[]> {
 // that predates managed auth. Only ever used on a record whose baseURL has
 // already been checked against its own host/port. With a key, the listener must
 // first prove it holds that key: the recorded serve may have died and another
-// local process taken its port.
+// local process taken its port. `fetchImpl` is only passed for a caller-supplied
+// `fetch`; without one, proof and key travel on the same connection.
 export async function healthCheck(
   baseURL: string,
   apiKey: string | undefined,
-  fetchImpl: typeof fetch,
+  fetchImpl?: typeof fetch,
   timeoutMs = 2_000
 ): Promise<boolean> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    if (apiKey !== undefined) {
-      if (!(await verifyServeIdentity(baseURL, apiKey, fetchImpl, controller.signal))) return false
+    if (apiKey !== undefined && fetchImpl === undefined) {
+      const request = await prepareRequest(`${baseURL}/models`, undefined)
+      const res = await fetchVerified({ baseURL, apiKey }, request, controller.signal)
+      await res.body?.cancel()
+      return res.ok
     }
-    const res = await fetchImpl(`${baseURL}/models`, {
+    const send = fetchImpl ?? fetch
+    if (apiKey !== undefined) {
+      if (!(await verifyServeIdentity(baseURL, apiKey, send, controller.signal))) return false
+    }
+    const res = await send(`${baseURL}/models`, {
       ...(apiKey === undefined ? {} : { headers: { authorization: `Bearer ${apiKey}` } }),
       signal: controller.signal
     })
@@ -281,7 +340,7 @@ export async function healthCheck(
 // attaching to an orphan that the next sweep would kill.)
 export async function findReusableServe(
   fleetKey: string,
-  fetchImpl: typeof fetch
+  fetchImpl?: typeof fetch
 ): Promise<ServeRecord | undefined> {
   const rec = await readRecord(fleetKey)
   if (rec === undefined) return undefined
@@ -294,7 +353,7 @@ export async function findReusableServe(
 // runner is alive (the runner owns idle reaping). Dead serve → drop record.
 // Live serve with a dead runner → kill the orphan and drop the record. Returns
 // the fleet keys swept.
-export async function sweepServes(fetchImpl: typeof fetch = fetch): Promise<string[]> {
+export async function sweepServes(fetchImpl?: typeof fetch): Promise<string[]> {
   const records = await readSweepRecords()
   const swept: string[] = []
   for (const rec of records) {

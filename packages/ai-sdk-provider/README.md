@@ -156,9 +156,9 @@ External mode (above) assumes you've already authored a `qvac.config.json` and h
 
 The serve is **shared and self-cleaning**: a second session (or a separate tool) asking for the same models attaches to the already-warm serve instead of paying another cold start, and the serve is torn down by a detached supervisor a few minutes after the last user goes away. You never have to babysit a process — see [Shared serves & lifecycle](#shared-serves--lifecycle).
 
-Managed mode generates a cryptographically random API key for each new serve fleet, stores it in the private managed registry record, and reuses that record's key when attaching to the same fleet. The provider owns this key: a caller-supplied `authorization` header is replaced with the resolved managed key. The key only goes to a listener that has proved it holds it: a new serve reports the port it bound on a pipe only the provider can read, and a reused serve must answer the serve's `/qvac/identity` challenge first. A `serveBinPath` binary without `--ready-fd` fails with `CliUpgradeRequiredError`.
+Managed mode generates a cryptographically random API key for each new serve fleet, stores it in the private managed registry record, and reuses that record's key when attaching to the same fleet. The provider owns this key: a caller-supplied `authorization` header is replaced with the resolved managed key. The key and your requests only go to a listener that has proved it holds that key: a new serve reports the port it bound on a pipe only the provider can read, and every request first runs the serve's `/qvac/identity` challenge on the connection it will use. A process that takes over the port of a crashed serve receives neither. A `serveBinPath` binary without `--ready-fd` fails with `CliUpgradeRequiredError`.
 
-Custom `fetch` wrappers receive requests after managed authorization has been applied. Treat the `Authorization` header as secret material and do not log request headers.
+Custom `fetch` wrappers receive requests after managed authorization has been applied. The provider runs the identity challenge through your `fetch` before each request, but it cannot tie the two to one connection, so a serve that dies between them leaves a short window the default transport does not have. Treat the `Authorization` header as secret material and do not log request headers.
 
 ```bash
 # Managed mode needs the QVAC SDK tools available (optional peer dependency):
@@ -226,16 +226,15 @@ interface QvacManagedModel {
 
 The resolved provider also exposes `provider.port`, `provider.pid`, and `provider.baseURL` for diagnostics.
 
-Its read-only `provider.apiKey` getter returns the key of the serve currently in use, for trusted in-process adapters that must talk to the managed serve outside the provider's own `fetch`:
+To call the managed serve directly, use `provider.fetch`. It is the transport the provider itself uses: it verifies the serve, adds the key, and recovers from a crash. It always talks to the live serve, whatever origin the URL names:
 
 ```ts
 await using qvac = await createQvac({ mode: 'managed', models: ['QWEN3_8B_INST_Q4_K_M'] })
 
-// Read it fresh per request: crash recovery respawns the serve with a new key.
-const res = await fetch(`${qvac.baseURL}/models`, {
-  headers: { authorization: `Bearer ${qvac.apiKey}` }
-})
+const res = await qvac.fetch(`${qvac.baseURL}/models`)
 ```
+
+The read-only `provider.apiKey` getter returns the key of the serve currently in use, for clients that cannot use `provider.fetch`. Such a client skips the identity check, so if the serve dies, another local process that takes its port can receive the key and the requests. Read the key fresh per request: crash recovery respawns the serve with a new one.
 
 Treat it as secret material. The property is non-enumerable, so `{ ...provider }`, `Object.keys(provider)`, and object dumps never carry it; never log it or hand it to an untrusted process.
 
@@ -270,7 +269,8 @@ Managed mode runs `qvac-sdk serve` as a **shared, self-cleaning daemon** so that
 - **Fleet key & reuse.** Each managed provider derives a _fleet key_ from its exact serve config (model set + per-model `config` + bind host + `serveBinPath` + a non-default `QVAC_APP_NAME`). `createQvac` reuses any healthy serve with a matching key and only spawns a new one when none exists. Two sessions that request the same models share one process; two that request different models (or different `ctxSize`, host, or `qvac-sdk` binary) each get their own.
 - **Detached supervisor.** The serve is owned by a small detached runner — not by your process — so it survives your script exiting and can be shared. The runner reaps the serve once **no consumer process has been alive for `serveIdleTimeout`** (default 5 min). A _consumer_ is a process that called `createQvac` and hasn't `close()`d or exited — liveness is tracked by those processes, **not** by request traffic. This means a tool that connects straight to `baseURL` (OpenCode, Cline, Aider) does **not** by itself keep the serve alive; the process that resolved the `baseURL` must stay alive for the duration (see [Using with coding agents](#using-with-coding-agents)).
 - **`close()` detaches, it doesn't kill.** Calling `provider.close()` (or leaving an `await using` scope) deregisters _your_ session. A serve still in use by another session keeps running; an unused one is reaped after the idle timeout. An abrupt exit (Ctrl-C, crash) is handled too — the runner prunes dead consumers automatically.
-- **Crash recovery.** If the underlying serve is gone when a request goes out (connection refused), the provider's `fetch` transparently re-resolves — reattaching to a healthy serve or spawning a fresh one — and retries that request once. Only connection-refused is retried, so a completion that the serve had already begun processing is never blindly replayed.
+- **Crash recovery.** If the underlying serve is gone when a request goes out, or something else answers on its port, the provider's `fetch` transparently re-resolves — reattaching to a healthy serve or spawning a fresh one — and retries that request once. Only a request that was never sent is retried, so the provider never replays a completion the serve had already begun processing. The AI SDK's own `maxRetries` still applies on top; set it to `0` to rule that out. If the replacement cannot start, the request fails with the startup error (such as `ServeSpawnFailedError`); if the serve still cannot be verified, it fails with a `ServeUnverifiedError` as its `cause`.
+- **Stalled serves.** On the default transport, a request without an `abortSignal` fails once the serve has been silent for 5 minutes. With one, it waits until the signal fires; a `Request` passed to `fetch` always carries one. A custom `fetch` sets its own limits.
 - **Private serves.** Pass `reuse: false` (or pin `servePort`) to force a dedicated serve that is **not** shared and is reaped as soon as your process exits.
 - **Self-healing registry.** Records live under `~/.qvac/managed-serves/`. Every `createQvac` first sweeps the registry, dropping dead records and terminating any serve whose runner has died — so a hard crash can never strand a process or wedge reuse. The sweep also reaps serves left behind by a provider version that predates managed authentication (their records carry no key, so they are probed anonymously and shut down rather than left listening unauthenticated), and removes abandoned one-shot runner handoff files once no runner could still be waiting to read one.
 
@@ -279,7 +279,7 @@ Managed mode runs `qvac-sdk serve` as a **shared, self-cleaning daemon** so that
 - **Startup is gated on model preload.** `qvac-sdk serve` does not open its port until every preloaded model is ready, and a cold P2P download can take minutes — hence the generous default `serveStartTimeout`. Raise it for large models.
 - **External mode pays nothing.** The managed subsystem (and its `node:child_process` / `@qvac/sdk-tools` resolution) is dynamically imported only when `mode: 'managed'` is set.
 - **Node 22+ and Bun.** The managed subsystem uses only portable `node:` APIs — no Bun-specific calls.
-- **Typed errors.** Managed setup throws structured errors you can `instanceof`-check: `UnknownManagedModelError`, `DuplicateManagedModelError`, `MultipleDefaultManagedModelsError`, `CliNotFoundError`, `ServeStartTimeoutError`, `ServeSpawnFailedError`, `ServeExitedError`, and `CliUpgradeRequiredError` (all extending `QvacManagedModeError`, with a `.code` from `QvacManagedErrorCode`). They're exported from the package root.
+- **Typed errors.** Managed mode throws structured errors you can `instanceof`-check: `UnknownManagedModelError`, `DuplicateManagedModelError`, `MultipleDefaultManagedModelsError`, `CliNotFoundError`, `ServeStartTimeoutError`, `ServeSpawnFailedError`, `ServeExitedError`, `CliUpgradeRequiredError`, `ServeUnverifiedError`, `ServeConnectionLostError`, and `ServeResponseTimeoutError` (all extending `QvacManagedModeError`, with a `.code` from `QvacManagedErrorCode`). The last three arrive as the `cause` of a `TypeError: fetch failed`, the shape `fetch` itself uses; once a response has started, reading its body rejects instead. They're exported from the package root.
 
 ---
 

@@ -19,6 +19,7 @@ import {
   ServeSpawnFailedError,
   ServeStartTimeoutError
 } from './errors.js'
+import { healthCheck } from './registry.js'
 
 // Low-level lifecycle of a single `qvac-sdk serve --openai` child: resolve the
 // command, spawn, learn its port, wait until healthy, and stop. Deliberately
@@ -156,11 +157,9 @@ async function waitForHealth(params: {
   child: ChildProcess
   baseURL: string
   timeoutMs: number
-  fetchImpl: typeof fetch
   getTail: () => string
 }): Promise<void> {
-  const { apiKey, child, baseURL, timeoutMs, fetchImpl, getTail } = params
-  const healthUrl = `${baseURL}/models`
+  const { apiKey, child, baseURL, timeoutMs, getTail } = params
   const deadline = Date.now() + timeoutMs
 
   const state: {
@@ -191,21 +190,7 @@ async function waitForHealth(params: {
       throw new ServeExitedError(state.exit.code, state.exit.signal, getTail())
     }
 
-    try {
-      const controller = new AbortController()
-      const attemptTimer = setTimeout(() => controller.abort(), 2000)
-      try {
-        const res = await fetchImpl(healthUrl, {
-          headers: { authorization: `Bearer ${apiKey}` },
-          signal: controller.signal
-        })
-        if (res.ok) return
-      } finally {
-        clearTimeout(attemptTimer)
-      }
-    } catch {
-      // Connection refused / aborted: serve not listening yet. Keep polling.
-    }
+    if (await healthCheck(baseURL, apiKey)) return
 
     if (Date.now() >= deadline) {
       throw new ServeStartTimeoutError(timeoutMs, baseURL)
@@ -283,7 +268,6 @@ export interface SpawnServeOptions {
   readonly serveBinPath?: string
   // Pinned by the caller so every launch for one fleet key uses one app's data.
   readonly appName?: string
-  readonly fetchImpl?: typeof fetch
 }
 
 export interface SpawnedServe {
@@ -301,7 +285,6 @@ export interface SpawnedServe {
 export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedServe> {
   const host = options.host ?? DEFAULT_SERVE_HOST
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_SERVE_START_TIMEOUT_MS
-  const fetchImpl = options.fetchImpl ?? fetch
   const { command, baseArgs, apiKeyFile } = resolveServeCommand(options.serveBinPath)
   const requestedPort = options.port ?? 0
 
@@ -364,7 +347,6 @@ export async function spawnServe(options: SpawnServeOptions): Promise<SpawnedSer
       child,
       baseURL,
       timeoutMs: Math.max(deadline - Date.now(), 0),
-      fetchImpl,
       getTail
     })
   } catch (err) {

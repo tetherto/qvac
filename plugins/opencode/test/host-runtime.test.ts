@@ -17,7 +17,22 @@ import type { ManagedServeHostConfig } from '../src/managed-serve-config.ts'
 import type { HostListening } from '../src/managed-serve-handshake.ts'
 
 const SERVE_KEY = 's'.repeat(43)
-const ROTATED_SERVE_KEY = 'r'.repeat(43)
+
+// Stands in for the managed provider's fetch, which sets the serve's own key.
+const serveFetch: typeof fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input)
+  const headers = new Headers(init?.headers)
+  headers.set('authorization', `Bearer ${SERVE_KEY}`)
+  return fetch(url, { ...init, headers })
+}
+
+function fetchFrom(port: number): typeof fetch {
+  return (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    url.port = String(port)
+    return serveFetch(url, init)
+  }
+}
 
 interface ServeStub {
   readonly baseURL: string
@@ -135,7 +150,7 @@ test('host emits the listening handshake before managed serve resolves', async (
     assert.deepEqual(upstream.authorizations, [])
 
     releaseManaged({
-      apiKey: SERVE_KEY,
+      fetch: fetchFrom(upstream.port),
       baseURL: upstream.baseURL,
       port: upstream.port,
       pid: process.pid,
@@ -178,46 +193,7 @@ test(
   }
 )
 
-test('host reads the managed serve key live on every upstream request', async () => {
-  const upstream = await startServeStub()
-  let liveKey = SERVE_KEY
-  const handle: ManagedServeHandle = {
-    get apiKey() {
-      return liveKey
-    },
-    baseURL: upstream.baseURL,
-    port: upstream.port,
-    pid: process.pid,
-    close: () => Promise.resolve()
-  }
-  const handshakes: HostListening[] = []
-  const host = await startManagedServeHost({
-    config: hostConfig(),
-    logger: quietLogger(),
-    emitHandshake: (payload) => handshakes.push(payload),
-    startManagedServe: () => Promise.resolve(handle)
-  })
-  const listening = handshakes[0]
-  assert.ok(listening)
-  try {
-    assert.equal((await getModels(listening.baseURL, listening.proxyToken)).status, 200)
-    // A replacement serve rotates the key; the next request must use it with no
-    // polling window in between.
-    liveKey = ROTATED_SERVE_KEY
-    assert.equal((await getModels(listening.baseURL, listening.proxyToken)).status, 200)
-
-    assert.deepEqual(upstream.authorizations, [
-      `Bearer ${SERVE_KEY}`,
-      `Bearer ${ROTATED_SERVE_KEY}`
-    ])
-    assert.doesNotMatch(JSON.stringify(listening), new RegExp(SERVE_KEY))
-  } finally {
-    await host.stop('test')
-    await upstream.close()
-  }
-})
-
-test('host fails startup when the managed provider exposes no apiKey', async () => {
+test('host fails startup when the managed provider exposes no fetch', async () => {
   const upstream = await startServeStub()
   let closed = 0
   const handshakes: HostListening[] = []
@@ -226,9 +202,10 @@ test('host fails startup when the managed provider exposes no apiKey', async () 
     logger: quietLogger(),
     emitHandshake: (payload) => handshakes.push(payload),
     // A published @qvac/ai-sdk-provider older than the one that added
-    // `ManagedQvacProvider.apiKey` resolves a handle without the getter.
+    // `ManagedQvacProvider.fetch` resolves a handle without the getter.
     startManagedServe: () =>
       Promise.resolve({
+        apiKey: SERVE_KEY,
         baseURL: upstream.baseURL,
         port: upstream.port,
         pid: process.pid,
@@ -264,29 +241,6 @@ test('host fails startup when the managed provider exposes no apiKey', async () 
   }
 })
 
-test('host fails startup when the managed provider apiKey is not usable', async () => {
-  const upstream = await startServeStub()
-  const host = await startManagedServeHost({
-    config: hostConfig(),
-    logger: quietLogger(),
-    emitHandshake: () => {},
-    startManagedServe: () =>
-      Promise.resolve({
-        apiKey: '   ',
-        baseURL: upstream.baseURL,
-        port: upstream.port,
-        pid: process.pid,
-        close: () => Promise.resolve()
-      })
-  })
-  try {
-    await assert.rejects(host.whenManaged, { name: 'IncompatibleProviderError' })
-  } finally {
-    await host.stop('test')
-    await upstream.close()
-  }
-})
-
 test('host startup failure for an incompatible provider never logs the serve key', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'qvac-host-incompat-'))
   const logFile = join(dir, 'host.log')
@@ -304,7 +258,7 @@ test('host startup failure for an incompatible provider never logs the serve key
     emitHandshake: () => {},
     startManagedServe: () =>
       Promise.resolve({
-        apiKey: SERVE_KEY,
+        fetch: serveFetch,
         baseURL: 'not a url',
         port: upstream.port,
         pid: process.pid,
@@ -340,7 +294,7 @@ test('host debug and log output never contain the proxy token or the serve key',
     emitHandshake: (payload) => handshakes.push(payload),
     startManagedServe: () =>
       Promise.resolve({
-        apiKey: SERVE_KEY,
+        fetch: fetchFrom(upstream.port),
         baseURL: upstream.baseURL,
         port: upstream.port,
         pid: process.pid,
@@ -380,7 +334,7 @@ test('host refuses a managed serve reported on a non-loopback host', async () =>
     // an off-host serve would exfiltrate that credential.
     startManagedServe: () =>
       Promise.resolve({
-        apiKey: SERVE_KEY,
+        fetch: serveFetch,
         baseURL: 'http://203.0.113.7:8080/v1',
         port: 8080,
         pid: process.pid,
@@ -447,7 +401,7 @@ test('hop-by-hop headers are not relayed to serve', async () => {
     emitHandshake: (payload) => handshakes.push(payload),
     startManagedServe: () =>
       Promise.resolve({
-        apiKey: SERVE_KEY,
+        fetch: fetchFrom(upstream.port),
         baseURL: upstream.baseURL,
         port: upstream.port,
         pid: process.pid,
@@ -541,7 +495,7 @@ async function startRecordingServe(): Promise<RecordingServe> {
   assert.ok(typeof addr === 'object' && addr !== null)
   return {
     handle: {
-      apiKey: SERVE_KEY,
+      fetch: fetchFrom(addr.port),
       baseURL: `http://127.0.0.1:${addr.port}/v1`,
       port: addr.port,
       pid: process.pid,
@@ -681,7 +635,7 @@ test('host closes a serve that finishes starting after the host stopped', async 
   })
   await host.stop('test')
   release({
-    apiKey: SERVE_KEY,
+    fetch: serveFetch,
     baseURL: 'http://127.0.0.1:1/v1',
     port: 1,
     pid: process.pid,
@@ -704,7 +658,7 @@ test('host starts without the projection model when the serve reports a failed l
   assert.ok(typeof addr === 'object' && addr !== null)
   let closedFailed = 0
   const failed: ManagedServeHandle = {
-    apiKey: SERVE_KEY,
+    fetch: fetchFrom(addr.port),
     baseURL: `http://127.0.0.1:${addr.port}/v1`,
     port: addr.port,
     pid: process.pid,

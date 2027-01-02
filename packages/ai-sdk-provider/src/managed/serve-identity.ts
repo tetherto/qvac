@@ -11,6 +11,28 @@ function expectedProof(apiKey: string, nonce: string, port: number): string {
     .digest('base64url')
 }
 
+export interface IdentityChallenge {
+  readonly path: string
+  isProvenBy(body: string): boolean
+}
+
+export function createIdentityChallenge(apiKey: string, port: number): IdentityChallenge {
+  const nonce = randomBytes(32).toString('base64url')
+  return {
+    path: `${IDENTITY_PATH}?nonce=${nonce}`,
+    isProvenBy(body) {
+      try {
+        const parsed = JSON.parse(body) as { proof?: unknown } | null
+        return parsed?.proof === expectedProof(apiKey, nonce, port)
+      } catch {
+        return false
+      }
+    }
+  }
+}
+
+// For a caller-supplied `fetch`, whose connections are out of our hands: the
+// request that follows may travel on another connection than the challenge did.
 export async function verifyServeIdentity(
   baseURL: string,
   apiKey: string,
@@ -18,12 +40,10 @@ export async function verifyServeIdentity(
   signal?: AbortSignal
 ): Promise<boolean> {
   const url = new URL(baseURL)
-  const port = url.port === '' ? 80 : Number(url.port)
-  const nonce = randomBytes(32).toString('base64url')
-  const res = await fetchImpl(`${url.origin}${IDENTITY_PATH}?nonce=${nonce}`, {
+  const challenge = createIdentityChallenge(apiKey, url.port === '' ? 80 : Number(url.port))
+  const res = await fetchImpl(`${url.origin}${challenge.path}`, {
     ...(signal === undefined ? {} : { signal })
   })
   if (!res.ok) return false
-  const body = (await res.json().catch(() => undefined)) as { proof?: unknown } | undefined
-  return body?.proof === expectedProof(apiKey, nonce, port)
+  return challenge.isProvenBy(await res.text())
 }

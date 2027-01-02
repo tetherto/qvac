@@ -10,12 +10,15 @@ import {
   DEFAULT_SERVE_START_TIMEOUT_MS,
   PARENT_WATCH_INTERVAL_MS,
   SERVE_HEALTH_POLL_INTERVAL_MS,
+  SERVE_IDENTITY_TIMEOUT_MS,
+  SERVE_RESEND_DELAY_MS,
+  SERVE_SILENCE_TIMEOUT_MS,
   SPAWN_LOCK_STALE_MS
 } from '../defaults.js'
 import { createExternalQvac } from '../provider.js'
 import type { ManagedQvacProvider, QvacManagedOptions } from '../types.js'
 import { synthesizeServeConfig, writeEphemeralConfig } from './config-synthesizer.js'
-import { ServeSpawnFailedError, ServeStartTimeoutError } from './errors.js'
+import { ServeSpawnFailedError, ServeStartTimeoutError, ServeUnverifiedError } from './errors.js'
 import { computeFleetKey } from './fleet-key.js'
 import {
   addConsumer,
@@ -31,7 +34,10 @@ import {
 } from './registry.js'
 import { runnerSpawnSpec, writeRunnerParamsFile } from './runner.js'
 import type { RunnerParams } from './runner.js'
+import { verifyServeIdentity } from './serve-identity.js'
 import { MANAGED_SERVE_APP_NAME, serveAppName } from './serve-process.js'
+import { fetchVerified, prepareRequest } from './verified-fetch.js'
+import type { ServeTarget } from './verified-fetch.js'
 
 interface Resolved {
   readonly apiKey: string
@@ -121,7 +127,7 @@ export async function releaseLock(key: string): Promise<void> {
 // undefined on the deadline (caller decides whether to retry or fail).
 async function waitForHealthyRecord(
   fleetKey: string,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   untilMs: number
 ): Promise<Resolved | undefined> {
   while (Date.now() < untilMs) {
@@ -162,9 +168,7 @@ async function spawnRunner(params: RunnerParams): Promise<void> {
 export async function startManagedQvac(options: QvacManagedOptions): Promise<ManagedQvacProvider> {
   const host = options.serveHost ?? DEFAULT_SERVE_HOST
   const startTimeoutMs = options.serveStartTimeout ?? DEFAULT_SERVE_START_TIMEOUT_MS
-  // Health checks (and respawn retries) use the raw fetch, never the provider's
-  // own — a caller's custom fetch may be scoped to the API surface.
-  const fetchImpl = options.fetch ?? fetch
+  const fetchImpl = options.fetch
   const pid = process.pid
   // A per-provider-instance consumer id (pid-prefixed so liveness pruning still
   // works) so two providers in this process sharing a fleet key each hold their
@@ -323,44 +327,91 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
 
   // Single-flight re-resolution so a burst of in-flight requests hitting a dead
   // serve triggers exactly one recovery, not one per request.
-  let resolving: Promise<Resolved> | null = null
-  function reresolve(): Promise<Resolved> {
-    resolving ??= resolveServe().finally(() => {
-      resolving = null
-    })
+  let resolving: Promise<void> | null = null
+  function reresolve(): Promise<void> {
+    resolving ??= resolveServe()
+      .then((resolved) => {
+        if (closed) return
+        live.apiKey = resolved.apiKey
+        live.baseURL = resolved.baseURL
+        live.port = resolved.port
+        live.servePid = resolved.servePid
+      })
+      .finally(() => {
+        resolving = null
+        // close() may have won the race: resolveServe re-added our consumer
+        // marker after close() removed it, which would keep a serve warm.
+        if (closed) removeConsumer(fleetKey, consumerId)
+      })
     return resolving
   }
 
-  const baseFetch = options.fetch ?? fetch
+  // A serve that is merely slow, or unreachable for a moment, must not be
+  // replaced: that would load the models a second time beside it.
+  async function isStillRunning(target: ServeTarget): Promise<boolean> {
+    const rec = await readRecord(fleetKey).catch(() => undefined)
+    return (
+      rec !== undefined &&
+      rec.apiKey === target.apiKey &&
+      isProcessAlive(rec.servePid) &&
+      isProcessAlive(rec.runnerPid)
+    )
+  }
 
-  // Wrap fetch to (a) retarget every request at the currently-live serve origin
-  // — so a respawn on a new port is transparent — and (b) recover from a dead
-  // serve by re-resolving and retrying once. After close() we never re-resolve.
+  // Every request goes to the live serve, whatever origin it names, and only
+  // after that serve proved its identity. If it cannot, re-resolve and retry
+  // once. After close() we never re-resolve.
   const wrappedFetch: typeof fetch = async (input, init) => {
-    try {
-      return await baseFetch(
-        retargetUrl(input, live.baseURL),
-        withManagedAuthorization(input, init, live.apiKey)
-      )
-    } catch (err) {
-      if (closed || !isRetryableConnError(err)) throw err
-      const resolved = await reresolve()
-      // close() may have won the race while we awaited: resolveServe re-added
-      // our consumer marker after close() removed it (and dropped the exit
-      // hook), so it would linger until process exit and keep the serve warm.
-      // Undo the re-registration and surface the original error.
-      if (closed) {
-        removeConsumer(fleetKey, consumerId)
-        throw err
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    signal?.throwIfAborted()
+    const customFetch = options.fetch
+    const prepared =
+      customFetch === undefined ? await abortable(prepareRequest(input, init), signal) : undefined
+
+    function send(target: ServeTarget): Promise<Response> {
+      return prepared === undefined
+        ? sendThrough(customFetch ?? fetch, target, input, init, signal)
+        : fetchVerified(target, prepared, signal)
+    }
+
+    let silentSince = Date.now()
+    let recovered = false
+    let resent = false
+    while (true) {
+      const target: ServeTarget = { baseURL: live.baseURL, apiKey: live.apiKey }
+      try {
+        return await send(target)
+      } catch (err) {
+        if (closed || !wasNeverSent(err)) throw asFetchError(err)
+        // Another request may have recovered already.
+        if (live.apiKey !== target.apiKey) {
+          silentSince = Date.now()
+          continue
+        }
+        if (!portWasLost(err) && (await isStillRunning(target))) {
+          // Stalled: wait for it, as a request it had already accepted would.
+          if (err instanceof ServeUnverifiedError && err.reason === 'timeout') {
+            if (signal === undefined && Date.now() - silentSince >= SERVE_SILENCE_TIMEOUT_MS) {
+              throw asFetchError(err)
+            }
+            continue
+          }
+          if (resent) throw asFetchError(err)
+          resent = true
+          await delay(SERVE_RESEND_DELAY_MS)
+          continue
+        }
+        // A recovery may have finished during the liveness check.
+        if (live.apiKey !== target.apiKey) {
+          silentSince = Date.now()
+          continue
+        }
+        if (recovered) throw asFetchError(err)
+        recovered = true
+        await abortable(reresolve(), signal)
+        if (closed) throw asFetchError(err)
+        silentSince = Date.now()
       }
-      live.apiKey = resolved.apiKey
-      live.baseURL = resolved.baseURL
-      live.port = resolved.port
-      live.servePid = resolved.servePid
-      return baseFetch(
-        retargetUrl(input, live.baseURL),
-        withManagedAuthorization(input, init, live.apiKey)
-      )
     }
   }
 
@@ -398,6 +449,7 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
   // descriptor stops it being swapped for an attacker-chosen value.
   Object.defineProperties(base, {
     apiKey: { get: () => live.apiKey, enumerable: false, configurable: false },
+    fetch: { value: wrappedFetch, enumerable: false, configurable: false },
     baseURL: { get: () => live.baseURL, enumerable: true, configurable: true },
     port: { get: () => live.port, enumerable: true, configurable: true },
     pid: { get: () => live.servePid, enumerable: true, configurable: true }
@@ -405,6 +457,55 @@ export async function startManagedQvac(options: QvacManagedOptions): Promise<Man
   const managed = Object.assign(base, { close, [Symbol.asyncDispose]: close })
 
   return managed as ManagedQvacProvider
+}
+
+// A caller-supplied `fetch` owns its connections, so the proof and the request
+// may use different ones; checking before each request is as close as it gets.
+async function sendThrough(
+  customFetch: typeof fetch,
+  target: ServeTarget,
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  signal: AbortSignal | undefined
+): Promise<Response> {
+  const timeout = AbortSignal.timeout(SERVE_IDENTITY_TIMEOUT_MS)
+  let proven: boolean
+  try {
+    proven = await verifyServeIdentity(
+      target.baseURL,
+      target.apiKey,
+      customFetch,
+      signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+    )
+  } catch (err) {
+    signal?.throwIfAborted()
+    throw new ServeUnverifiedError(timeout.aborted ? 'timeout' : 'unreachable', target.baseURL, err)
+  }
+  if (!proven) throw new ServeUnverifiedError('rejected', target.baseURL)
+  return customFetch(
+    retargetUrl(input, target.baseURL),
+    withManagedAuthorization(input, init, target.apiKey)
+  )
+}
+
+// Recovery can wait minutes on a model load, and a streamed body may never end; a
+// cancelled request must not wait for either.
+function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work
+  return new Promise((resolve, reject) => {
+    function onAbort(): void {
+      reject(signal?.reason)
+    }
+    if (signal.aborted) onAbort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
+// The rejection `fetch` itself uses for a failed connection, which the AI SDK
+// recognizes.
+function asFetchError(err: unknown): unknown {
+  return err instanceof ServeUnverifiedError ? new TypeError('fetch failed', { cause: err }) : err
 }
 
 function withManagedAuthorization(
@@ -452,16 +553,23 @@ function retargetOrigin(u: URL, live: URL): URL {
   return u
 }
 
-// Only ECONNREFUSED is retried: it means the connection was never established
-// (the serve is down / respawned on a new port), so re-resolving and replaying
-// the request is safe. We deliberately do NOT retry ECONNRESET/EPIPE — those
-// can occur *after* the serve received and began processing a completion, so a
-// blind replay could double-submit. Undici surfaces ECONNREFUSED as a
-// `TypeError: fetch failed` with `cause.code`, which the cause check catches.
-function isRetryableConnError(err: unknown): boolean {
-  const e = err as { name?: string; code?: string; cause?: { code?: string } }
-  if (e?.name === 'AbortError') return false // caller cancellation, not a dead serve
+function isRefused(err: unknown): boolean {
+  const e = err as { name?: string; code?: string; cause?: { code?: string } } | undefined
+  if (e?.name === 'AbortError') return false
   return (e?.cause?.code ?? e?.code) === 'ECONNREFUSED'
+}
+
+// Nothing listens on the serve's port any more, or something else does.
+function portWasLost(err: unknown): boolean {
+  if (!(err instanceof ServeUnverifiedError)) return isRefused(err)
+  return err.reason === 'rejected' || isRefused(err.cause)
+}
+
+// Replaying is safe only when the serve cannot have received the request: it
+// never proved its identity, or a custom fetch's connection was refused. An
+// ECONNRESET/EPIPE can follow a completion the serve already began processing.
+function wasNeverSent(err: unknown): boolean {
+  return err instanceof ServeUnverifiedError || isRefused(err)
 }
 
 // Pure decision for the `closeOnParentExit` watch, factored out for testing. The

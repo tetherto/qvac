@@ -109,6 +109,11 @@ export interface ManagedQvacProvider extends QvacProvider {
   // property is deliberately non-enumerable, so spreads and object dumps of the
   // provider do not carry it.
   readonly apiKey: string
+  // `fetch` bound to the live serve: it ignores the URL's origin, checks the
+  // listener's identity before sending anything, sets the managed
+  // authorization, and recovers from a dead serve. Use it rather than `apiKey`
+  // with another client, which would skip that check. Non-enumerable, as above.
+  readonly fetch: typeof fetch
   // Base URL of the live serve, including the `/v1` suffix. Read it fresh after
   // recovery: if the serve crashes and is respawned on a new port, this getter
   // reflects the new origin (handy for re-pointing an external client).

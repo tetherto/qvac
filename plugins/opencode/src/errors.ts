@@ -34,9 +34,9 @@ export class InvalidOptionError extends QvacOpencodePluginError {
   }
 }
 
-// The host proxies on behalf of the managed serve, so it needs the serve's own
-// credential from the provider. A provider release without that surface can only
-// answer every proxied request with a 503, so startup stops here instead.
+// The host reaches the managed serve only through the provider's `fetch`, which
+// verifies the listener first. A provider release without it offers no safe way
+// to forward a request, so startup stops here instead.
 export class IncompatibleProviderError extends QvacOpencodePluginError {
   readonly field: string
 
@@ -44,7 +44,7 @@ export class IncompatibleProviderError extends QvacOpencodePluginError {
     super(
       'INCOMPATIBLE_PROVIDER',
       `The installed @qvac/ai-sdk-provider is not compatible with this @qvac/opencode-plugin: managed provider ${field} ${detail}. ` +
-        'Upgrade @qvac/ai-sdk-provider to a release that exposes `ManagedQvacProvider.apiKey` (run `npm install @qvac/ai-sdk-provider@latest` in the OpenCode plugin install, or delete its lockfile entry and reinstall).'
+        'Upgrade @qvac/ai-sdk-provider to a release that exposes `ManagedQvacProvider.fetch` (run `npm install @qvac/ai-sdk-provider@latest` in the OpenCode plugin install, or delete its lockfile entry and reinstall).'
     )
     this.name = 'IncompatibleProviderError'
     this.field = field

@@ -11,6 +11,8 @@ import {
   ensureManagedServesDir,
   liveConsumers,
   managedServesDir,
+  ownsRecord,
+  pruneDeadConsumers,
   removeRecord,
   writeRecordSync
 } from './registry.js'
@@ -82,7 +84,9 @@ export function decideReap(params: {
 }
 
 function cleanup(fleetKey: string, configPath: string): void {
-  removeRecord(fleetKey)
+  // A replacement may have published its own record while this serve was stopping.
+  if (ownsRecord(fleetKey, process.pid)) removeRecord(fleetKey, { preserveConsumers: true })
+  pruneDeadConsumers(fleetKey)
   if (configPath.length > 0) {
     try {
       rmSync(dirname(configPath), { recursive: true, force: true })
