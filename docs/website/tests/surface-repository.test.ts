@@ -60,6 +60,14 @@ describe.runIf(root)('the SDK', () => {
     expect(sdk.reports.find(({ entry }) => entry === 'js')?.unresolved).toEqual([])
   })
 
+  it('has the text of every option of the configuration file, and every built-in plugin', () => {
+    const [config] = sdk.surfaces['sdk/config'].symbols.filter(({ exported }) => exported)
+    const fields = config.type?.kind === 'object' ? config.type.fields : []
+    expect(fields.length).toBeGreaterThanOrEqual(19)
+    expect(fields.filter(({ description }) => !description)).toEqual([])
+    expect(sdk.surfaces['sdk/plugins'].symbols.length).toBeGreaterThanOrEqual(19)
+  })
+
   it('has one part for each type of model in loadModel, with its options', () => {
     const load = js().index.get('fn:loadModel') as SurfaceSymbol
     const parts = partIds(load, js().index)

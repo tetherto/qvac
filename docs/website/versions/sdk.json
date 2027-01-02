@@ -2,7 +2,8 @@
   "package": "@qvac/sdk",
   "kind": "product",
   "interfaces": [
-    "api"
+    "api",
+    "configuration"
   ],
   "inference": true,
   "clients": [
@@ -91,6 +92,27 @@
       },
       "sources": [
         "packages/sdk-swift/Sources",
+        "packages/sdk",
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "config",
+      "adapter": "typescript",
+      "interface": "configuration",
+      "entry": "packages/inference/src/schemas/config.ts#QvacConfig",
+      "sources": [
+        "packages/inference"
+      ]
+    },
+    {
+      "id": "plugins",
+      "adapter": "records",
+      "entry": "packages/sdk/src/commands/bundle/catalog.ts#listBuiltinPlugins",
+      "prepare": [
+        "@qvac/inference:build"
+      ],
+      "sources": [
         "packages/sdk",
         "packages/inference"
       ]

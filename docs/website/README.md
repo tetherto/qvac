@@ -202,7 +202,10 @@ cannot be built.
 
 An entry is data, in the field `surface` of a versions file, described in
 `contract/collection.yaml`: an adapter and a file, and the interface or the
-language that it covers. When a function of a client and its equal have
+language that it covers. An entry of a configuration file covers the interface
+`configuration`, and the adapter `records` reads a list that a function returns.
+The description of a field is the comment above it, also in a schema of Zod.
+When a function of a client and its equal have
 different names and the code does not show that they are the same, `links`
 declares it. To add a package, add its entries; no script changes.
 

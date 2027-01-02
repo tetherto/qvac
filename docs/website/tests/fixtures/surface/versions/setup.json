@@ -1,0 +1,12 @@
+{
+  "package": "@demo/setup",
+  "kind": "platform",
+  "interfaces": ["configuration"],
+  "surface": [
+    { "id": "config", "adapter": "typescript", "interface": "configuration", "entry": "packages/setup/src/config.ts#SetupConfig" },
+    { "id": "parts", "adapter": "records", "entry": "packages/setup/src/parts.ts#listParts" }
+  ],
+  "path": "/ecosystem/packages/setup",
+  "paths": ["packages/setup/docs/users"],
+  "lines": []
+}
