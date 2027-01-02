@@ -10,7 +10,7 @@ pageType: use-case
 
 Object pose uses a **GGML** inference engine ([`@qvac/classification-ggml`](https://github.com/tetherto/qvac/tree/main/packages/classification-ggml)) to run CleanPose. Load a model using `modelType: "ggml-object-pose"` and the path to its GGUF file as `modelSrc`.
 
-Pass one object at a time to [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose):
+Pass one object at a time to [`estimateObjectPose()`](/sdk/api/estimate-object-pose):
 * the object's 224 by 224 crop, as exactly one of:
   * `image`, a `Uint8Array` of packed 8-bit RGB in row-major order, 150,528 bytes. The SDK scales it to [0, 1] and normalizes it with the ImageNet mean and standard deviation; or
   * `rgb`, a `Float32Array` you have already normalized that way, in planar [3, 224, 224] order.
@@ -26,11 +26,11 @@ Prepare the crop, points, and indices the way the [upstream CleanPose pipeline](
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`estimateObjectPose()`](/sdk/api/estimate-object-pose)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 
@@ -50,7 +50,7 @@ CleanPose is not in the model registry yet, so there is no model constant. Conve
 
 ## Cancellation
 
-Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/reference/api#cancel) to cancel that call, or `cancel({ modelId, kind: "objectPose" })` for all matching calls.
+Calls queue FIFO per model, with one active call and at most 8 waiting. A call beyond that rejects with `RequestRejectedByPolicyError`. The returned promise exposes `requestId` immediately. Use [`cancel({ requestId })`](/sdk/api/cancel) to cancel that call, or `cancel({ modelId, kind: "objectPose" })` for all matching calls.
 
 Cancelling a queued call prevents native inference from starting. Cancelling an active call discards its result after native inference finishes and rejects with `InferenceCancelledError`. The next call waits until that work finishes.
 

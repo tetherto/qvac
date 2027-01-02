@@ -21,13 +21,13 @@ Use `requestId` to stop a specific call when the operation exposes one. Use `mod
 
 `decide()` supports hard cancellation by `requestId`. Each model runs one decision request at a time and queues concurrent calls FIFO. Cancelling an active call interrupts its native job; cancelling a queued call removes it before native work starts and leaves the active job running. `rerank()` behaves the same way, with its own queue per reranker model.
 
-MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](/sdk/reference/api#embedbatch) return a promise with a synchronous `requestId`. Calls queue FIFO per MegaLoc model. Cancelling a queued call removes it before native inference starts. Cancelling an active call discards its result after native work finishes and rejects with `InferenceCancelledError`; a batch stops before starting the next image, and the next queued call waits until native work finishes. Use `cancel({ requestId })` for one call, or `cancel({ modelId, kind: "imageEmbedding" })` for all matching calls. See [Image embeddings](/sdk/ai-capabilities/image-embeddings#cancellation).
+MegaLoc calls through [`embed()`](/sdk/api/embed) or [`embedBatch()`](/sdk/api/embed-batch) return a promise with a synchronous `requestId`. Calls queue FIFO per MegaLoc model. Cancelling a queued call removes it before native inference starts. Cancelling an active call discards its result after native work finishes and rejects with `InferenceCancelledError`; a batch stops before starting the next image, and the next queued call waits until native work finishes. Use `cancel({ requestId })` for one call, or `cancel({ modelId, kind: "imageEmbedding" })` for all matching calls. See [Image embeddings](/sdk/ai-capabilities/image-embeddings#cancellation).
 
-[`estimateDisparity()`](/sdk/reference/api#estimatedisparity) behaves the same way per BridgeDepth model, without the batch step. Use `cancel({ modelId, kind: "stereoDepth" })` for all matching calls. See [Stereo depth](/sdk/ai-capabilities/stereo-depth#cancellation).
+[`estimateDisparity()`](/sdk/api/estimate-disparity) behaves the same way per BridgeDepth model, without the batch step. Use `cancel({ modelId, kind: "stereoDepth" })` for all matching calls. See [Stereo depth](/sdk/ai-capabilities/stereo-depth#cancellation).
 
-[`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose) behaves the same way per CleanPose model. Use `cancel({ modelId, kind: "objectPose" })` for all matching calls. See [Object pose](/sdk/ai-capabilities/object-pose#cancellation).
+[`estimateObjectPose()`](/sdk/api/estimate-object-pose) behaves the same way per CleanPose model. Use `cancel({ modelId, kind: "objectPose" })` for all matching calls. See [Object pose](/sdk/ai-capabilities/object-pose#cancellation).
 
-[`segmentImage()`](/sdk/reference/api#segmentimage) has the same cancellation behavior per RTMDet-Ins-m model. Use `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls. See [Instance segmentation](/sdk/ai-capabilities/instance-segmentation#cancellation).
+[`segmentImage()`](/sdk/api/segment-image) has the same cancellation behavior per RTMDet-Ins-m model. Use `cancel({ modelId, kind: "instanceSegmentation" })` for all matching calls. See [Instance segmentation](/sdk/ai-capabilities/instance-segmentation#cancellation).
 
 **Image generation** supports hard cancellation through `cancel({ modelId, kind: "diffusion" })`. It interrupts the active native job and suppresses subsequent output. The run's `outputs` and `stats` promises reject with `InferenceCancelledError`, and `progressStream` throws the same error. Image and video generation admit one request per model; concurrent calls reject with `RequestRejectedByPolicyError`. After cancelling an image generation, await the original run's settlement before starting another call.
 
@@ -40,13 +40,13 @@ MegaLoc calls through [`embed()`](/sdk/reference/api#embed) or [`embedBatch()`](
 
 ## Functions
 
-1. [`completion()`](/sdk/reference/api#completion), [`batchCompletion()`](/sdk/ai-capabilities/batch-processing), [`audioGen()`](/sdk/ai-capabilities/music-generation), [`diffusion()`](/sdk/reference/api#diffusion), [`upscale()`](/sdk/reference/api#upscale), and [`ocr()`](/sdk/reference/api#ocr) — return a run object that exposes a synchronous `requestId` field.
-2. [`loadModel()`](/sdk/reference/api#loadmodel), [`downloadAsset()`](/sdk/reference/api#downloadasset), [`embed()`](/sdk/reference/api#embed), [`decide()`](/sdk/reference/api#decide), [`rerank()`](/sdk/reference/api#rerank), [`transcribe()`](/sdk/reference/api#transcribe), [`classify()`](/sdk/reference/api#classify), [`estimateDisparity()`](/sdk/reference/api#estimatedisparity), [`estimateObjectPose()`](/sdk/reference/api#estimateobjectpose), [`segmentImage()`](/sdk/reference/api#segmentimage), [`vla()`](/sdk/reference/api#vla), and [`invokePlugin()`](/sdk/reference/api#invokeplugin) — return a decorated promise (`Promise<T> & { requestId: string }`) that exposes a synchronous `requestId` field before the first await resolves.
-3. [`cancel()`](/sdk/reference/api#cancel) — cancel by `requestId` (targeted) or by `modelId` (broad, optionally narrowed by `kind`).
+1. [`completion()`](/sdk/api/completion), [`batchCompletion()`](/sdk/ai-capabilities/batch-processing), [`audioGen()`](/sdk/ai-capabilities/music-generation), [`diffusion()`](/sdk/api/diffusion), [`upscale()`](/sdk/api/upscale), and [`ocr()`](/sdk/api/ocr) — return a run object that exposes a synchronous `requestId` field.
+2. [`loadModel()`](/sdk/api/load-model), [`downloadAsset()`](/sdk/api/download-asset), [`embed()`](/sdk/api/embed), [`decide()`](/sdk/api/decide), [`rerank()`](/sdk/api/rerank), [`transcribe()`](/sdk/api/transcribe), [`classify()`](/sdk/api/classify), [`estimateDisparity()`](/sdk/api/estimate-disparity), [`estimateObjectPose()`](/sdk/api/estimate-object-pose), [`segmentImage()`](/sdk/api/segment-image), [`vla()`](/sdk/api/vla), and [`invokePlugin()`](/sdk/api/invoke-plugin) — return a decorated promise (`Promise<T> & { requestId: string }`) that exposes a synchronous `requestId` field before the first await resolves.
+3. [`cancel()`](/sdk/api/cancel) — cancel by `requestId` (targeted) or by `modelId` (broad, optionally narrowed by `kind`).
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
-Pending `startRpcServer()` and `discoverRpcServers()` calls also return `Promise<T> & { requestId: string }`. Pass the promise's `requestId` to [`cancel()`](/sdk/reference/api#cancel) before awaiting it. Cancelling either call rejects its promise with `InferenceCancelledError`. To stop a server after startup completes, use `stopRpcServer({ serverId })`.
+Pending `startRpcServer()` and `discoverRpcServers()` calls also return `Promise<T> & { requestId: string }`. Pass the promise's `requestId` to [`cancel()`](/sdk/api/cancel) before awaiting it. Cancelling either call rejects its promise with `InferenceCancelledError`. To stop a server after startup completes, use `stopRpcServer({ serverId })`.
 
 ## Where `requestId` comes from
 
@@ -90,7 +90,7 @@ Outcome on the consumer side:
 
 - The `events` async iterable closes cleanly.
 - The terminal `completionDone` event carries `stopReason: "cancelled"`.
-- The `final` promise rejects with [`InferenceCancelledError`](/sdk/reference/api#errors) (code `52419`).
+- The `final` promise rejects with [`InferenceCancelledError`](/sdk/api/errors) (code `52419`).
 - For `audioGen()`, the progress stream closes, the terminal frame carries `stopReason: "cancelled"`, and both `audio` and `stats` reject with `InferenceCancelledError`.
 
 Other operations that go through `cancel({ requestId })` (`loadModel`, `downloadAsset`, `startRpcServer`, `discoverRpcServers`, `embed`, `decide`, `rerank`, `transcribe`) all reject their returned promise with the same `InferenceCancelledError` (code `52419`) — the error class is reused across non-inference handlers, no new code was added.

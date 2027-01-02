@@ -136,11 +136,11 @@ The TAEF2 decoder sidecar decodes with the `TAEF2_VAE` weights, so it needs `tae
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`diffusion()`](/sdk/reference/api#diffusion) or `upscale()`
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`diffusion()`](/sdk/api/diffusion) or `upscale()`
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 
@@ -167,7 +167,7 @@ For models available as constants, see [SDK — Models](/sdk#models).
 
 ## Performance profiles
 
-[`loadModel()`](/sdk/reference/api#loadmodel) applies measured speed settings for some model and GPU combinations by default (`modelConfig.performanceProfile: "auto"`). FLUX.2-klein qualifies when you load `FLUX_2_KLEIN_4B_Q8_0` with `QWEN3_4B_Q4_K_M` and `FLUX_2_KLEIN_4B_VAE` on an NVIDIA RTX 5090 or DGX Spark (CUDA). A single 512×512 or 1024×1024 image then decodes through a faster VAE path, as long as at least 16 GiB of memory is free when the request starts. Image-to-image qualifies with one square 512×512 or 1024×1024 reference. Other GPUs and backends, other sizes, batches, multiple references, LoRA and VAE tiling keep the default settings.
+[`loadModel()`](/sdk/api/load-model) applies measured speed settings for some model and GPU combinations by default (`modelConfig.performanceProfile: "auto"`). FLUX.2-klein qualifies when you load `FLUX_2_KLEIN_4B_Q8_0` with `QWEN3_4B_Q4_K_M` and `FLUX_2_KLEIN_4B_VAE` on an NVIDIA RTX 5090 or DGX Spark (CUDA). A single 512×512 or 1024×1024 image then decodes through a faster VAE path, as long as at least 16 GiB of memory is free when the request starts. Image-to-image qualifies with one square 512×512 or 1024×1024 reference. Other GPUs and backends, other sizes, batches, multiple references, LoRA and VAE tiling keep the default settings.
 
 Set `performanceProfile: "off"` to keep the default settings, or set `vaeConvDirect` yourself to override the choice. Profiles also stay off when you set `maxVram`, `streamLayers`, `type`, `tensorTypeRules`, `vaeAutoCpuFallback`, `diffusionFlashAttention: false`, `device: "cpu"`, or a `backend` with per-module or multi-device assignments.
 
@@ -262,7 +262,7 @@ node --import tsx examples/diffusion-flux3-klein.ts "Put the cat in a garden" ""
 
 Qwen-Image-2.1 uses a split layout with a Qwen3-VL LLM text encoder (`llmModelSrc`), its vision projector (`projectionModelSrc`), and the 2.1 VAE (`vaeModelSrc`). Reference images are passed in order through `initImages`.
 
-Qwen-Image-2.1-Turbo reuses the same encoder, projector and VAE. Supply Turbo diffusion weights as `modelSrc`. Use Euler, `cfgScale: 1`, and the fixed schedule through [`diffusion()`](/sdk/reference/api#diffusion):
+Qwen-Image-2.1-Turbo reuses the same encoder, projector and VAE. Supply Turbo diffusion weights as `modelSrc`. Use Euler, `cfgScale: 1`, and the fixed schedule through [`diffusion()`](/sdk/api/diffusion):
 
 ```ts
 diffusion({

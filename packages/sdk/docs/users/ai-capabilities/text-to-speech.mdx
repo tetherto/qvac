@@ -16,11 +16,11 @@ Text-to-Speech uses [`@qvac/tts-ggml`](https://github.com/tetherto/qvac/tree/mai
 
 Use the following sequence of function calls:
 
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`textToSpeech()`](/sdk/reference/api#texttospeech)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`textToSpeech()`](/sdk/api/text-to-speech)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Audio output
 
@@ -68,7 +68,7 @@ For reference, the rate each configuration produces:
 
 `textToSpeech()` surfaces a `requestId` synchronously on its result, and
 `textToSpeechStream()` on its session. Pass it to
-[`cancel()`](/sdk/reference/api#cancel) to stop synthesis:
+[`cancel()`](/sdk/api/cancel) to stop synthesis:
 
 ```ts
 const result = textToSpeech({ modelId, text: longArticle });
@@ -784,7 +784,7 @@ uses the slower baked default of 100 diffusion steps. Each clip denoises a
 30-second latent regardless of the requested output duration.
 
 For metadata-only fit, pass `ttsWorkload: { prompt, seconds }` beside
-`modelConfig` on the [`assessModelFit()`](/sdk/reference/api#assessmodelfit)
+`modelConfig` on the [`assessModelFit()`](/sdk/api/assess-model-fit)
 candidate. MOSS-TTS/TTSD instead uses
 `ttsWorkload: { promptRows, referenceSamples, streaming }`, where `promptRows`
 covers the complete native prompt. These workloads are fit-only and do not
@@ -812,7 +812,7 @@ buffer. Omitting `maxNewTokens` preserves the remaining-context budget.
   MOSS-SoundEffect and MOSS-Speech are desktop batch engines. The default
   `stream: true` returns completed audio in one chunk; `stream: false` collects
   it in `buffer`. Sentence streaming and
-  [`textToSpeechStream()`](/sdk/reference/api#texttospeechstream) are
+  [`textToSpeechStream()`](/sdk/api/text-to-speech-stream) are
   unsupported. The examples recommend a GPU with enough memory for the model and
   codec.
 </Callout>

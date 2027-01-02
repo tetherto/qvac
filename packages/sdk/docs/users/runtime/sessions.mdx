@@ -9,12 +9,12 @@ pageType: use-case
 
 ## Overview
 
-One SDK runtime can serve several callers, for example an agent harness and the skill runner it starts. Without sessions, every caller shares one request namespace: any caller can cancel another caller's request, and any caller's [`unloadModel()`](/sdk/reference/api#unloadmodel) frees a model that another caller is still using.
+One SDK runtime can serve several callers, for example an agent harness and the skill runner it starts. Without sessions, every caller shares one request namespace: any caller can cancel another caller's request, and any caller's [`unloadModel()`](/sdk/api/unload-model) frees a model that another caller is still using.
 
 `openSession()` returns a session handle with the same model-work methods as the module-level SDK. Every call made through the handle carries the session's id, so:
 
-- [`cancel()`](/sdk/reference/api#cancel) reaches only the session's own requests.
-- [`loadModel()`](/sdk/reference/api#loadmodel) takes a lease on the model. `unloadModel()` releases only the session's lease, and the model unloads when its last lease is released.
+- [`cancel()`](/sdk/api/cancel) reaches only the session's own requests.
+- [`loadModel()`](/sdk/api/load-model) takes a lease on the model. `unloadModel()` releases only the session's lease, and the model unloads when its last lease is released.
 - `session.close()` cancels the session's requests, waits for them to end, disposes the vector indexes the session opened and releases its model leases.
 
 Calls made without a session run as the **owner**. Existing single-caller code needs no change.
@@ -28,7 +28,7 @@ Calls made without a session run as the **owner**. Existing single-caller code n
 5. `session.close()` — ends the session. It does not stop the runtime.
 6. `close()` — the owner's shutdown. It stops the runtime and ends every session opened on it.
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Requests and cancellation
 
@@ -80,13 +80,13 @@ A loaded model records which sessions hold it.
 
 - `loadModel()` for a configuration that is already loaded adds a lease and returns the same `modelId`. Concurrent loads of one configuration share one load.
 - `unloadModel()` releases the caller's lease and resolves with `{ released, unloaded }`. `unloaded` is `true` only when that release was the last lease.
-- [`getLoadedModelInfo()`](/sdk/reference/api#getloadedmodelinfo) reports the model's `leaseCount`.
+- [`getLoadedModelInfo()`](/sdk/api/get-loaded-model-info) reports the model's `leaseCount`.
 - A reload of a loaded model's configuration, `loadModel({ modelId, modelConfig })`, fails with `ModelLeasedError` while another session holds a lease on the model.
 - The `modelId` stays the hash of the configuration the model was first loaded with. After a reload, a session that holds no lease and loads that first configuration gets `ModelReconfiguredError` instead of the reconfigured model.
 
 ## Owner-only operations
 
-[`suspend()`](/sdk/reference/api#suspend), [`resume()`](/sdk/reference/api#resume), [`deleteCache()`](/sdk/reference/api#deletecache), [`startRpcServer()`](/sdk/reference/api#startrpcserver), [`stopRpcServer()`](/sdk/reference/api#stoprpcserver), `mintSessionToken()` and `setHuggingFaceToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session that may load or download models downloads [gated and private Hugging Face files](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories) with the token the owner set. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
+[`suspend()`](/sdk/api/suspend), [`resume()`](/sdk/api/resume), [`deleteCache()`](/sdk/api/delete-cache), [`startRpcServer()`](/sdk/api/start-rpc-server), [`stopRpcServer()`](/sdk/api/stop-rpc-server), `mintSessionToken()` and `setHuggingFaceToken()` change the runtime for every session or open new ones, and `getSessionUsage()` describes every session's work, so only the owner may call them. A session that may load or download models downloads [gated and private Hugging Face files](/sdk/models/download-lifecycle#gated-and-private-hugging-face-repositories) with the token the owner set. A session handle has no method for them, and the worker refuses them from a session with `OwnerOnlyError`. A session cannot open another session.
 
 ## Capability grants
 

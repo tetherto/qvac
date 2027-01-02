@@ -29,13 +29,13 @@ Compared to using each capability individually, the key differences are:
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel) three times — once per `modelType` (`"whisper"`, `"llm"`, `"tts"`).
-2. [`transcribeStream()`](/sdk/reference/api#transcribestream) — open a streaming session that emits utterances on VAD-detected pauses.
-3. [`completion()`](/sdk/reference/api#completion) — generate a response from the rolling conversation history (streamed).
-4. [`textToSpeech()`](/sdk/reference/api#texttospeech) — synthesize the response into a PCM buffer.
-5. [`unloadModel()`](/sdk/reference/api#unloadmodel) for each loaded model on shutdown.
+1. [`loadModel()`](/sdk/api/load-model) three times — once per `modelType` (`"whisper"`, `"llm"`, `"tts"`).
+2. [`transcribeStream()`](/sdk/api/transcribe-stream) — open a streaming session that emits utterances on VAD-detected pauses.
+3. [`completion()`](/sdk/api/completion) — generate a response from the rolling conversation history (streamed).
+4. [`textToSpeech()`](/sdk/api/text-to-speech) — synthesize the response into a PCM buffer.
+5. [`unloadModel()`](/sdk/api/unload-model) for each loaded model on shutdown.
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Models
 

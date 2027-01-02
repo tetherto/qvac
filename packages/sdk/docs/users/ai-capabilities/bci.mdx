@@ -17,11 +17,11 @@ BCI consumes a **neural-signal buffer**. Provide the signal as `neuralData`, eit
 ## Functions
 
 Use the following sequence of function calls:
-1. [`loadModel()`](/sdk/reference/api#loadmodel)
-2. [`bciTranscribe()`](/sdk/reference/api#bcitranscribe) or [`bciTranscribeStream()`](/sdk/reference/api#bcitranscribestream)
-3. [`unloadModel()`](/sdk/reference/api#unloadmodel)
+1. [`loadModel()`](/sdk/api/load-model)
+2. [`bciTranscribe()`](/sdk/api/bci-transcribe) or [`bciTranscribeStream()`](/sdk/api/bci-transcribe-stream)
+3. [`unloadModel()`](/sdk/api/unload-model)
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 <Callout type="info">
 **Neural signal format:** the `neuralData` input is a binary `.bin` file (or equivalent `Uint8Array`) with an 8-byte header — `[timesteps: uint32 LE, channels: uint32 LE]` — followed by row-major `float32` feature data (`features[t * channels + c]`). Each timestep represents a 20 ms bin of neural activity; channels correspond to individual electrodes in a microelectrode array (typically 512 channels). When streaming, this same header must lead the written bytes (`timesteps` is then ignored; `channels` must be non-zero).

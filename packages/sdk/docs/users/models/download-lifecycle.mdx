@@ -8,19 +8,19 @@ pageType: use-case
 
 ## Overview
 
-Downloads in QVAC are _resumable by default_. When you download an asset via [`downloadAsset()`](/sdk/reference/api#downloadasset) or [`loadModel()`](/sdk/reference/api#loadmodel)), the SDK writes partial files to disk so the next run can continue from where it left off. The progress callback provides a `downloadKey` that identifies the underlying transfer (useful for dedup and cache identification), but cancellation is targeted by `requestId`.
+Downloads in QVAC are _resumable by default_. When you download an asset via [`downloadAsset()`](/sdk/api/download-asset) or [`loadModel()`](/sdk/api/load-model)), the SDK writes partial files to disk so the next run can continue from where it left off. The progress callback provides a `downloadKey` that identifies the underlying transfer (useful for dedup and cache identification), but cancellation is targeted by `requestId`.
 
 Both `downloadAsset()` and `loadModel()` return a decorated promise (`Promise<string> & { requestId: string }`) that exposes a synchronous `requestId` field, so you can wire a stop button to a specific in-flight call without waiting for the first progress event. See [Cancel a specific call by `requestId`](#cancel-a-specific-call-by-requestid) below.
 
 ## Functions
 
-1. [`downloadAsset()`](/sdk/reference/api#downloadasset) or [`loadModel()`](/sdk/reference/api#loadmodel) — with `onProgress` for progress tracking; both return a decorated promise that exposes `op.requestId` synchronously.
-2. [`cancel()`](/sdk/reference/api#cancel) — either:
+1. [`downloadAsset()`](/sdk/api/download-asset) or [`loadModel()`](/sdk/api/load-model) — with `onProgress` for progress tracking; both return a decorated promise that exposes `op.requestId` synchronously.
+2. [`cancel()`](/sdk/api/cancel) — either:
    - `cancel({ requestId: op.requestId })` — pause this specific call (preserves the partial file for automatic resume on the next run).
    - `cancel({ requestId: op.requestId, clearCache: true })` — discard the partial file along with the cancel.
    - `cancel({ modelId })` — broad sweep that cancels every in-flight request on the given model, including non-download ops. See [Cancellation — broad cancel by `modelId`](/sdk/runtime/cancellation#broad-cancel-by-modelid-escape-hatch).
 
-For how to use each function, see [SDK — API reference](/sdk/reference/api/).
+For how to use each function, see [SDK — API reference](/sdk/api/).
 
 ## Prepare catalog models for offline use
 
@@ -183,10 +183,10 @@ For the broader cancellation contract (errors, decorated-promise pattern across 
 
 ## Flow
 
-- Pause: call [`cancel()`](/sdk/reference/api#cancel) with `requestId: op.requestId` from the decorated promise returned by `downloadAsset()` / `loadModel()`.
+- Pause: call [`cancel()`](/sdk/api/cancel) with `requestId: op.requestId` from the decorated promise returned by `downloadAsset()` / `loadModel()`.
 - Resume: run the same `downloadAsset()` / `loadModel()` call again — the SDK will reuse the partial file and continue downloading.
 - Discard partial file: call `cancel({ requestId: op.requestId, clearCache: true })`.
-- Discard a download you already paused: call [`deleteCache({ modelSrc })`](/sdk/reference/api#deletecache) with the model's `registry://` source.
+- Discard a download you already paused: call [`deleteCache({ modelSrc })`](/sdk/api/delete-cache) with the model's `registry://` source.
 
 ## Example
 

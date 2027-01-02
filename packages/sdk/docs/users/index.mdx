@@ -13,8 +13,8 @@ pageType: index
   `ragSearch`, and the rest) are removed in this version — the managed document
   store now lives in [`@qvac/rag`](/rag). Embeddings and the vector index stay
   in the SDK, so you can still build retrieval from
-  [`embed()`](/sdk/reference/api#embed) and
-  [`createVectorIndex()`](/sdk/reference/api#createvectorindex). See [RAG](/sdk/ai-capabilities/rag)
+  [`embed()`](/sdk/api/embed) and
+  [`createVectorIndex()`](/sdk/api/create-vector-index). See [RAG](/sdk/ai-capabilities/rag)
   for that path, or the [migration guide](/rag/migration) to move off `rag*`.
 </Callout>
 
@@ -119,7 +119,7 @@ Before you can use a model, you need to load it from some location into memory. 
 3. When you are done with a model, unload it to release computer resources.
 4. Finally, close the SDK instance.
 
-The concrete API names differ by client — in JS/TS it is `loadModel()` / `completion()` / `unloadModel()` / `close()` (see [API reference](/sdk/reference/api)); in Python it is `load_model` / `completion` / `unload_model` and the `Client()` context manager (see [Python SDK](/sdk/python-sdk)); in Kotlin it is `client.models.load(...)` / `client.completion.run(...)` / `client.models.unload(...)` / `client.close()` (see [Kotlin SDK](/sdk/kotlin-sdk)); in Swift it is `client.models.load(...)` / `client.completion.run(...)` / `client.models.unload(...)` / `client.close()` (see [Swift SDK](/sdk/swift-sdk)).
+The concrete API names differ by client — in JS/TS it is `loadModel()` / `completion()` / `unloadModel()` / `close()` (see [API reference](/sdk/api)); in Python it is `load_model` / `completion` / `unload_model` and the `Client()` context manager (see [Python SDK](/sdk/python-sdk)); in Kotlin it is `client.models.load(...)` / `client.completion.run(...)` / `client.models.unload(...)` / `client.close()` (see [Kotlin SDK](/sdk/kotlin-sdk)); in Swift it is `client.models.load(...)` / `client.completion.run(...)` / `client.models.unload(...)` / `client.close()` (see [Swift SDK](/sdk/swift-sdk)).
 
 ## Models
 
@@ -144,9 +144,9 @@ const model = catalog.find((m) => m.name === name) ?? WHISPER_TINY
   See the index of models available in our distributed model registry.
 </Card>
 
-For more on querying the model registry, see [`modelRegistryList()`](/sdk/reference/api#modelregistrylist), [`modelRegistrySearch()`](/sdk/reference/api#modelregistrysearch), and [`modelRegistryGetModel()`](/sdk/reference/api#modelregistrygetmodel) (JS/TS), or `model_registry_list` / `_search` / `_get_model` (Python — see [Python SDK — Running examples](/sdk/python-sdk#running-examples) for a runnable script).
+For more on querying the model registry, see [`modelRegistryList()`](/sdk/api/model-registry-list), [`modelRegistrySearch()`](/sdk/api/model-registry-search), and [`modelRegistryGetModel()`](/sdk/api/model-registry-get-model) (JS/TS), or `model_registry_list` / `_search` / `_get_model` (Python — see [Python SDK — Running examples](/sdk/python-sdk#running-examples) for a runnable script).
 
-For more on loading models in JS/TS, see [`loadModel()` at `@qvac/sdk` API reference](/sdk/reference/api#loadmodel).
+For more on loading models in JS/TS, see [`loadModel()` at `@qvac/sdk` API reference](/sdk/api/load-model).
 
 ## Configuration
 
@@ -169,7 +169,7 @@ For more on loading models in JS/TS, see [`loadModel()` at `@qvac/sdk` API refer
 ## API reference
 
 <Cards>
-  <Card href="/sdk/reference/api" title="JS/TS API reference">
+  <Card href="/sdk/api" title="JS/TS API reference">
     `@qvac/sdk` npm package exposes a function-centric, typed JS API.
   </Card>
   <Card href="/sdk/python-sdk#api-reference" title="Python API surface">
