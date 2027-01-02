@@ -42,6 +42,15 @@ A page of a function SHALL show the languages that have it, and only them, with 
 - **WHEN** a reader opens a page of RAG
 - **THEN** there is no selector
 
+### Requirement: A page has a table of contents
+
+A generated page SHALL have a table of contents with its sections: the parameters, what is returned, the errors, each form of call, each choice, each method of an object and each type. With several languages, it MUST hold only the sections of the language that the page shows. Each item MUST lead to one heading of the page.
+
+#### Scenario: A reader changes the language
+
+- **WHEN** a reader of the page of `loadModel` chooses Python
+- **THEN** the table of contents has `load_model`, and no section of TypeScript
+
 ### Requirement: The reference lists and groups what has no page
 
 The reference SHALL have an index with every function and object, each one with its link, one sentence and its languages. It SHALL have the pages `models`, `constants`, `types` and `errors` when the package has them. `models` MUST group the constants of the models by type of model. `types` MUST hold only the types that many symbols share, or that none uses. For agents, each type of that list MUST have a card of its own, and the list MUST have only their links.

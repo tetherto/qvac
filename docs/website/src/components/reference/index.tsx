@@ -2,19 +2,20 @@ import Link from 'next/link';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { Fragment } from 'react';
+import { baseOf, explains, idIn } from '@/lib/reference-toc';
 import type { ReferenceView, ViewEntry } from '@/lib/reference-view';
 import { LanguagePanels } from './language';
-import { Callable, Code, Deprecated, Fields, Heading, Text, TypeBlock, TypeText } from './parts';
+import { Callable, Code, Deprecated, Fields, Section, Text, TypeBlock, TypeText } from './parts';
 
-function Entry({ entry }: { entry: ViewEntry }) {
+function Entry({ entry, base }: { entry: ViewEntry; base: string }) {
   const { fence, names } = entry;
   return (
     <>
       {entry.imports.length > 0 ? <Code lang={fence} code={entry.imports.join('\n')} /> : null}
       {entry.callables.map((item, at) => (
-        <Callable key={`${item.name}-${at}`} item={item} lang={fence} names={names} titled={entry.callables.length > 1} />
+        <Callable key={`${item.name}-${at}`} item={item} lang={fence} names={names} base={base} depth={2} />
       ))}
-      {entry.object ? <TypeBlock type={entry.object} lang={fence} names={names} titled={false} /> : null}
+      {entry.object ? <TypeBlock type={entry.object} lang={fence} names={names} /> : null}
       {entry.value ? (
         <p>
           The value of <code>{entry.value.name}</code> when <code>{entry.value.by}</code> is <code>{entry.value.values.join(' or ')}</code>:{' '}
@@ -28,9 +29,9 @@ function Entry({ entry }: { entry: ViewEntry }) {
       ))}
       {entry.choices.map((choice) => (
         <div key={choice.name}>
-          <Heading>
+          <Section id={idIn(base, `choice ${choice.name}`)} depth={2}>
             <code>{choice.name}</code>
-          </Heading>
+          </Section>
           {choice.by ? (
             <p>
               It depends on <code>{choice.by}</code>:
@@ -52,9 +53,13 @@ function Entry({ entry }: { entry: ViewEntry }) {
           </ul>
         </div>
       ))}
-      {entry.types.length > 0 && (entry.callables.length > 0 || entry.object || entry.value) ? <Heading>Types</Heading> : null}
+      {entry.types.length > 0 && explains(entry) ? (
+        <Section id={idIn(base, 'Types')} depth={2}>
+          Types
+        </Section>
+      ) : null}
       {entry.types.map((type) => (
-        <TypeBlock key={type.id} type={type} lang={fence} names={names} />
+        <TypeBlock key={type.id} type={type} lang={fence} names={names} depth={explains(entry) ? 3 : 2} />
       ))}
     </>
   );
@@ -66,9 +71,9 @@ function View({ view }: { view: ReferenceView }) {
       return (
         <>
           {view.entries.length === 1 && view.missing.length === 0 ? (
-            <Entry entry={view.entries[0]} />
+            <Entry entry={view.entries[0]} base={baseOf(view, view.entries[0])} />
           ) : (
-            <LanguagePanels panels={view.entries.map((entry) => ({ slug: entry.slug, label: entry.label, content: <Entry entry={entry} /> }))} />
+            <LanguagePanels panels={view.entries.map((entry) => ({ slug: entry.slug, label: entry.label, content: <Entry entry={entry} base={baseOf(view, entry)} /> }))} />
           )}
           {view.missing.length > 0 ? <p className="text-sm text-fd-muted-foreground">Not available in {view.missing.join(', ')}.</p> : null}
           {view.from ? (
@@ -101,7 +106,9 @@ function View({ view }: { view: ReferenceView }) {
           </p>
           {view.groups.map(({ title, rows }) => (
             <div key={title}>
-              <Heading>{title}</Heading>
+              <Section id={idIn('', title)} depth={2}>
+                {title}
+              </Section>
               <div className="divide-y divide-fd-border border-y border-fd-border">
                 {rows.map((row) => (
                   <div key={row.href} id={row.id} className="scroll-mt-28 py-2 [&>p]:my-1">
@@ -125,8 +132,10 @@ function View({ view }: { view: ReferenceView }) {
         <>
           {view.text ? <p>{view.text}</p> : null}
           {view.groups.map(({ name, names }) => (
-            <div key={name} id={name} className="scroll-mt-28">
-              <Heading>{name}</Heading>
+            <div key={name}>
+              <Section id={name} depth={2}>
+                {name}
+              </Section>
               <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-fd-border p-4 text-xs">{names.join('\n')}</pre>
             </div>
           ))}

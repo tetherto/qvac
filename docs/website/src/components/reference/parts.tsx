@@ -3,9 +3,11 @@
  * what the reference is of: an API, a command or a file of configuration.
  */
 import { ServerCodeBlock } from 'fumadocs-ui/components/codeblock.rsc';
+import { Heading } from 'fumadocs-ui/components/heading';
 import Link from 'next/link';
 import Markdown from 'react-markdown';
 import { Fragment, type ReactNode } from 'react';
+import { formsOf, idIn } from '@/lib/reference-toc';
 import type { ViewCallable, ViewField, ViewType } from '@/lib/reference-view';
 
 /** A text of the source code, which is Markdown. */
@@ -21,8 +23,15 @@ export function Code({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export function Heading({ children }: { children: ReactNode }) {
-  return <p className="mb-2 mt-8 text-lg font-semibold">{children}</p>;
+const LEVELS = ['h2', 'h3', 'h4', 'h5'] as const;
+
+/** A section of the page. `depth` is 2 for the ones of the page itself. */
+export function Section({ id, depth, children }: { id?: string; depth: number; children: ReactNode }) {
+  return (
+    <Heading as={LEVELS[Math.min(depth, 5) - 2]} id={id}>
+      {children}
+    </Heading>
+  );
 }
 
 /** A type in one line, where each name that is described leads to its description. */
@@ -75,31 +84,43 @@ export function Fields({ fields, names }: { fields: ViewField[]; names: Record<s
   );
 }
 
-export function Callable({ item, lang, names, titled }: { item: ViewCallable; lang: string; names: Record<string, string>; titled: boolean }) {
+/** `base` starts the ids of its sections, and `depth` is the one of its title, or of its sections when it has none. */
+export function Callable({ item, lang, names, base = '', depth }: { item: ViewCallable; lang: string; names: Record<string, string>; base?: string; depth: number }) {
+  const own = item.id ?? base;
+  const inside = item.id ? depth + 1 : depth;
+  const forms = formsOf(item, own);
   return (
-    <section id={item.id} className="scroll-mt-28">
-      {titled ? (
-        <Heading>
+    <section>
+      {item.id ? (
+        <Section id={item.id} depth={depth}>
           <code>{item.name}</code>
-        </Heading>
+        </Section>
       ) : null}
       <Deprecated>{item.deprecated}</Deprecated>
       <Text>{item.description}</Text>
       {item.signatures.map((signature, at) => (
         <div key={at}>
+          {forms[at].title ? (
+            <Section id={forms[at].base} depth={inside}>
+              {forms[at].title}
+            </Section>
+          ) : null}
           <Deprecated>{signature.deprecated}</Deprecated>
           <Text>{signature.description}</Text>
           <Code lang={lang} code={signature.code} />
           {signature.params.length > 0 ? (
             <>
-              <p className="font-medium">Parameters</p>
+              <Section id={idIn(forms[at].base, 'Parameters')} depth={forms[at].title ? inside + 1 : inside}>
+                Parameters
+              </Section>
               <Fields fields={signature.params} names={names} />
             </>
           ) : null}
-          <div className="[&>p]:my-1">
-            <span className="font-medium">Returns</span> <TypeText text={signature.returns.type} names={names} />
-            <Text>{signature.returns.description}</Text>
-          </div>
+          <Section id={idIn(forms[at].base, 'Returns')} depth={forms[at].title ? inside + 1 : inside}>
+            Returns
+          </Section>
+          <TypeText text={signature.returns.type} names={names} />
+          <Text>{signature.returns.description}</Text>
         </div>
       ))}
       {item.notes.map((note) => (
@@ -107,7 +128,9 @@ export function Callable({ item, lang, names, titled }: { item: ViewCallable; la
       ))}
       {item.throws?.length ? (
         <>
-          <p className="font-medium">Errors</p>
+          <Section id={idIn(own, 'Errors')} depth={inside}>
+            Errors
+          </Section>
           <ul>
             {item.throws.map((error, at) => (
               <li key={at}>
@@ -122,13 +145,13 @@ export function Callable({ item, lang, names, titled }: { item: ViewCallable; la
   );
 }
 
-export function TypeBlock({ type, lang, names, titled = true }: { type: ViewType; lang: string; names: Record<string, string>; titled?: boolean }) {
+export function TypeBlock({ type, lang, names, depth }: { type: ViewType; lang: string; names: Record<string, string>; depth?: number }) {
   return (
-    <section id={type.id} className="scroll-mt-28">
-      {titled ? (
-        <p className="mb-1 mt-6 font-medium">
+    <section id={depth ? undefined : type.id} className="scroll-mt-28">
+      {depth ? (
+        <Section id={type.id} depth={depth}>
           <code>{type.name}</code>
-        </p>
+        </Section>
       ) : null}
       <Deprecated>{type.deprecated}</Deprecated>
       <Text>{type.description}</Text>
@@ -152,7 +175,7 @@ export function TypeBlock({ type, lang, names, titled = true }: { type: ViewType
         </ul>
       ) : null}
       {type.methods.map((method, at) => (
-        <Callable key={`${method.name}-${at}`} item={method} lang={lang} names={names} titled />
+        <Callable key={`${method.name}-${at}`} item={method} lang={lang} names={names} depth={depth ? depth + 1 : 2} />
       ))}
     </section>
   );
