@@ -646,6 +646,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
   const dialect: Dialect = config.toolDialect ?? 'hermes'
   // The calls written in the content without a frame: markup in their strings is text.
   const textCalls = createTextCallReader(config.tools, dialect === 'pythonic')
+  const thinkingCalls = createTextCallReader(config.tools, dialect === 'pythonic')
   const dialectSpec = DIALECT_SPECS[dialect]
 
   const toolFrames: readonly FrameSpec[] = useToolFraming ? dialectSpec.toolFrames : []
@@ -1688,12 +1689,31 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
     const end = findFrameEnd(buf, activeThinkingFrame)
     const toolOpen = builtin ? findEarliestMarker(buf, toolOpeners) : null
     if (toolOpen && (!end || toolOpen.idx < end.idx)) {
+      thinkingCalls.read(buf.slice(0, toolOpen.idx))
+      // An opener inside a string of a call written in reasoning is its argument.
+      if (thinkingCalls.hidesMarkup) {
+        thinkingCalls.read(toolOpen.marker)
+        const past = toolOpen.idx + toolOpen.marker.length
+        emitThinking(events, buf.slice(0, past))
+        return buf.slice(past)
+      }
+      thinkingCalls.reset()
       emitThinking(events, buf.slice(0, toolOpen.idx))
       activeThinkingFrame = null
       openToolFrame(toolOpen.marker, markerToEntry.get(toolOpen.marker)!.spec, true)
       return buf.slice(toolOpen.idx + toolOpen.marker.length)
     }
     if (end) {
+      if (builtin) {
+        thinkingCalls.read(buf.slice(0, end.idx))
+        // As is a `</think>` there.
+        if (thinkingCalls.hidesMarkup) {
+          thinkingCalls.read(buf.slice(end.idx, end.resumeAt))
+          emitThinking(events, buf.slice(0, end.resumeAt))
+          return buf.slice(end.resumeAt)
+        }
+        thinkingCalls.reset()
+      }
       emitThinking(events, buf.slice(0, end.idx))
       closeThinkingBlock(events)
       return buf.slice(end.resumeAt)
@@ -1703,6 +1723,7 @@ export function createCompletionNormalizer(config: NormalizerConfig) {
       ...(builtin ? toolOpeners : [])
     ])
     const safeLen = buf.length - tailLen
+    if (builtin) thinkingCalls.read(buf.slice(0, safeLen))
     emitThinking(events, buf.slice(0, safeLen))
     thinkingFramingTail = buf.slice(safeLen)
     return ''

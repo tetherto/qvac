@@ -165,6 +165,8 @@ function payloadFormats(dialect: ToolDialect | undefined): readonly PayloadForma
   }
 }
 
+const MAX_OPEN_OBJECTS = 32
+
 // Just past the `</think>` of the block whose text starts at `from`. One inside
 // a string of a call is part of that call's argument. -1 when it is open.
 function thinkingEnd(
@@ -180,12 +182,20 @@ function thinkingEnd(
     'gi'
   )
   scan.lastIndex = from
+  let lastClose: number | undefined
+  function hasCloseAfter(at: number) {
+    lastClose ??= text.toLowerCase().lastIndexOf(THINK_CLOSE)
+    return lastClose > at
+  }
+  let openObjects = 0
   for (let m = scan.exec(text); m; m = scan.exec(text)) {
     const [, close, hermes, object] = m
     if (close) return scan.lastIndex
     if (object) {
       const { end, open } = textObjectEnd(text, m.index, tools, false)
       if (!open) scan.lastIndex = Math.max(end, scan.lastIndex)
+      // Each open object was read to the end of the text, so bound how many are.
+      else if (!hasCloseAfter(m.index) || ++openObjects > MAX_OPEN_OBJECTS) return -1
       continue
     }
     // Reasoning may only name an opener. An object after one is read on its own.
