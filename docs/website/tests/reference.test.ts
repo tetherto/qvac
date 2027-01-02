@@ -10,6 +10,8 @@ beforeAll(async () => {
   const root = checkout()
   ;[kit, rpc] = await Promise.all([fromSource(root, 'kit'), fromSource(root, 'rpc')])
 })
+/** The cards of the functions, without the lists. */
+const filesOf = (reference: Reference) => [...reference.cards.keys()].filter((file) => file !== 'index')
 const row = (reference: Reference, slug: string) => reference.index.find((item) => item.slug === slug)
 
 describe('the pages', () => {
@@ -116,7 +118,7 @@ describe('the split of a long card', () => {
 
   it('gives a card to each form that a parameter selects', () => {
     const reference = make([fn('open', { options: object({ engine, config }) })])
-    expect([...reference.cards.keys()]).toEqual(['open', 'config/text', 'config/image', 'config/sound'])
+    expect(filesOf(reference)).toEqual(['open', 'config/text', 'config/image', 'config/sound'])
     expect(cardOf(reference, 'open')).toContain('- `"image"` or `"picture"`: /made/api/config/image.md')
     expect(cardOf(reference, 'open')).not.toContain('image3')
     expect(cardOf(reference, 'config/image')).toContain('image3: string; // The value 3 of image')
@@ -127,7 +129,7 @@ describe('the split of a long card', () => {
   it('finds the field that changes, when the whole object is the choice', () => {
     const whole = chosen({ by: 'engine', values: [['text'], ['image'], ['sound']] }, ['text', 'image', 'sound'].map((name) => object({ engine: literal(name), source: { type: string, description: 'Where it is.' }, config: object(long(name)) })))
     const reference = make([fn('open', { options: whole })])
-    expect([...reference.cards.keys()]).toEqual(['open', 'config/text', 'config/image', 'config/sound'])
+    expect(filesOf(reference)).toEqual(['open', 'config/text', 'config/image', 'config/sound'])
     expect(cardOf(reference, 'open')).toContain('source: string; // Where it is.')
   })
 
@@ -135,30 +137,30 @@ describe('the split of a long card', () => {
     const inner = chosen({ by: 'voice', values: [['low'], ['high']] }, [object(long('low')), object(long('high'))])
     const nested = chosen({ by: 'engine', values: [['text'], ['sound']] }, [object(long('text')), object({ voice: string, extra: inner })])
     const reference = make([fn('open', { options: object({ engine, config: nested }) })])
-    expect([...reference.cards.keys()]).toEqual(['open', 'config/text', 'config/sound', 'config/sound/low', 'config/sound/high'])
+    expect(filesOf(reference)).toEqual(['open', 'config/text', 'config/sound', 'config/sound/low', 'config/sound/high'])
   })
 
   it('does not apply below the limit, which is of the contract', () => {
     const symbols = [fn('open', { options: object({ engine, config }) })]
-    expect([...make(symbols, { card: 100_000 }).cards.keys()]).toEqual(['open'])
+    expect(filesOf(make(symbols, { card: 100_000 }))).toEqual(['open'])
   })
 
   it('does not apply to the forms of a returned value', () => {
     const reference = make([fn('open', {}, { signatures: [{ params: [], returns: object({ engine, config }) }] })])
-    expect([...reference.cards.keys()]).toEqual(['open'])
+    expect(filesOf(reference)).toEqual(['open'])
     expect(reference.report.large.map(({ card }) => card)).toEqual(['open'])
   })
 
   it('does not apply when one part is almost the whole', () => {
     const uneven = chosen({ by: 'engine', values: [['text'], ['image']] }, [object(long('text', 60)), object({ size: string })])
     const reference = make([fn('open', { options: object({ engine, config: uneven }) })])
-    expect([...reference.cards.keys()]).toEqual(['open'])
+    expect(filesOf(reference)).toEqual(['open'])
     expect(reference.report.large).toHaveLength(1)
   })
 
   it('reports a long card that has no part', () => {
     const reference = make([fn('open', { options: object(long('value', 60)) })])
-    expect([...reference.cards.keys()]).toEqual(['open'])
+    expect(filesOf(reference)).toEqual(['open'])
     expect(reference.report.large.map(({ card }) => card)).toEqual(['open'])
   })
 
@@ -166,7 +168,7 @@ describe('the split of a long card', () => {
     const methods = ['send', 'stop', 'wait'].map((name) => fn(name, { options: object(long(name)) }, { id: `object:Session.${name}`, kind: 'method', call: `session.${name}` }))
     const session = type('Session', object({ id: string }), { id: 'object:Session', kind: 'object', members: methods.map(({ id }) => id) })
     const reference = make([session, ...methods])
-    expect([...reference.cards.keys()]).toEqual(['session', 'session/send', 'session/stop', 'session/wait'])
+    expect(filesOf(reference)).toEqual(['session', 'session/send', 'session/stop', 'session/wait'])
     expect(cardOf(reference, 'session')).toContain('[send](/made/api/session/send.md)')
     expect(reference.pages).toHaveLength(1)
   })

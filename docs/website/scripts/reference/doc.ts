@@ -111,6 +111,8 @@ export interface PartsDoc {
 /** A symbol, or a part of one, in one language. */
 export interface EntryDoc {
   client: string
+  /** The lines that bring it to the code of the reader. */
+  imports?: string[]
   callables: CallableDoc[]
   /** The object itself, when the page is of an object. */
   object?: TypeDoc

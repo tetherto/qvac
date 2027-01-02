@@ -300,7 +300,8 @@ export class Declarer {
     const links: Link[] = []
     for (const id of symbol.members ?? []) {
       const item = this.places.index.get(id)
-      if (!item || !item.exported) continue
+      // The methods of a type that is not exported are not exported either, and the reader still calls them.
+      if (!item || (symbol.exported && !item.exported)) continue
       const href = this.places.cards.get(id)
       if (href) links.push({ name: item.name, href })
       else methods.push(item)

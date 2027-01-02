@@ -39,7 +39,7 @@ const isMethod = (symbol: SurfaceSymbol) => symbol.exported && symbol.kind === '
 const isObject = (symbol: SurfaceSymbol, index: Index) =>
   symbol.exported && (symbol.kind === 'object' || symbol.kind === 'class') && (symbol.members?.length ?? 0) > 0 && !isError(symbol, index)
 
-export function unitsOf(sides: readonly Side[]): Units {
+export function unitsOf(sides: readonly Side[], reserved: readonly string[] = []): Units {
   const units: Unit[] = []
   const alone: string[] = []
   const clashes: string[] = []
@@ -48,9 +48,10 @@ export function unitsOf(sides: readonly Side[]): Units {
 
   const add = (title: string, kind: Unit['kind'], client: string): Unit => {
     let slug = kebab(title)
-    if (slugs.has(slug)) {
-      const own = `${slug}-${slugs.get(slug)?.kind === kind ? client : kind}`
-      clashes.push(`"${title}" (${client}) is at ${own}, because ${slug} is of another ${slugs.get(slug)?.kind}`)
+    if (slugs.has(slug) || reserved.includes(slug)) {
+      const other = slugs.get(slug)
+      const own = `${slug}-${other?.kind === kind ? client : kind}`
+      clashes.push(`"${title}" (${client}) is at ${own}, because ${slug} is of ${other ? `another ${other.kind}` : 'a list of the reference'}`)
       slug = own
     }
     const unit: Unit = { slug, title, kind, sides: new Map() }

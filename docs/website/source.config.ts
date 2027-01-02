@@ -39,6 +39,10 @@ export const docs = defineDocs({
       // not have them.
       pageType: z.string().optional(),
       client: z.string().optional(),
+      // Only in a generated reference: its Markdown, as the generator wrote it
+      // for AI agents, and its names in the other languages, for the search.
+      reference: z.string().optional(),
+      names: z.array(z.string()).optional(),
     }),
     postprocess: {
       includeProcessedMarkdown: true,

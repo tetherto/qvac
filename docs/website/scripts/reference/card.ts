@@ -76,7 +76,7 @@ class Writer {
   type(item: TypeDoc): string[] {
     if (item.like) return [`${this.language.comment} ${item.name}: same ${item.mirrors ? `as ${item.like}, and the types inside it are named after it` : `fields as ${item.like}`}`]
     // An object that is only its methods has nothing to declare.
-    const keep = item.fields?.length || item.type || item.also || (item.fields && (this.language.nominal || !item.methods))
+    const keep = item.fields?.length || item.type || item.also || (item.fields && !item.links && (this.language.nominal || !item.methods))
     return [
       ...this.comment(this.note(item)),
       ...(keep ? this.language.declaration(item, this.fields) : [`${this.language.comment} ${item.name}`]),
@@ -104,7 +104,7 @@ export function card(entry: EntryDoc, language: Language, head: Head): string {
   add(entry.types.filter(({ like }) => like).flatMap((item) => writer.type(item)))
   const code = blocks.map((lines) => lines.join('\n')).join('\n\n')
   const called = [...entry.callables, ...(entry.object?.methods ?? [])]
-  const links = [...(entry.object?.links ?? []), ...entry.types.flatMap((type) => type.links ?? [])]
+  const owners = [...(entry.object ? [entry.object] : []), ...entry.types].filter(({ links }) => links)
   const unions = language.fence === 'kotlin' || language.fence === 'swift'
   const sections = [
     `# ${head.title} (${head.release}, ${language.label})`,
@@ -115,7 +115,7 @@ export function card(entry: EntryDoc, language: Language, head: Head): string {
     ...entry.parts.map((part) =>
       [part.by ? `\`${part.name}\` depends on \`${part.by}\`. Open the one that you use:` : `${part.name}:`, '', ...part.links.map((link) => `- ${part.by ? link.values.map((value) => `\`${JSON.stringify(value)}\``).join(' or ') : `\`${link.name}\``}: ${link.href}`), ...(part.other ? [`- any other value: \`${language.type(part.other)}\``] : [])].join('\n'),
     ),
-    ...(links.length > 0 ? [`Methods with a card of their own: ${list([...new Map(links.map((link) => [link.href, link])).values()])}`] : []),
+    ...(owners.length > 0 ? [['Methods with a card of their own:', '', ...owners.map(({ name, links }) => `- \`${name}\`: ${list(links ?? [])}`)].join('\n')] : []),
     ...(entry.shared.length > 0 ? [`Types used by many functions: ${list(entry.shared)}`] : []),
     ...(head.from ? [`Part of: [${head.from.name}](${head.from.href})`] : []),
   ]

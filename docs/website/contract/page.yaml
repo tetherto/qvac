@@ -36,6 +36,20 @@ fields:
     required: false
     # later: required: true
 
+  reference:
+    description: >
+      Only in a generated page, where the generator writes it. The file with its
+      Markdown for AI agents.
+    type: text
+    required: false
+
+  names:
+    description: >
+      Only in a generated page, where the generator writes it. How each language
+      calls what the page documents, for the search.
+    type: list
+    required: false
+
   schemaType:
     description: What the page is, for search engines.
     type: one-of

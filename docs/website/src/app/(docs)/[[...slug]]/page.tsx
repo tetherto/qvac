@@ -76,7 +76,7 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
         <TitleText title={page.data.title} style={page.data.titleStyle as any} />
       </DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
-      <div className="flex flex-row gap-2 items-center border-b pb-6 -mt-6">
+      <div className={`flex flex-row gap-2 items-center border-b pb-6 ${page.data.description ? '-mt-6' : ''}`}>
         <CopyPageButton markdownUrl={pageMarkdownUrl} />
         <ViewOptions markdownUrl={pageMarkdownUrl} />
       </div>

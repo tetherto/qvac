@@ -12,9 +12,11 @@ export const WEBSITE = path.resolve(import.meta.dirname, '..', '..')
 /** The interface that this reference is of. */
 const INTERFACE = 'api'
 
+export const hasReference = (item: PackageSurface): boolean => item.entries.some((entry) => entry.interface === INTERFACE && entry.client)
+
 /** The packages that have the interface, by their name. */
 export const referencePackages = (versions = path.join(WEBSITE, 'versions')): PackageSurface[] =>
-  readPackages(versions).filter((item) => item.entries.some((entry) => entry.interface === INTERFACE && entry.client))
+  readPackages(versions).filter(hasReference)
 
 /** The page type of the contract that is generated from the interface, and its limits. */
 export function generatedType(): { name: string; limits: Limits } {

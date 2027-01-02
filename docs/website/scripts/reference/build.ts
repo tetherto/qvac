@@ -5,11 +5,13 @@ import { card, complete, tokensOf, type Head } from './card'
 import { partWith } from './choices'
 import { Declarer, functionKey, isError, reachedFrom, type FoundChoice, type Places } from './declare'
 import type { EntryDoc, Link, PageDoc, PartsDoc, TypeDoc } from './doc'
+import { listCards } from './indexes'
 import type { Language } from './language'
 import { LANGUAGES } from './languages'
 import { catalogueOf, type Catalogue } from './lists'
 import { kebab, pascal, plain, shown } from './names'
 import { conflictOf, deprecationOf, firstSentence, textOf } from './text'
+import { RESERVED, TYPES } from './places'
 import { unitsOf, type Side, type Unit } from './units'
 
 export interface Limits {
@@ -43,6 +45,8 @@ export interface IndexRow {
 export interface TypeList {
   client: string
   types: TypeDoc[]
+  /** The same, as a card has it. */
+  entry: EntryDoc
 }
 
 export interface Report {
@@ -55,6 +59,8 @@ export interface Report {
 }
 
 export interface Reference {
+  package: string
+  base: string
   release: string
   sentence: string
   clients: string[]
@@ -71,7 +77,9 @@ export interface Reference {
 /** How much smaller the biggest piece has to be for a split to help. */
 const HELPS = 0.8
 
-const byName = <T extends { name: string }>(items: T[]): T[] => items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+/** As a reader looks for a name: the case only decides between two that are equal. */
+const order = (name: string) => `${name.toLowerCase()} ${name}`
+const byName = <T extends { name: string }>(items: T[]): T[] => items.sort((a, b) => (order(a.name) < order(b.name) ? -1 : order(a.name) > order(b.name) ? 1 : 0))
 
 export function buildReference(input: Input): Reference {
   const release = `${input.package} ${input.version}`
@@ -84,7 +92,7 @@ export function buildReference(input: Input): Reference {
   const pathOf = (slug: string, client: string) => (several ? `${slug ? `${slug}/` : ''}${language(client).slug}` : slug)
   const hrefOf = (slug: string, client: string) => `${input.base}${pathOf(slug, client) ? `/${pathOf(slug, client)}` : ''}.md`
 
-  const { units, alone, clashes } = unitsOf(sides)
+  const { units, alone, clashes } = unitsOf(sides, [...RESERVED, ...clients.map((client) => language(client).slug)])
   const report: Report = { alone, clashes, undescribed: [], large: [], conflicts: [] }
   const cards = new Map<string, string>()
 
@@ -116,7 +124,7 @@ export function buildReference(input: Input): Reference {
         if (many) shared.set(symbol.id, hrefOf(object, side.client))
       } else if (many || (symbol.exported && !reached.has(symbol.id))) {
         inList.add(symbol.id)
-        if (many) shared.set(symbol.id, hrefOf('types', side.client))
+        if (many) shared.set(symbol.id, hrefOf(TYPES, side.client))
       }
     }
     listed.set(side.client, inList)
@@ -228,7 +236,9 @@ export function buildReference(input: Input): Reference {
         ]
       })
       page.entries.push(entry)
-      put(slug, client, card(entry, language(client), head(title, client, symbolsOf(client), from && { ...from, href: hrefOf(from.href, client) })))
+      const own = head(title, client, symbolsOf(client), from && { ...from, href: hrefOf(from.href, client) })
+      entry.imports = [...own.imports]
+      put(slug, client, card(entry, language(client), own))
     }
     for (const { name, list } of parts.values()) {
       for (const part of list) {
@@ -328,7 +338,9 @@ export function buildReference(input: Input): Reference {
     for (const id of own) shared.set(id, '')
     const declarer = new Declarer({ ...place, shared })
     const docs = symbols.map((symbol) => declarer.symbol(symbol))
-    return { client: side.client, types: byName([...new Map([...docs, ...declarer.types].map((doc) => [doc.name, doc])).values()]) }
+    const types = byName([...new Map([...docs, ...declarer.types].map((doc) => [doc.name, doc])).values()])
+    declarer.types.splice(0, declarer.types.length, ...types)
+    return { client: side.client, types, entry: declarer.entry(side.client, []) }
   }
   const types = sides.map((side) => {
     const own = listed.get(side.client) as Set<string>
@@ -369,7 +381,9 @@ export function buildReference(input: Input): Reference {
   report.conflicts = [...new Set(report.conflicts)]
   report.undescribed = [...new Set(report.undescribed)]
 
-  return {
+  const reference: Reference = {
+    package: input.package,
+    base: input.base,
     release,
     sentence: complete(release),
     clients,
@@ -381,6 +395,9 @@ export function buildReference(input: Input): Reference {
     cards,
     report,
   }
+  // The lists have no limit: a reader searches in them.
+  for (const [file, text] of listCards(reference, pathOf, hrefOf)) cards.set(file, text)
+  return reference
 }
 
 /** Whether two names are of the same thing, in any language. */

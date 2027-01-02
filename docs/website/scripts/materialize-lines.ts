@@ -3,7 +3,7 @@
  * Materialize every documentation line from the commit it is pinned to.
  *
  * Usage:
- *   bun run scripts/materialize-lines.ts [--override <software>@<line>=<path|sha>]... [--include-dev]
+ *   bun run scripts/materialize-lines.ts [--override <software>@<line>=<path|sha>]... [--include-dev] [--surfaces <folder>]
  *
  * For each pinned line declared under `versions/`:
  *
@@ -25,6 +25,10 @@
  * In-place lines — still held under `content/docs/` from before a package
  * migration — are left untouched.
  *
+ * A line whose pages follow the docs contract has its API reference generated
+ * from its public surface (`scripts/reference/line.ts`). `--surfaces <folder>`
+ * says where the surfaces are; by default, where `npm run docs:surface` writes.
+ *
  * `--override <software>@<line>=<value>` substitutes one declared line:
  * `<value>` is either a commit or a directory holding a checkout of the
  * repository (`.` style paths are resolved from the monorepo root), used for
@@ -40,7 +44,8 @@ import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import { declaredSoftware } from '../src/lib/versions'
 import { isPinnedLine, type VersionsFile } from '../src/lib/versions-file'
-import { dropCurrencyMarkers } from './lib/line-titles'
+import { dropCurrencyMarkers, retargetReleaseNotes } from './lib/line-titles'
+import { referenceFor, type ReferenceOptions } from './reference/line'
 
 export const WEBSITE_ROOT = path.resolve(import.meta.dirname, '..')
 export const MONOREPO_ROOT = path.resolve(WEBSITE_ROOT, '../..')
@@ -68,7 +73,7 @@ export interface PlannedLine {
   source: LineSource
 }
 
-export interface MaterializeOptions {
+export interface MaterializeOptions extends ReferenceOptions {
   overrides?: Readonly<Record<string, string>>
   includeDev?: boolean
   websiteRoot?: string
@@ -167,6 +172,8 @@ export async function materializeLines(options: MaterializeOptions = {}): Promis
     )
     await transpileExamples(snapshot)
     await publishPageTree(line, snapshot, websiteRoot)
+    const reference = referenceFor(line, { snapshot, websiteRoot, pages: path.join(websiteRoot, 'content', 'docs', line.slug, line.folder) }, options)
+    if (reference) log(reference)
     log(`materialized ${line.slug} ${line.folder} from ${describe(line.source)}`)
   }
 
@@ -405,8 +412,22 @@ async function publishPageTree(line: PlannedLine, snapshot: string, websiteRoot:
   // the commit a line is pinned to keeps the marker it had then. A line served
   // behind a newer one drops it here.
   if (line.folder !== DEV_FOLDER && !line.folder.startsWith('(')) await dropCurrencyMarkers(target)
+  await pointReleaseNotes(line, target)
   await fs.writeFile(path.join(target, MARKER), describe(line.source))
   await fs.writeFile(path.join(target, '.gitignore'), '*\n')
+}
+
+/**
+ * The sidebar of a line links to the release of its own version. Its folder
+ * starts as a copy of the version before, so it can still name that one.
+ */
+async function pointReleaseNotes(line: PlannedLine, target: string): Promise<void> {
+  if (line.folder === DEV_FOLDER) return
+  for (const meta of await filesUnder(target, (file) => path.basename(file) === 'meta.json')) {
+    const source = await fs.readFile(meta, 'utf-8')
+    const own = retargetReleaseNotes(source, path.basename(line.slug), line.version)
+    if (own !== null && own !== source) await fs.writeFile(meta, own)
+  }
 }
 
 /** Removes every materialized folder whose line is no longer planned. */
@@ -450,6 +471,7 @@ if (import.meta.main) {
   const args = [...process.argv.slice(2), ...(process.env.DOCS_MATERIALIZE_FLAGS ?? '').split(/\s+/).filter(Boolean)]
   const overrides: Record<string, string> = {}
   let includeDev = false
+  let surfaces: string | undefined
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
     if (arg === '--include-dev') includeDev = true
@@ -459,12 +481,14 @@ if (import.meta.main) {
     } else if (arg.startsWith('--override=')) {
       const [key, value] = parseOverride(arg.slice('--override='.length))
       overrides[key] = value
+    } else if (arg === '--surfaces') {
+      surfaces = path.resolve(args[++index] ?? '')
     } else {
       console.error(`unknown argument: ${arg}`)
       process.exit(2)
     }
   }
-  materializeLines({ overrides, includeDev }).catch((error: Error) => {
+  materializeLines({ overrides, includeDev, surfaces }).catch((error: Error) => {
     console.error(error.message)
     process.exit(1)
   })

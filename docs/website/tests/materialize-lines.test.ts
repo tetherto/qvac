@@ -71,6 +71,7 @@ beforeAll(async () => {
   await write('packages/demo/docs/users/index.mdx', '---\ntitle: Demo\n---\n\nv1.0 page\n')
   await write('packages/demo/examples/hello.ts', 'export const greeting: string = "old"\n')
   await write('packages/demo/examples/data.txt', 'asset\n')
+  await write('packages/demo/docs/users/reference/meta.json', '{ "pages": ["external:[Release Notes](https://example.com/releases/tag/demo-v1.0.0)"] }\n')
   older = await commit('v1.0')
 
   await write('packages/demo/docs/users/index.mdx', '---\ntitle: Demo\n---\n\nv1.1 page\n')
@@ -97,6 +98,12 @@ describe('materializing pinned lines', () => {
   it('writes the current line as the folder group and the other as a version folder', () => {
     expect(existsSync(path.join(website, 'content/docs/demo/(v1.1)/index.mdx'))).toBe(true)
     expect(existsSync(path.join(website, 'content/docs/demo/v1.0/index.mdx'))).toBe(true)
+  })
+
+  it('links each line to the release of its own version, when the folder still names the one before', async () => {
+    for (const [folder, version] of [['(v1.1)', '1.1.0'], ['v1.0', '1.0.0']]) {
+      expect(await fs.readFile(path.join(website, 'content/docs/demo', folder, 'reference/meta.json'), 'utf-8')).toContain(`/demo-v${version})`)
+    }
   })
 
   it("renders each line's pages from its own commit", async () => {
