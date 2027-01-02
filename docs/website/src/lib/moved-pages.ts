@@ -9,9 +9,11 @@
  * `public/_redirects` has the same addresses, for the links from outside.
  * An entry goes away when no published line has the old page.
  */
-const MOVED: readonly { from: string; to: string }[] = [
+const MOVED: readonly { from: string; to: string; anchor?: string }[] = [
   { from: '/sdk/reference/api', to: '/sdk/api' },
   { from: '/rag/api-reference', to: '/rag/api' },
+  // The commands were in the main page, each one with this before its name.
+  { from: '/sdk-tools', to: '/sdk-tools/cli', anchor: 'qvac-sdk-' },
 ]
 
 /** What a link needs to know about a collection that changed its address. */
@@ -31,11 +33,11 @@ const inside = (pathname: string, page: string) => pathname === page || pathname
 export function currentAddress(url: string, hasPage: (pathname: string) => boolean): string {
   const [, pathname, suffix] = /^([^#?]*)(.*)$/s.exec(url) as unknown as [string, string, string]
   const clean = pathname.replace(/\/$/, '')
-  for (const { from, to } of MOVED) {
+  for (const { from, to, anchor = '' } of MOVED) {
     if (clean === from && !hasPage(from) && hasPage(to)) return `${to}${suffix}`
     if (inside(clean, to) && !hasPage(to) && hasPage(from)) {
       const symbol = clean.slice(to.length + 1).replaceAll('-', '')
-      return symbol && !symbol.includes('/') ? `${from}#${symbol}` : from
+      return symbol && !symbol.includes('/') ? `${from}#${anchor}${symbol}` : from
     }
   }
   return url
