@@ -165,6 +165,11 @@ jobs:
         working-directory: docs/website
         env:
           DOCS_MATERIALIZE_FLAGS: --include-dev
+          # The reference adds pages, and the build of a runner with 16 GB is
+          # killed with no limit. See docs/website/.env.example.
+          TURBO_TASKS_AVAILABLE_PARALLELISM: 2
+          CIRCLE_NODE_TOTAL: 3
+          NODE_OPTIONS: --max-old-space-size=4096
         run: bun run build
 
   reader:
