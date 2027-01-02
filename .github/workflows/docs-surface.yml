@@ -123,13 +123,13 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
           ENTRY: ${{ matrix.entry }}
-        run: bun run docs:surface --package "$PACKAGE" --entry "$ENTRY" --before "$RUNNER_TEMP/before" --github
+        run: bun run docs:surface --package "$PACKAGE" --entry "$ENTRY" --before "$RUNNER_TEMP/before" --out "$RUNNER_TEMP/surface" --github
 
       - uses: tetherto/qvac-actions/upload-artifact@b2f15789246e8b188ce5fb09961a3d2fb520c059 # 0.8.0
         with:
           name: surface-${{ matrix.package }}-${{ matrix.entry }}
-          path: docs/website/.surface/
-          include-hidden-files: true
+          # Not `.surface`: this action uploads no hidden file.
+          path: ${{ runner.temp }}/surface/
           if-no-files-found: error
           retention-days: 5
 
