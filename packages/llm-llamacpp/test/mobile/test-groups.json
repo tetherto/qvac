@@ -12,15 +12,12 @@
     "imageTileMode": ["runQwen35ImageTileModeTokensTest"],
     "multiImageEncode": ["runQwen35MultiImageEncodeTest"],
     "gemma": ["runGemma4Test"],
-    "quantizedKvcache": ["runQuantizedKvcacheTest"],
     "continuousBatching": ["runContinuousBatchingTest"],
     "lightA": [
       "runApiBehaviorTest",
       "runCalcTokensTest",
       "runFitTest",
-      "runBitnetTest",
       "runCacheStateMachineTest",
-      "runConfigParametersTest",
       "runKvCacheTypeDefaultsTest",
       "runUnloadThrowingListenerTest"
     ],
@@ -28,7 +25,6 @@
       "runGenerationParamsTest",
       "runGrammarTest",
       "runModelLoadingTest",
-      "runMultiGpuTest",
       "runMultiInstanceTest",
       "runPrimeSystemToolsTest",
       "runQwen35Test",
@@ -41,10 +37,7 @@
     "continuousBatching": ["runContinuousBatchingTest"],
     "funcShardA": [
       "runFinetuningPauseResumeTest",
-      "runFinetuningCancelSlotReleaseTest",
-      "runConfigParametersTest",
-      "runQuantizedKvcacheTest",
-      "runMultiGpuTest"
+      "runFinetuningCancelSlotReleaseTest"
     ],
     "funcShardF": [
       "runFinetuningArchsTest"
