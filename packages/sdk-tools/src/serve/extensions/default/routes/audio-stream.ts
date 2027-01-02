@@ -22,7 +22,7 @@ import {
   type WsSocket
 } from '@/serve/lib/websocket'
 import { resolveAndCheckModel } from '@/serve/core/plugins/require-model'
-import { speechInstructFor } from '@/serve/extensions/openai/audio'
+import { speechInstructFor, withInstructErrors } from '@/serve/extensions/openai/audio'
 import { defaultState } from '@/serve/extensions/default/state'
 import {
   speechClientEvent,
@@ -52,7 +52,7 @@ of audio is unread, and the socket closes when it stays unread for 60 s.
 
 A failure sends \`{ "type": "error", "error": { "message", "type", "code" } }\` and
 closes the socket: \`1008\` for a client error (\`invalid_event\`, \`input_timeout\`,
-\`output_timeout\`),
+\`output_timeout\`, \`unsupported_instructions\`),
 \`1009\` past the input limit (\`input_too_large\`), \`1013\` when the runtime is
 suspended or the model's queue is full, \`1011\` for a server error. A single
 message over 4 MiB closes the socket with \`1009\` and no error event.
@@ -88,9 +88,12 @@ MOSS-Speech are batch-only. The upgrade takes the same bearer key and Host check
 as every other route, and refuses a browser \`Origin\` outside \`--cors-origin\`.
 Errors before the upgrade answer with the HTTP status below.
 
-\`instructions\` reaches a CosyVoice3 alias as the engine's per-request \`instruct\`
-control, as on \`POST /v1/audio/speech\`, when the alias configures no \`instruct\`,
-\`emotion\` or non-moderate \`pace\` of its own; otherwise it is logged and ignored.
+\`instructions\` reaches a CosyVoice3 or Qwen3-TTS alias as the engine's per-request
+\`instruct\` control, as on \`POST /v1/audio/speech\`. It is logged and ignored on
+other engines, and when the alias configures its own \`instruct\`, \`emotion\` or
+non-moderate \`pace\` (CosyVoice3), or \`instruct\` or \`referenceAudioSrc\`
+(Qwen3-TTS). A Qwen3-TTS checkpoint that takes no instruction (Base, 0.6B
+CustomVoice) fails before any audio with \`unsupported_instructions\`.
 
 The client sends text as \`{ "type": "input_text.delta", "delta" }\` frames, as many
 as it likes, then \`{ "type": "input_text.done" }\`.
@@ -377,8 +380,8 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
 
   return runSession<string>(socket, req, {
     label: 'speech_stream',
-    open: () =>
-      openSpeechPipe({
+    async open() {
+      const pipe = await openSpeechPipe({
         modelId: sdkModelId,
         fallbackSampleRate: resolveSampleRate(entry.config),
         ...(instruct !== undefined ? { instruct } : {}),
@@ -409,7 +412,9 @@ function speechSession(socket: WsSocket, req: FastifyRequest): Promise<void> {
             })
           }
         }
-      }),
+      })
+      return { ...pipe, done: withInstructErrors(instruct, () => pipe.done) }
+    },
     onFrame(pipe, [data, isBinary]) {
       if (isBinary) return false
       const event = parseControlFrame(speechClientEvent, data) as z.infer<

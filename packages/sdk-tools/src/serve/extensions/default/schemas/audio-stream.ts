@@ -21,7 +21,9 @@ export const speechStreamQuery = z
     instructions: z
       .string()
       .optional()
-      .describe("CosyVoice3 only: natural-language voice control, sent as the engine's `instruct`.")
+      .describe(
+        "CosyVoice3 and Qwen3-TTS (1.7B CustomVoice and VoiceDesign): natural-language voice control, sent as the engine's `instruct`."
+      )
   })
   .strict()
 

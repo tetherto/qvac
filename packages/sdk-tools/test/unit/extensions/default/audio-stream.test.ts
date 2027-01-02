@@ -47,6 +47,12 @@ const CONFIG = {
         src: '/models/cosy.bin',
         preload: false,
         config: { ttsEngine: 'cosyvoice3' }
+      },
+      qwen: {
+        type: 'tts',
+        src: '/models/qwen.bin',
+        preload: false,
+        config: { ttsEngine: 'qwen3-tts', voice: 'ryan' }
       }
     }
   }
@@ -382,7 +388,7 @@ describe('speech socket', () => {
     assert.equal(first.readUInt32LE(24), 16000)
   })
 
-  it('forwards instructions to a CosyVoice3 alias only', async () => {
+  it('forwards instructions to CosyVoice3 and Qwen3-TTS aliases only', async () => {
     const opened: unknown[] = []
     defaultState(app.qvac).textToSpeechStreamOverride = ((params: unknown) => {
       opened.push(params)
@@ -390,7 +396,7 @@ describe('speech socket', () => {
         fakeSession([{ buffer: [1], done: true }], { written: [], ended: false })
       )
     }) as unknown as typeof textToSpeechStream
-    for (const model of ['cosy', 'tts']) {
+    for (const model of ['cosy', 'qwen', 'tts']) {
       await converse(
         `${TTS}?model=${model}&instructions=${encodeURIComponent(' 请用广东话表达。 ')}`,
         (ws) => {
@@ -399,7 +405,26 @@ describe('speech socket', () => {
       )
     }
     assert.equal((opened[0] as { instruct?: string }).instruct, '请用广东话表达。')
-    assert.equal('instruct' in (opened[1] as object), false)
+    assert.equal((opened[1] as { instruct?: string }).instruct, '请用广东话表达。')
+    assert.equal('instruct' in (opened[2] as object), false)
+  })
+
+  it('closes with unsupported_instructions when the checkpoint takes none', async () => {
+    const message = 'this Qwen3-TTS checkpoint takes no instruct; style instructions need more'
+    const cause = Object.assign(new Error(message), { name: 'RPCError' })
+    defaultState(app.qvac).textToSpeechStreamOverride = (() =>
+      Promise.resolve({
+        ...fakeSession([], { written: [], ended: false }),
+        async *[Symbol.asyncIterator]() {
+          await Promise.resolve()
+          throw new TextToSpeechStreamFailedError(message, cause)
+        }
+      })) as unknown as typeof textToSpeechStream
+    const got = await converse(`${TTS}?model=qwen&instructions=whisper`, (ws) => {
+      ws.send(JSON.stringify({ type: 'input_text.delta', delta: 'Hi' }))
+    })
+    assert.deepEqual(got.close, { code: 1008, reason: 'unsupported_instructions' })
+    assert.equal(got.binary.length, 0)
   })
 
   it('does not cancel a run that finished before the socket closed', async () => {
